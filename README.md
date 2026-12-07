@@ -46,7 +46,7 @@ docker compose up -d --build
 
 Open <http://127.0.0.1:3000>, sign in as `admin` / `admin`, and set a new password. The first-run wizard then asks for your bot token and Application ID, connects, and registers the slash commands. Add a summarizer key under **Settings**, or pick Ollama to stay offline.
 
-Update with `git pull && docker compose up -d --build`. Meetings and settings live in the `parley-data` volume.
+Meetings and settings live in the `parley-data` volume. See [Updating](#updating) to get new versions.
 
 **Invite the bot** from the Developer Portal: **OAuth2 → URL Generator**, scopes `bot` and `applications.commands`, permissions Connect, Speak, Use Voice Activity, Send Messages, Create Public Threads, and Embed Links. No privileged intents are needed.
 
@@ -69,6 +69,14 @@ npm start                                # terminal 2: bot + dashboard on :3000
 ```
 
 Keep both processes running with a process manager (systemd, pm2) in production. Set `WEB_UI=0` to run without the dashboard.
+
+## Updating
+
+```bash
+scripts/update.sh        # or: npm run update
+```
+
+It pulls the latest version, then rebuilds the Docker containers if they are running, or reinstalls dependencies and the dashboard otherwise. Restart Parley afterwards when running without Docker. Your meetings, audio, and `.env` are never touched, because git ignores them. The script stops without changing anything if you edited tracked files or made local commits.
 
 ## Commands
 

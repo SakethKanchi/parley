@@ -1,0 +1,74 @@
+// test/update.test.js — scripts/update.sh against real git repos (a bare
+// "origin" plus a user's clone). Only paths that stop before installing run here.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { mkdtempSync, mkdirSync, copyFileSync, writeFileSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+const SCRIPT = new URL('../scripts/update.sh', import.meta.url).pathname;
+// Throwaway fixture repos: ignore the developer's global/system git config
+// (hooks, signing, identity) so the test behaves the same on every machine.
+const ENV = { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' };
+const git = (cwd, ...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd, env: ENV, encoding: 'utf8' });
+
+function setup() {
+  const root = mkdtempSync(join(tmpdir(), 'parley-update-'));
+  const origin = join(root, 'origin.git');
+  const seed = join(root, 'seed');
+  const user = join(root, 'user');
+  git(root, 'init', '-q', '--bare', '-b', 'master', origin);
+  git(root, 'clone', '-q', origin, seed);
+  mkdirSync(join(seed, 'scripts'));
+  copyFileSync(SCRIPT, join(seed, 'scripts/update.sh'));
+  writeFileSync(join(seed, '.gitignore'), '*.db\n');
+  writeFileSync(join(seed, 'app.js'), 'v1\n');
+  git(seed, 'add', '.');
+  git(seed, 'commit', '-q', '-m', 'v1');
+  git(seed, 'push', '-q', 'origin', 'master');
+  git(root, 'clone', '-q', origin, user);
+  return { seed, user };
+}
+
+function pushNewVersion(seed) {
+  writeFileSync(join(seed, 'app.js'), 'v2\n');
+  git(seed, 'commit', '-q', '-am', 'v2');
+  git(seed, 'push', '-q', 'origin', 'master');
+}
+
+const run = (cwd) => spawnSync('bash', ['scripts/update.sh'], { cwd, env: ENV, encoding: 'utf8' });
+
+test('update.sh exits cleanly when already up to date, ignoring runtime files', () => {
+  const { user } = setup();
+  writeFileSync(join(user, 'meetings.db'), 'meeting data');
+  const r = run(user);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /already up to date/);
+  assert.equal(readFileSync(join(user, 'meetings.db'), 'utf8'), 'meeting data');
+});
+
+test('update.sh refuses to update over local edits to tracked files', () => {
+  const { seed, user } = setup();
+  pushNewVersion(seed);
+  // Edit a file the update does not touch, so git alone would merge over it.
+  writeFileSync(join(user, '.gitignore'), '*.db\nmine\n');
+  const before = git(user, 'rev-parse', 'HEAD');
+  const r = run(user);
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /local changes; commit or stash/);
+  assert.equal(git(user, 'rev-parse', 'HEAD'), before);
+});
+
+test('update.sh refuses when the checkout has local commits', () => {
+  const { seed, user } = setup();
+  pushNewVersion(seed);
+  writeFileSync(join(user, 'mine.txt'), 'x\n');
+  git(user, 'add', 'mine.txt');
+  git(user, 'commit', '-q', '-m', 'local');
+  const before = git(user, 'rev-parse', 'HEAD');
+  const r = run(user);
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /local commit/);
+  assert.equal(git(user, 'rev-parse', 'HEAD'), before);
+});

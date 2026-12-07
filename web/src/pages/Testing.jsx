@@ -557,7 +557,7 @@ export default function Testing() {
           <label className="text-xs font-bold uppercase tracking-wider text-muted shrink-0">
             Select Meeting:
           </label>
-          <div className="relative min-w-[260px] sm:min-w-[340px]">
+          <div className="relative w-full sm:w-auto sm:min-w-[340px]">
             <select
               value={selectedMeetingId || ''}
               onChange={(e) => setSelectedMeetingId(Number(e.target.value))}
@@ -736,7 +736,7 @@ export default function Testing() {
               <label className="block text-xs font-bold uppercase tracking-wider text-ink-2">
                 3. Execution Strategy
               </label>
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 <label
                   className={`flex items-start gap-2 p-2 rounded-lg border text-xs cursor-pointer transition-colors ${
                     executionMode === 'sequential'

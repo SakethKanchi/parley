@@ -652,7 +652,7 @@ function MeetingActions({ meeting, meetings, hasAudio, onOpenRetranscribe, onOpe
           </div>
         </div>
       )}
-      {err && !mode && <p className="text-xs text-error mt-1 absolute right-0 whitespace-nowrap">{err}</p>}
+      {err && !mode && <p className="text-xs text-error mt-1 absolute right-0 max-w-[80vw] text-right sm:whitespace-nowrap">{err}</p>}
     </div>
   );
 }

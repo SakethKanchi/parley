@@ -187,8 +187,8 @@ export function CompareModal({
     <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-6 overflow-y-auto">
       <div className="card w-full max-w-5xl md:max-w-6xl max-h-[92vh] flex flex-col bg-surface border border-border shadow-2xl overflow-hidden rounded-xl animate-fade-in my-auto">
         {/* Header */}
-        <div className="flex items-center justify-between px-6 py-4 border-b border-border bg-surface-2/40 shrink-0">
-          <div className="flex items-center gap-2.5">
+        <div className="flex items-center justify-between gap-3 px-4 sm:px-6 py-4 border-b border-border bg-surface-2/40 shrink-0">
+          <div className="flex items-center gap-2.5 min-w-0">
             <div className="h-8 w-8 rounded-lg bg-primary/10 text-primary grid place-items-center">
               <Icon.Sparkle width={18} height={18} />
             </div>
@@ -441,7 +441,7 @@ export function CompareModal({
               </div>
 
               {/* Side-by-Side Model Columns */}
-              <div className="grid grid-flow-col auto-cols-[minmax(320px,1fr)] gap-4 overflow-x-auto pb-4">
+              <div className="grid grid-flow-col auto-cols-[minmax(min(320px,85vw),1fr)] gap-4 overflow-x-auto pb-4">
                 {runs.map((run, colIdx) => {
                   const isRef = colIdx === refIndex;
                   const refRun = runs[refIndex];
@@ -459,9 +459,9 @@ export function CompareModal({
                     >
                       {/* Column Header */}
                       <div className="p-3.5 border-b border-border bg-surface-2/30 flex items-start justify-between gap-2">
-                        <div>
+                        <div className="min-w-0">
                           <div className="flex items-center gap-1.5">
-                            <span className="text-xs font-bold text-ink">{run.label}</span>
+                            <span className="text-xs font-bold text-ink truncate">{run.label}</span>
                             {isRef && (
                               <span className="text-[10px] px-1.5 py-0.5 rounded font-bold uppercase bg-primary text-white">
                                 Baseline

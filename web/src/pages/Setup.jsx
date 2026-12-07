@@ -333,7 +333,7 @@ function ProviderForm({ initial = null, onSave, onCancel, isNew = false }) {
                 return (
                   <div
                     key={m.id}
-                    className="flex items-center justify-between gap-3 p-2 rounded-md bg-surface-1 border border-border/70 text-xs"
+                    className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 sm:gap-3 p-2 rounded-md bg-surface-1 border border-border/70 text-xs"
                   >
                     <span className="font-mono font-medium text-ink truncate flex-1" title={m.id}>
                       {m.id}
@@ -597,8 +597,8 @@ function ConnectionCard({ sys, onChanged }) {
   }
   return (
     <Card title="Connection" desc="Your Discord bot. Changes reconnect instantly.">
-      <div className="flex items-center justify-between gap-3">
-        <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2">
           {bot && <BotStatusBadge bot={bot} />}
           {bot?.guildCount > 0 && <span className="text-xs text-muted">{bot.guildCount} server{bot.guildCount === 1 ? '' : 's'}</span>}
         </div>

@@ -29,7 +29,7 @@ function GuildSwitcher() {
         value={guildId || ''}
         onChange={(e) => setGuildId(e.target.value)}
         aria-label="Select server"
-        className="appearance-none bg-surface-2 hover:bg-surface-3 border border-border rounded-sm text-sm font-medium text-ink pl-3 pr-8 py-1.5 cursor-pointer transition-colors focus:outline-none focus:border-primary max-w-[220px] truncate"
+        className="appearance-none bg-surface-2 hover:bg-surface-3 border border-border rounded-sm text-sm font-medium text-ink pl-3 pr-8 py-1.5 cursor-pointer transition-colors focus:outline-none focus:border-primary max-w-[150px] sm:max-w-[220px] truncate"
       >
         {guilds.length === 0 && <option value="">No servers</option>}
         {guilds.map((g) => (

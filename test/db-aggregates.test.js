@@ -41,6 +41,9 @@ test('listRecentRich enriches rows with counts + preview', () => {
   assert.equal(m1.action_count, 2);
   assert.equal(m1.open_action_count, 2);
   assert.equal(m1.tldr, 'A short chat.');
+  assert.equal(m1.title, null); // untitled summary: the UI falls back to the date
+  db.saveSummary(m1.id, { title: 'Launch plan', tldr: 'x' }, [], 'test:m');
+  assert.equal(db.listRecentRich('g', 50).find((r) => r.id === m1.id).title, 'Launch plan');
   assert.equal(m1.topic_count, 1);
   assert.equal(m1.decision_count, 1);
   assert.deepEqual(m1.attendee_names, ['Alice', 'Bob']);

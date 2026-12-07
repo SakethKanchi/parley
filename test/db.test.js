@@ -27,6 +27,11 @@ test('addUtterance + search via FTS', () => {
   const hits = db.searchUtterances('g', 'rocket');
   assert.equal(hits.length, 1);
   assert.equal(hits[0].meeting_id, id);
+  assert.equal(typeof hits[0].id, 'number'); // the line id the UI links to
+  assert.equal(hits[0].meeting_title, null);
+  assert.equal(hits[0].meeting_started_at, 't');
+  db.saveSummary(id, { title: 'Rocket launch' }, [], 'test:m');
+  assert.equal(db.searchUtterances('g', 'rocket')[0].meeting_title, 'Rocket launch');
 });
 
 test('replaceUtterances atomically replaces transcript, completion state, and FTS rows', () => {

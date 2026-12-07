@@ -35,7 +35,10 @@ export function groupActionItems(actionItems) {
  */
 export function renderNotes(notes, talktime, meta) {
   const lines = [];
-  lines.push(`# 📝 Meeting Notes — ${meta.channelName || 'meeting'} (${meta.date || ''})`);
+  lines.push(notes.title
+    ? `# 📝 ${notes.title}`
+    : `# 📝 Meeting Notes — ${meta.channelName || 'meeting'} (${meta.date || ''})`);
+  if (notes.title) lines.push(`_#${meta.channelName || 'meeting'} · ${meta.date || ''}_`);
   lines.push('');
   lines.push('## TL;DR');
   lines.push(notes.tldr || '_No summary._');

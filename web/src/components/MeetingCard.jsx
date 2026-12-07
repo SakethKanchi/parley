@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom';
-import { fmtDateLong, fmtRelative, fmtTime, fmtDuration } from '../lib/format.js';
+import { fmtDateLong, fmtRelative, fmtTime, fmtDuration, meetingTitle } from '../lib/format.js';
 import { Avatar, AvatarStack, TalkBar, StatusPill, Icon } from './ui.jsx';
 
 /** Rich meeting card for the Dashboard + Meetings grid. */
@@ -18,11 +18,11 @@ export function MeetingCard({ m }) {
         <span className="text-xs text-muted shrink-0">{fmtRelative(m.started_at)}</span>
       </div>
 
-      <h3 className="font-display text-[17px] font-bold text-ink leading-snug group-hover:text-primary transition-colors">
-        {fmtDateLong(m.started_at)}
+      <h3 className="font-display text-[17px] font-bold text-ink leading-snug group-hover:text-primary transition-colors line-clamp-2">
+        {meetingTitle(m)}
       </h3>
       <p className="text-xs text-muted mt-0.5">
-        {fmtTime(m.started_at)}{duration && ` · ${duration}`}
+        {m.title && `${fmtDateLong(m.started_at)} · `}{fmtTime(m.started_at)}{duration && ` · ${duration}`}
       </p>
 
       {m.tldr ? (
@@ -65,7 +65,7 @@ export function MeetingRow({ m }) {
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-2">
           <span className="text-sm font-semibold text-ink truncate group-hover:text-primary transition-colors">
-            {fmtDateLong(m.started_at)}
+            {meetingTitle(m)}
           </span>
           <span className="chip shrink-0"><Icon.Hash width={11} height={11} />{m.channel_name}</span>
         </div>

@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { renderNotes, groupActionItems, chunk } from '../src/delivery/discord-notes.js';
+import { threadName } from '../src/delivery/post.js';
 
 const notes = {
   tldr: 'We discussed the launch.',
@@ -30,6 +31,20 @@ test('renderNotes includes all sections and per-person tasks', () => {
   assert.match(md, /finish API/);
   assert.match(md, /Unassigned/);
   assert.match(md, /Alice.*75%/s);
+});
+
+test('renderNotes heads the post with the title when the notes have one', () => {
+  const titled = renderNotes({ ...notes, title: 'Launch plan' }, talktime, { channelName: 'general', date: '2026-06-04' });
+  assert.match(titled, /^# 📝 Launch plan\n_#general · 2026-06-04_/);
+  const untitled = renderNotes(notes, talktime, { channelName: 'general', date: '2026-06-04' });
+  assert.match(untitled, /^# 📝 Meeting Notes — general \(2026-06-04\)/);
+});
+
+test('threadName uses the title and stays within Discord\'s 100-char cap', () => {
+  const meeting = { channel_name: 'general', started_at: '2026-06-04T10:00:00Z' };
+  assert.equal(threadName({ title: 'Launch plan' }, meeting), 'Launch plan · 2026-06-04');
+  assert.equal(threadName({ title: '' }, meeting), 'Notes — general 2026-06-04');
+  assert.equal(threadName({ title: 'x'.repeat(200) }, meeting).length, 100);
 });
 
 test('chunk splits text under the limit on newlines', () => {

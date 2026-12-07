@@ -50,6 +50,12 @@ export const api = {
   assignees: (g) => fetch(`/api/guilds/${g}/assignees`).then(json),
   ask: (g, id, question) => fetch(`/api/guilds/${g}/meetings/${id}/ask`, jsonBody('POST', { question })).then(json),
   setTodoDone: (id, done) => fetch(`/api/todos/${id}`, jsonBody('PATCH', { done })).then(json),
+  // patch: any of { done, task, assignees: [{ userId } | { name }] }
+  updateTodo: (id, patch) => fetch(`/api/todos/${id}`, jsonBody('PATCH', patch)).then(json),
+  deleteTodo: (id) => fetch(`/api/todos/${id}`, { method: 'DELETE' }).then(json),
+  restoreTodo: (id) => fetch(`/api/todos/${id}/restore`, { method: 'POST' }).then(json),
+  mergeTodos: (ids) => fetch('/api/todos/merge', jsonBody('POST', { ids })).then(json),
+  people: (g) => fetch(`/api/guilds/${g}/people`).then(json),
   deleteMeeting: (id) => fetch(`/api/meetings/${id}`, { method: 'DELETE' }).then(json),
   mergeMeetings: (id, sourceIds) => fetch(`/api/meetings/${id}/merge`, jsonBody('POST', { sourceIds })).then(json),
   search: (g, q) => fetch(`/api/guilds/${g}/search?q=${encodeURIComponent(q)}`).then(json),

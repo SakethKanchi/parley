@@ -226,7 +226,7 @@ function ProviderForm({ initial = null, onSave, onCancel, isNew = false }) {
           </div>
         </Field>
 
-        <Field label="Identifier (slug)" hint={isNew ? 'Unique key, e.g. "groq" or "pc-vigno"' : 'Cannot be changed'}>
+        <Field label="Identifier (slug)" hint={isNew ? 'Unique key, e.g. "groq" or "local-llm"' : 'Cannot be changed'}>
           <input
             type="text"
             disabled={!isNew}
@@ -291,7 +291,7 @@ function ProviderForm({ initial = null, onSave, onCancel, isNew = false }) {
               value={newModelName}
               onChange={(e) => setNewModelName(e.target.value)}
               onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); handleAddModel(); } }}
-              placeholder="Add model name (e.g. whisper-large-v3, gemma-4-e4b)"
+              placeholder="Add model name (e.g. whisper-large-v3, gemma-3n-e4b)"
               className="input flex-1 text-xs"
             />
             <button

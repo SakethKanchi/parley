@@ -251,10 +251,10 @@ test('createLlmSTT posts audio base64 to /chat/completions with prompt glossary'
     };
   };
   const readFile = async () => Buffer.from('RIFFtestwavbytes');
-  const transcribe = createLlmSTT({ baseUrl: 'https://pc.vigno.eu/v1', apiKey: 'test-key' }, { fetchImpl, readFile });
+  const transcribe = createLlmSTT({ baseUrl: 'https://llm.example.com/v1', apiKey: 'test-key' }, { fetchImpl, readFile });
   const res = await transcribe('/tmp/sample.wav', { model: 'gemma-4-e4b-it-qat', prompt: 'Tiamat, Neverwinter' });
 
-  assert.equal(capturedUrl, 'https://pc.vigno.eu/v1/chat/completions');
+  assert.equal(capturedUrl, 'https://llm.example.com/v1/chat/completions');
   assert.equal(capturedBody.model, 'gemma-4-e4b-it-qat');
   assert.equal(capturedBody.messages[0].content[1].type, 'input_audio');
   assert.equal(capturedBody.messages[0].content[1].input_audio.format, 'wav');
@@ -282,7 +282,7 @@ test('createLlmSTT discards thinking tokens from reasoning models', async () => 
     };
   };
   const readFile = async () => Buffer.from('RIFFtestwavbytes');
-  const transcribe = createLlmSTT({ baseUrl: 'https://pc.vigno.eu/v1', apiKey: 'test-key' }, { fetchImpl, readFile });
+  const transcribe = createLlmSTT({ baseUrl: 'https://llm.example.com/v1', apiKey: 'test-key' }, { fetchImpl, readFile });
   const res = await transcribe('/tmp/sample.wav', { model: 'gemma-4-e4b-it-qat' });
 
   assert.equal(res.text, 'Hello adventurers.');

@@ -61,7 +61,8 @@ export function createLlmSTT({ baseUrl, apiKey, label = 'LLM STT' }, deps = {}) 
   return async function transcribe(filePath, opts = {}) {
     const bytes = await readFile(filePath);
     const base64Audio = Buffer.isBuffer(bytes) ? bytes.toString('base64') : Buffer.from(bytes).toString('base64');
-    const model = opts.model || 'gemma-4-e4b-it-qat';
+    const model = opts.model;
+    if (!model) throw new Error(`${label}: no model selected.`);
 
     let promptText = [
       'Transcribe the speech in this audio clip verbatim in its original spoken language.',

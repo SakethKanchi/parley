@@ -144,3 +144,13 @@ def test_fake_model_falls_back_to_sequential(monkeypatch):
     _state.update(model=FakeModel(), model_name="small", device="cpu", compute="int8")
     import server
     assert server.get_batched() is None
+
+
+def test_faster_whisper_can_decode_a_wav_with_the_installed_av(tmp_path):
+    # Real decode, no fake model: PyAV 19 dropped the `metadata_errors` argument
+    # that faster-whisper 1.2.1 passes, which made every /transcribe return 500.
+    from faster_whisper.audio import decode_audio
+    path = tmp_path / "a.wav"
+    path.write_bytes(make_silent_wav(seconds=1).getvalue())
+    audio = decode_audio(str(path), sampling_rate=16000)
+    assert len(audio) == 16000

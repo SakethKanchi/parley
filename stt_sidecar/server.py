@@ -11,7 +11,7 @@ STT_DEVICE = os.environ.get("STT_DEVICE", "auto")
 STT_COMPUTE = os.environ.get("STT_COMPUTE", "auto")
 # Batched inference (faster-whisper 1.1+) transcribes a clip's VAD segments in
 # parallel instead of one 30s window at a time — 1.7-2.6x faster on both GPU and
-# CPU with near-identical accuracy (see docs/stt-research-2026-07-06.md). Batch
+# CPU with near-identical accuracy in our 2026-07 benchmarks. Batch
 # size defaults per device; STT_BATCH_SIZE overrides, STT_BATCH_SIZE=0 disables.
 _env_batch = os.environ.get("STT_BATCH_SIZE")
 STT_BATCH_SIZE = int(_env_batch) if (_env_batch not in (None, "")) else None

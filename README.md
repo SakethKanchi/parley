@@ -462,7 +462,6 @@ Dockerfile                   # bot + web image (multi-stage)
 docker-compose.yml           # bot + sidecar + volumes, one-command deploy
 scripts/make-brand-art.mjs   # generates assets/{banner,logo,icon} from SVG
 test/                        # node --test suites
-docs/superpowers/            # design spec + implementation plan
 ```
 
 **Tech stack:** Node 22.5+ (ESM, `node:sqlite`, native `fetch`, `node --test`), [discord.js](https://discord.js.org) v14, `@discordjs/voice`, `prism-media`, `@google/generative-ai`; Python + FastAPI + [faster-whisper](https://github.com/SYSTRAN/faster-whisper) (CUDA when available).

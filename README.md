@@ -76,7 +76,7 @@ Keep both processes running with a process manager (systemd, pm2) in production.
 scripts/update.sh        # or: npm run update
 ```
 
-It pulls the latest version, then rebuilds the Docker containers if they are running, or reinstalls dependencies and the dashboard otherwise. Restart Parley afterwards when running without Docker. Your meetings, audio, and `.env` are never touched, because git ignores them. The script stops without changing anything if you edited tracked files or made local commits. It also prints the previous version's commit, so you can go back with `git reset --hard <commit>` and a rebuild if a release breaks. Running the script again moves you forward to the latest version.
+It pulls the latest version, then rebuilds the Docker containers (stopped ones are rebuilt but not started), or reinstalls dependencies and the dashboard when you run without Docker. Restart Parley afterwards when running without Docker. Your meetings, audio, and `.env` are never touched, because git ignores them. The script stops without changing anything if you edited tracked files or made local commits. It also prints the previous version's commit, so you can go back with `git reset --hard <commit>` and a rebuild if a release breaks. Running the script again moves you forward to the latest version.
 
 ## Commands
 

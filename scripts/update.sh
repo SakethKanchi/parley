@@ -45,6 +45,11 @@ main() {
     echo "update: rebuilding the Docker containers..."
     docker compose up -d --build
     echo "update: done."
+  elif docker compose ps --all --services 2>/dev/null | grep -q .; then
+    # A Docker install that is stopped: rebuild, but leave starting it to the user.
+    echo "update: rebuilding the Docker images (the containers are stopped)..."
+    docker compose build
+    echo "update: done. Start Parley with: docker compose up -d"
   else
     npm ci
     npm run web:build

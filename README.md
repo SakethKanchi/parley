@@ -216,9 +216,11 @@ npm install
 ```bash
 cd stt_sidecar
 python -m venv .venv
-.venv/bin/pip install -r requirements.txt
+.venv/bin/pip install --require-hashes -r requirements.txt -r requirements-dev.txt
 cd ..
 ```
+
+`requirements.txt` and `requirements-dev.txt` are hash-locked and generated. To change a dependency, edit `requirements.in` or `requirements-dev.in`, then rerun the `uv pip compile` command in the generated file's header. Leave out `requirements-dev.txt` if you won't run the tests.
 
 ### 3. Configure environment variables
 

@@ -16,8 +16,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       libgomp1 \
     && rm -rf /var/lib/apt/lists/*
 
+# requirements.txt is a hash-locked file compiled from requirements.in, so every
+# build installs the same versions. Test tools live in requirements-dev.txt.
 COPY stt_sidecar/requirements.txt ./
-RUN pip install --no-cache-dir -r requirements.txt
+RUN pip install --no-cache-dir --require-hashes -r requirements.txt
 
 COPY stt_sidecar/server.py ./
 

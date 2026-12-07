@@ -1,4 +1,4 @@
-import ctypes, glob, logging, os, sysconfig, tempfile
+import ctypes, gc, glob, logging, os, sysconfig, tempfile, threading, time
 
 import numpy as np
 from fastapi import FastAPI, UploadFile, File, Form
@@ -15,6 +15,11 @@ STT_COMPUTE = os.environ.get("STT_COMPUTE", "auto")
 # size defaults per device; STT_BATCH_SIZE overrides, STT_BATCH_SIZE=0 disables.
 _env_batch = os.environ.get("STT_BATCH_SIZE")
 STT_BATCH_SIZE = int(_env_batch) if (_env_batch not in (None, "")) else None
+# The model holds gigabytes of RAM/VRAM but is only used when a meeting ends.
+# Drop it after this many idle seconds and reload it on the next request (a few
+# seconds, once per meeting). STT_IDLE_UNLOAD_SECONDS=0 keeps it loaded forever.
+_env_idle = os.environ.get("STT_IDLE_UNLOAD_SECONDS")
+STT_IDLE_UNLOAD_SECONDS = float(_env_idle) if (_env_idle not in (None, "")) else 600.0
 
 
 def _preload_cuda_libs():
@@ -44,6 +49,12 @@ from faster_whisper import WhisperModel, BatchedInferencePipeline  # noqa: E402 
 
 app = FastAPI()
 _state = {"model": None, "model_name": None, "device": None, "compute": None, "batched": None}
+# Requests in flight and when the last one finished; the idle reaper reads both.
+_usage = {"active": 0, "last_used": time.monotonic()}
+_usage_lock = threading.Lock()
+# Serializes model builds: the bot transcribes several tracks at once, and after
+# an unload each would otherwise load its own copy of the model.
+_load_lock = threading.Lock()
 
 
 def _resolve_batch_size():
@@ -67,6 +78,10 @@ def _candidates():
     ]
 
 def get_model(name: str):
+    with _load_lock:
+        return _get_model_locked(name)
+
+def _get_model_locked(name: str):
     if _state["model"] is not None and _state["model_name"] == name:
         return _state["model"]  # warm: rebuilds only when the requested model name changes
     candidates = _candidates()
@@ -91,6 +106,46 @@ def get_model(name: str):
             log.info("STT model %s running on %s/%s", name, device, compute)
         return model
     raise last_err
+
+
+def unload_if_idle(now=None):
+    """Drop the model once no request has run for STT_IDLE_UNLOAD_SECONDS.
+    Keeps model_name and the working device, so health still names the model
+    and the next get_model() reloads on the known device without a cuda probe.
+    Returns True when it unloaded."""
+    if STT_IDLE_UNLOAD_SECONDS <= 0:
+        return False
+    now = time.monotonic() if now is None else now
+    # _load_lock first: never drop a model that get_model() is building or returning.
+    with _load_lock, _usage_lock:
+        if (_state["model"] is None or _usage["active"] > 0
+                or now - _usage["last_used"] < STT_IDLE_UNLOAD_SECONDS):
+            return False
+        _state.update(model=None, batched=None)
+    gc.collect()  # ctranslate2 frees the weights when the last reference goes
+    _release_freed_heap()
+    log.info("STT model unloaded after %.0fs idle", STT_IDLE_UNLOAD_SECONDS)
+    return True
+
+
+def _release_freed_heap():
+    """glibc keeps freed blocks in its arenas, so RSS barely drops after the
+    weights are freed. malloc_trim(0) hands them back to the OS. No-op where
+    libc has no malloc_trim (musl, macOS)."""
+    try:
+        ctypes.CDLL("libc.so.6").malloc_trim(0)
+    except (OSError, AttributeError):
+        pass
+
+
+def _idle_reaper():
+    interval = max(1.0, min(60.0, STT_IDLE_UNLOAD_SECONDS / 4))
+    while True:
+        time.sleep(interval)
+        try:
+            unload_if_idle()
+        except Exception as err:  # the reaper must never die and pin the model
+            log.warning("Idle unload failed (%s)", err)
 
 
 def get_batched():
@@ -118,6 +173,7 @@ def health():
     return {
         "status": "ok",
         "model": _state["model_name"],
+        "loaded": _state["model"] is not None,
         "device": _state["device"],
         "compute": _state["compute"],
         "batch_size": _resolve_batch_size(),
@@ -127,6 +183,17 @@ def health():
 # event loop — and /health — stay responsive during long transcriptions.
 @app.post("/transcribe")
 def transcribe(file: UploadFile = File(...), model: str = Form("small"), language: str = Form("auto")):
+    # Count the request before touching the model so the reaper cannot unload it mid-use.
+    with _usage_lock:
+        _usage["active"] += 1
+    try:
+        return _transcribe(file, model, language)
+    finally:
+        with _usage_lock:
+            _usage["active"] -= 1
+            _usage["last_used"] = time.monotonic()
+
+def _transcribe(file, model, language):
     m = get_model(model)
     suffix = os.path.splitext(file.filename or "a.wav")[1] or ".wav"
     with tempfile.NamedTemporaryFile(suffix=suffix, delete=False) as tmp:
@@ -158,6 +225,8 @@ def transcribe(file: UploadFile = File(...), model: str = Form("small"), languag
 
 if __name__ == "__main__":
     import uvicorn
+    if STT_IDLE_UNLOAD_SECONDS > 0:
+        threading.Thread(target=_idle_reaper, name="stt-idle-reaper", daemon=True).start()
     uvicorn.run(
         app,
         host=os.environ.get("STT_HOST", "127.0.0.1"),

@@ -2,6 +2,7 @@ import { createWriteStream, mkdirSync } from 'node:fs';
 import prism from 'prism-media';
 import { EndBehaviorType } from '@discordjs/voice';
 import { pcmName } from './audio.js';
+import { countsAsPerson } from './decisions.js';
 
 // Pure bookkeeping of per-user tracks for a single meeting; unit-testable.
 export class TrackRegistry {
@@ -36,7 +37,7 @@ export function attachCapture({ connection, guild, audioDir, registry, now = () 
     try {
       if (registry.isActive(userId)) return;
       const member = guild.members.cache.get(userId);
-      if (!member || member.user.bot) return;
+      if (!member || !countsAsPerson(member.user)) return;
 
       const startMs = now();
       const pcmPath = `${audioDir}/${pcmName(userId, startMs)}`;

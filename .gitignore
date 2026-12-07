@@ -8,7 +8,8 @@ pnpm-debug.log*
 
 # Environment & credentials
 .env
-.env.*.local
+.env.*
+!.env.example
 credentials.json
 token.json
 
@@ -59,7 +60,11 @@ audio/
 __pycache__/
 .venv/
 
-# Personal and agent working notes (never commit)
+# Personal files: deploy config, demo data, notes, and meeting data never go
+# into git. Meeting data is covered above (data/, audio/, *.db, *.pcm, *.wav).
+demo/
+scripts/deploy-*.sh
+.tools/
 CHECKPOINT.md
 todo.md
 .superpowers/

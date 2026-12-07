@@ -48,6 +48,9 @@ services:
     depends_on:
       sidecar:
         condition: service_healthy
+        # Lets a docker-compose.override.yml switch the sidecar off for servers
+        # that only use cloud transcription (see README).
+        required: false
     env_file:
       - .env
     environment:

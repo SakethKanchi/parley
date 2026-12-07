@@ -35,7 +35,7 @@
 
 ## Quick start (Docker)
 
-You need Docker (Compose v2) and a Discord bot token.
+You need Docker with Compose v2.20.2 or newer (or Podman with Compose) and a Discord bot token.
 
 ```bash
 git clone https://github.com/SakethKanchi/parley.git
@@ -47,6 +47,16 @@ docker compose up -d --build
 Open <http://127.0.0.1:3000>, sign in as `admin` / `admin`, and set a new password. The first-run wizard then asks for your bot token and Application ID, connects, and registers the slash commands. Add a summarizer key under **Settings**, or pick Ollama to stay offline.
 
 Meetings and settings live in the `parley-data` volume. See [Updating](#updating) to get new versions.
+
+**Cloud transcription only?** Skip the local speech-to-text container and its memory. Create `docker-compose.override.yml` with:
+
+```yaml
+services:
+  sidecar:
+    profiles: [local-stt]
+```
+
+If the sidecar is already running, remove it with `docker compose rm --stop --force sidecar`. Then pick a cloud `stt_provider` in **Settings** or `/setup`.
 
 **Invite the bot** from the Developer Portal: **OAuth2 → URL Generator**, scopes `bot` and `applications.commands`, permissions Connect, Speak, Use Voice Activity, Send Messages, Create Public Threads, and Embed Links. No privileged intents are needed.
 

@@ -8,6 +8,7 @@ pnpm-debug.log*
 
 # Environment & credentials
 .env
+docker-compose.override.yml
 .env.*
 !.env.example
 credentials.json

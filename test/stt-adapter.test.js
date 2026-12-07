@@ -361,5 +361,21 @@ test('createSidecarSTT normalizes and suppresses hallucinations and low-confiden
   assert.equal(result.words.length, 0);
 });
 
-
-
+test('LLM STT retries without temperature when the model rejects it', async () => {
+  const { createLlmSTT } = await import('../src/adapters/stt/llm.js');
+  const bodies = [];
+  const fetchImpl = async (_url, init) => {
+    const body = JSON.parse(init.body);
+    bodies.push(body);
+    if ('temperature' in body) {
+      return { ok: false, status: 400, text: async () => "Unsupported value: 'temperature' does not support 0 with this model." };
+    }
+    return { ok: true, status: 200, json: async () => ({ choices: [{ message: { content: 'hello there' } }] }) };
+  };
+  const transcribe = createLlmSTT({ baseUrl: 'https://llm.example.com/v1', apiKey: 'k' }, { fetchImpl, readFile: async () => Buffer.from('RIFF') });
+  const res = await transcribe('/tmp/a.wav', { model: 'some-reasoning-model' });
+  assert.equal(res.text, 'hello there');
+  assert.equal(bodies.length, 2);
+  assert.equal(bodies[0].temperature, 0);
+  assert.equal('temperature' in bodies[1], false);
+});

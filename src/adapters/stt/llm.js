@@ -126,6 +126,9 @@ export function createLlmSTT({ baseUrl, apiKey, label = 'LLM STT' }, deps = {}) 
         });
         if (!res.ok) {
           const body = await res.text().catch(() => '');
+          // Some models (e.g. reasoning models) only accept the default temperature.
+          // Drop our temperature=0 and let the retry go through without it.
+          if (res.status === 400 && /temperature/i.test(body) && 'temperature' in payload) delete payload.temperature;
           throw new Error(`${label} HTTP ${res.status}${body ? `: ${body.slice(0, 200)}` : ''}`);
         }
         const json = await res.json();

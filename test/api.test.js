@@ -74,6 +74,64 @@ test('GET /api/guilds and meetings and todos', async () => {
   } finally { close(); }
 });
 
+test('action item edit, delete, restore, merge and people routes', async () => {
+  const db = openDb(':memory:');
+  const id = db.createMeeting({ guildId: 'g1', channelId: 'c', channelName: 'gen', startedAt: 'now' });
+  db.addAttendee(id, 'u1', 'Alice Wong');
+  db.addAttendee(id, 'u2', 'Bob');
+  db.seedTodos(id, 'g1', [{ assignee: 'Alice', task: 'one' }, { assignee: 'Bob', task: 'two' }]);
+  const { base, close } = await listen(appWith(db));
+  const send = (method, path, body) => fetch(`${base}/api${path}`, {
+    method, headers: { 'content-type': 'application/json' }, body: body && JSON.stringify(body),
+  });
+  try {
+    const people = await (await fetch(`${base}/api/guilds/g1/people`)).json();
+    assert.deepEqual(people, [{ userId: 'u1', name: 'Alice Wong' }, { userId: 'u2', name: 'Bob' }]);
+
+    const todos = await (await fetch(`${base}/api/guilds/g1/todos`)).json();
+    const one = todos.find((t) => t.task === 'one');
+    const two = todos.find((t) => t.task === 'two');
+    assert.deepEqual(one.assignees, [{ userId: 'u1', name: 'Alice Wong' }]);
+
+    const edited = await (await send('PATCH', `/todos/${one.id}`, { task: 'one, sharper', assignees: [{ userId: 'u2' }] })).json();
+    assert.equal(edited.todo.task, 'one, sharper');
+    assert.equal(edited.todo.done, 0); // PATCH without `done` leaves it alone
+    assert.deepEqual(edited.todo.assignees, [{ userId: 'u2', name: 'Bob' }]);
+
+    assert.equal((await send('PATCH', `/todos/${one.id}`, { task: '' })).status, 400);
+    assert.equal((await send('PATCH', `/todos/${one.id}`, { assignees: 'Bob' })).status, 400);
+    assert.equal((await send('PATCH', `/todos/${two.id}`, { task: 'one, sharper' })).status, 409);
+    assert.equal((await send('PATCH', '/todos/9999', { done: true })).status, 404);
+
+    assert.equal((await send('DELETE', `/todos/${two.id}`)).status, 200);
+    assert.equal((await (await fetch(`${base}/api/guilds/g1/todos`)).json()).length, 1);
+    assert.equal((await send('POST', `/todos/${two.id}/restore`)).status, 200);
+
+    const merged = await (await send('POST', '/todos/merge', { ids: [one.id, two.id] })).json();
+    assert.equal(merged.todo.id, one.id);
+    assert.equal((await (await fetch(`${base}/api/guilds/g1/todos`)).json()).length, 1);
+    assert.equal((await send('POST', '/todos/merge', { ids: [one.id] })).status, 400);
+  } finally { close(); }
+});
+
+test('non-admins cannot edit, delete, restore or merge action items', async () => {
+  const db = openDb(':memory:');
+  const id = db.createMeeting({ guildId: 'g1', channelId: 'c', channelName: 'gen', startedAt: 'now' });
+  db.seedTodos(id, 'g1', [{ assignee: 'Al', task: 'x' }, { assignee: 'Al', task: 'y' }]);
+  const [a, b] = db.listTodos('g1');
+  const { base, close } = await listen(appWithUser(db, { id: 1, username: 'bob', isAdmin: false }));
+  const send = (method, path, body) => fetch(`${base}/api${path}`, {
+    method, headers: { 'content-type': 'application/json' }, body: body && JSON.stringify(body),
+  });
+  try {
+    assert.equal((await send('PATCH', `/todos/${a.id}`, { task: 'z' })).status, 403);
+    assert.equal((await send('DELETE', `/todos/${a.id}`)).status, 403);
+    assert.equal((await send('POST', `/todos/${a.id}/restore`)).status, 403);
+    assert.equal((await send('POST', '/todos/merge', { ids: [a.id, b.id] })).status, 403);
+    assert.equal(db.listTodos('g1').length, 2);
+  } finally { close(); }
+});
+
 test('GET config returns providers + PATCH validates', async () => {
   const db = openDb(':memory:');
   const { base, close } = await listen(appWith(db));

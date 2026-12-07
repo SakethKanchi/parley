@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
-import { useParams, Link, useNavigate } from 'react-router-dom';
+import { useParams, Link, useNavigate, useLocation } from 'react-router-dom';
 import { api } from '../api.js';
 import { useGuild } from '../GuildContext.jsx';
 import { Avatar, AvatarStack, Icon, Empty, TalkBar } from '../components/ui.jsx';
-import { fmtDateLong, fmtTime, fmtDuration, fmtClock, fmtMs, colorOf } from '../lib/format.js';
+import { fmtDateLong, fmtDateShort, fmtTime, fmtDuration, fmtClock, fmtMs, colorOf, meetingTitle } from '../lib/format.js';
 import { useDismissable } from '../hooks/useDismissable.js';
 import Markdown from '../components/Markdown.jsx';
 
@@ -67,39 +67,55 @@ function RetryBanner({ meeting, retry, onDone }) {
 }
 
 /* ── action item (in-note, checkable) ─────────────────────────────────── */
-function ActionItem({ item, todo, onToggle }) {
-  const [done, setDone] = useState(Boolean(todo?.done));
+function ActionItem({ todo, onToggle }) {
+  const [done, setDone] = useState(Boolean(todo.done));
   const [busy, setBusy] = useState(false);
-  useEffect(() => { if (todo) setDone(Boolean(todo.done)); }, [todo]);
+  const [err, setErr] = useState(null);
+  useEffect(() => { setDone(Boolean(todo.done)); }, [todo]);
 
   async function change() {
-    if (!todo || busy) return;
+    if (busy) return;
     const next = !done;
-    setDone(next); setBusy(true);
+    setDone(next); setBusy(true); setErr(null);
     try { await api.setTodoDone(todo.id, next); onToggle?.(); }
-    catch { setDone(!next); }
+    catch (e) { setDone(!next); setErr(e?.status === 403 ? 'Only admins can edit action items.' : (e?.message || 'Could not update')); }
     finally { setBusy(false); }
   }
 
   return (
     <li className="flex items-start gap-3 group">
-      <input type="checkbox" checked={done} onChange={change} disabled={!todo || busy} className="pcheck mt-0.5" aria-label={item.task} />
+      <input type="checkbox" checked={done} onChange={change} disabled={busy} className="pcheck mt-0.5" aria-label={todo.task} />
       <div className="min-w-0">
-        <span className={`text-[14.5px] leading-relaxed ${done ? 'line-through text-muted' : 'text-ink'}`}>{item.task}</span>
-        {item.assignee && (
-          <span className="ml-2 inline-flex items-center gap-1.5 align-middle chip">
-            <Avatar name={item.assignee} size={16} />{item.assignee}
+        <span className={`text-[14.5px] leading-relaxed ${done ? 'line-through text-muted' : 'text-ink'}`}>{todo.task}</span>
+        {todo.assignees.map((a) => (
+          <span key={a.userId ?? a.name} className="ml-2 inline-flex items-center gap-1.5 align-middle chip">
+            <Avatar name={a.name} size={16} />{a.name}
           </span>
-        )}
+        ))}
+        {err && <p role="alert" className="text-xs text-error mt-1">{err}</p>}
       </div>
     </li>
   );
 }
 
 /* ── transcript ───────────────────────────────────────────────────────── */
-function Transcript({ utterances }) {
-  const [open, setOpen] = useState(false);
+// `focusLine` is the utterance id from a #line-<id> link: the transcript opens,
+// scrolls that line into view, and highlights it.
+function Transcript({ utterances, focusLine }) {
+  const [open, setOpen] = useState(focusLine != null);
   const [q, setQ] = useState('');
+
+  useEffect(() => {
+    if (focusLine == null) return;
+    setOpen(true);
+    setQ('');
+  }, [focusLine]);
+
+  useEffect(() => {
+    if (!open || focusLine == null) return;
+    document.getElementById(`line-${focusLine}`)?.scrollIntoView({ block: 'center' });
+  }, [open, focusLine]);
+
   if (!utterances.length) return null;
 
   const filtered = q.trim()
@@ -122,13 +138,15 @@ function Transcript({ utterances }) {
       {open && (
         <div className="space-y-4">
           {filtered.length === 0 && <p className="text-sm text-muted">No lines match "{q}".</p>}
-          {filtered.map((u, i) => (
-            <div key={i} className="flex items-start gap-3">
+          {filtered.map((u) => (
+            <div key={u.id} id={`line-${u.id}`}
+              className={`flex items-start gap-3 rounded-md scroll-mt-24 transition-colors ${u.id === focusLine ? 'bg-primary-soft -mx-2 px-2 py-1.5' : ''}`}>
               <Avatar name={u.display_name} size={28} />
               <div className="min-w-0">
                 <div className="flex items-baseline gap-2">
                   <span className="text-[13px] font-semibold" style={{ color: colorOf(u.display_name) }}>{u.display_name}</span>
-                  <span className="text-[11px] text-faint tabular-nums">{fmtClock(u.start_ms)}</span>
+                  <Link to={{ hash: `line-${u.id}` }} replace title="Link to this line"
+                    className="text-[11px] text-faint tabular-nums hover:text-primary no-underline">{fmtClock(u.start_ms)}</Link>
                 </div>
                 <p className="text-[14px] text-ink-2 leading-relaxed mt-0.5">{u.text}</p>
               </div>
@@ -242,8 +260,8 @@ function MeetingActions({ meeting, meetings }) {
             {others.map((m) => (
               <label key={m.id} className="flex items-center gap-2 px-2 py-1.5 rounded-md hover:bg-surface-2 cursor-pointer text-sm">
                 <input type="checkbox" className="pcheck h-4 w-4" checked={sources.has(m.id)} onChange={() => toggle(m.id)} disabled={mode === 'busy'} />
-                <span className="text-ink truncate">{fmtDateLong(m.started_at)}</span>
-                <span className="text-muted text-xs ml-auto shrink-0">{fmtTime(m.started_at)}</span>
+                <span className="text-ink truncate">{meetingTitle(m)}</span>
+                <span className="text-muted text-xs ml-auto shrink-0">{m.title ? fmtDateShort(m.started_at) : fmtTime(m.started_at)}</span>
               </label>
             ))}
           </div>
@@ -272,12 +290,12 @@ function MeetingNav({ meetings, id }) {
       {older ? (
         <Link to={`/meetings/${older.id}`} className="group flex items-center gap-2 text-sm text-muted hover:text-ink no-underline">
           <Icon.Arrow width={16} height={16} className="rotate-180" />
-          <span><span className="block text-[11px] text-faint">Older</span>{fmtDateLong(older.started_at)}</span>
+          <span><span className="block text-[11px] text-faint">Older</span>{meetingTitle(older)}</span>
         </Link>
       ) : <span />}
       {newer ? (
         <Link to={`/meetings/${newer.id}`} className="group flex items-center gap-2 text-sm text-muted hover:text-ink no-underline text-right">
-          <span><span className="block text-[11px] text-faint">Newer</span>{fmtDateLong(newer.started_at)}</span>
+          <span><span className="block text-[11px] text-faint">Newer</span>{meetingTitle(newer)}</span>
           <Icon.Arrow width={16} height={16} />
         </Link>
       ) : <span />}
@@ -286,11 +304,12 @@ function MeetingNav({ meetings, id }) {
 }
 
 /* ── note document ────────────────────────────────────────────────────── */
-function Note({ data, todos, guildId, meetings, refetchTodos, onReload }) {
+function Note({ data, todos, guildId, meetings, refetchTodos, onReload, focusLine, focusActions }) {
   const { meeting, summary, attendees, utterances, retry } = data;
   const notes = summary?.notes;
   const duration = fmtDuration(meeting.started_at, meeting.ended_at);
-  const meetingTodos = todos.filter((t) => String(t.meeting_id) === String(meeting.id));
+  // Oldest first, matching the order the summary listed them.
+  const meetingTodos = todos.filter((t) => String(t.meeting_id) === String(meeting.id)).sort((a, b) => a.id - b.id);
   const isFailed = ['transcription_failed', 'summary_failed', 'processing'].includes(meeting.status);
 
   return (
@@ -305,9 +324,9 @@ function Note({ data, todos, guildId, meetings, refetchTodos, onReload }) {
             <div className="flex items-center gap-2 mb-2">
               <span className="chip"><Icon.Hash width={12} height={12} />{meeting.channel_name}</span>
             </div>
-            <h1 className="font-display text-[30px] font-extrabold text-ink leading-tight tracking-tight">{fmtDateLong(meeting.started_at)}</h1>
+            <h1 className="font-display text-[30px] font-extrabold text-ink leading-tight tracking-tight">{notes?.title || fmtDateLong(meeting.started_at)}</h1>
             <p className="text-sm text-muted mt-1.5 flex items-center gap-3 flex-wrap">
-              <span className="inline-flex items-center gap-1.5"><Icon.Clock width={14} height={14} />{fmtTime(meeting.started_at)}{duration && ` · ${duration}`}</span>
+              <span className="inline-flex items-center gap-1.5"><Icon.Clock width={14} height={14} />{notes?.title && `${fmtDateLong(meeting.started_at)} · `}{fmtTime(meeting.started_at)}{duration && ` · ${duration}`}</span>
               {attendees?.length > 0 && <span className="inline-flex items-center gap-1.5"><Icon.Users width={14} height={14} />{attendees.length} attendees</span>}
             </p>
           </div>
@@ -377,16 +396,16 @@ function Note({ data, todos, guildId, meetings, refetchTodos, onReload }) {
             </section>
           )}
 
-          {notes.actionItems?.length > 0 && (
-            <section className="mt-9 card p-5">
-              <h2 className="flex items-center gap-2 text-sm font-bold text-ink mb-4">
-                <Icon.CheckSquare width={16} height={16} className="text-primary" /> Action items
-              </h2>
+          {meetingTodos.length > 0 && (
+            <section id="action-items" className={`mt-9 card p-5 scroll-mt-24 ${focusActions ? 'ring-2 ring-primary/40' : ''}`}>
+              <div className="flex items-center justify-between gap-3 mb-4">
+                <h2 className="flex items-center gap-2 text-sm font-bold text-ink">
+                  <Icon.CheckSquare width={16} height={16} className="text-primary" /> Action items
+                </h2>
+                <Link to="/action-items" className="text-xs text-muted hover:text-primary no-underline">Edit in Action items</Link>
+              </div>
               <ul className="space-y-3">
-                {notes.actionItems.map((item) => {
-                  const todo = meetingTodos.find((t) => t.task === item.task) ?? null;
-                  return <ActionItem key={item.task} item={item} todo={todo} onToggle={refetchTodos} />;
-                })}
+                {meetingTodos.map((todo) => <ActionItem key={todo.id} todo={todo} onToggle={refetchTodos} />)}
               </ul>
             </section>
           )}
@@ -410,7 +429,7 @@ function Note({ data, todos, guildId, meetings, refetchTodos, onReload }) {
         </section>
       )}
 
-      <Transcript utterances={utterances ?? []} />
+      <Transcript utterances={utterances ?? []} focusLine={focusLine} />
       {guildId && <AskBox guildId={guildId} meetingId={meeting.id} />}
       <MeetingNav meetings={meetings} id={meeting.id} />
     </article>
@@ -479,12 +498,24 @@ export default function Reading() {
     return () => { stale = true; };
   }, [id, guildId]);
 
+  // Deep links: #line-<utteranceId> opens the transcript at that line;
+  // #action-items scrolls to the note's action items.
+  const { hash } = useLocation();
+  const lineMatch = /^#line-(\d+)$/.exec(hash);
+  const focusLine = lineMatch ? Number(lineMatch[1]) : null;
+  const focusActions = hash === '#action-items';
+  const loaded = Boolean(data);
+  useEffect(() => {
+    if (loaded && focusActions) document.getElementById('action-items')?.scrollIntoView({ block: 'start' });
+  }, [loaded, focusActions]);
+
   if (loading || (!data && !error)) return <NoteSkeleton />;
   if (error) return <div className="px-8 py-10"><Empty icon={Icon.Doc} title="Couldn't load meeting" body={error} /></div>;
 
   return (
     <div className="px-6 md:px-8 py-7">
-      <Note key={data.meeting.id} data={data} todos={todos} guildId={guildId} meetings={meetings} refetchTodos={loadTodos} onReload={reloadMeeting} />
+      <Note key={data.meeting.id} data={data} todos={todos} guildId={guildId} meetings={meetings}
+        refetchTodos={loadTodos} onReload={reloadMeeting} focusLine={focusLine} focusActions={focusActions} />
     </div>
   );
 }

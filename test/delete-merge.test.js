@@ -63,9 +63,19 @@ test('mergeMeetings ignores the target id and empty source lists', () => {
   assert.equal(db.listUtterances(m1).length, 1);
 });
 
-test('clearSummary drops summary + auto-seeded todos for re-summarize', () => {
+test('clearSummary drops the summary and leaves todos to replaceAutoTodos', () => {
   const { db, m1 } = seed();
   db.clearSummary(m1);
   assert.equal(db.getSummary(m1), null);
-  assert.equal(db.listTodos('g1').filter((t) => t.meeting_id === m1).length, 0);
+  assert.equal(db.listTodos('g1').filter((t) => t.meeting_id === m1).length, 1);
+});
+
+test('mergeMeetings carries touched todos to the target and drops untouched ones', () => {
+  const { db, m1, m2 } = seed();
+  db.seedTodos(m2, 'g1', [{ assignee: 'Bob', task: 'kept' }]);
+  const kept = db.listTodos('g1').find((t) => t.task === 'kept');
+  db.setTodoDone(kept.id, true);
+  db.mergeMeetings(m1, [m2]);
+  const tasks = db.listTodos('g1').map((t) => [t.meeting_id, t.task]).sort();
+  assert.deepEqual(tasks, [[m1, 'kept'], [m1, 't1']]);
 });

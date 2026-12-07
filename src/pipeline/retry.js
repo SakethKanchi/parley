@@ -75,7 +75,7 @@ export async function retryMeeting(db, meetingId, { dataDir, deliver = null } = 
     }
     db.clearSummary(meetingId);
     db.saveSummary(meetingId, notes, talktime, summarizer.lastUsed ?? `${cfg.summarizerProvider}:${cfg.summarizerModel || ''}`);
-    db.seedTodos(meetingId, meeting.guild_id, notes.actionItems || [], meeting.started_at);
+    db.replaceAutoTodos(meetingId, meeting.guild_id, notes.actionItems || [], meeting.started_at);
     db.setMeetingStatus(meetingId, 'done', new Date().toISOString());
     if (deliver) await deliver(notes, talktime, meta).catch(() => {});
     return { ok: true, action: 'resummarize', status: 'done' };

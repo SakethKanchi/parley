@@ -1,70 +1,38 @@
-# CHECKPOINT
+# Checkpoint — 2026-12-07
 
 ## Now
+Shipped as one PR: real meeting titles, assignees linked to Discord user ids, editable action items (edit, reassign, delete with undo, merge duplicates), and transcript line links (`/meetings/:id#line-<utteranceId>`) that search results open. Next action: the optional review items under Open.
 
-Model selection is catalog-driven: every provider is queried for the models it
-actually serves, and both surfaces (dashboard Settings, `/setup model` +
-`fallback_model`) are search-and-select over that list. Uncommitted; `npm test`
-is 322/322 green.
+## Changed
+- `src/adapters/summarizer/notes.js` — notes gain a `title`; the default prompt asks for a 3–8 word subject title.
+- `src/delivery/discord-notes.js`, `src/delivery/post.js` — Discord post heading and thread name use the title (`threadName`, capped at 100 chars).
+- `src/store/people.js` (new) — splits assignee strings and matches names to meeting attendees (exact, first-name, or over-long name; ambiguous stays unlinked).
+- `src/store/db.js` — `todo_assignees` table; `todos.source_task/touched/deleted_at`; boot migration links existing assignees; `replaceAutoTodos`, `seedMissingTodos`, `updateTodo`, `deleteTodo` (soft), `restoreTodo`, `mergeTodos`, `listPeople`; titles in rich list, search, and todo rows; leaderboard groups by user id; counts skip deleted todos.
+- `src/pipeline/orchestrator.js`, `src/pipeline/retry.js`, `src/web/api.js` — re-summarize paths use `replaceAutoTodos`; new routes `GET /guilds/:g/people`, `PATCH|DELETE /todos/:id`, `POST /todos/:id/restore`, `POST /todos/merge`.
+- `web/src/pages/ActionItems.jsx` — rewritten: per-user filter chips, inline edit, reassign popover, delete + undo, merge mode.
+- `web/src/pages/Reading.jsx` — title header, action items rendered from todo rows by id, `#line-` and `#action-items` deep links.
+- `web/src/pages/Search.jsx` — results show meeting title/date/timestamp and open the exact line.
+- `web/src/components/MeetingCard.jsx`, `web/src/lib/format.js` (`meetingTitle`), `web/src/components/ui.jsx` (Pencil, Link icons), `web/src/pages/Analytics.jsx` (user-id keys).
+- Tests: `test/people.test.js`, `test/todos-editable.test.js` (new); updated api, db, db-aggregates, delete-merge, discord-notes, summarizer tests.
 
-No blocking work outstanding.
+## Verified
+- `npm test` → 365/365 pass.
+- Review fixes: the migration links unlinked todos every boot inside one transaction (no "table existed" flag); the new interrupted-upgrade test fails on the pre-fix code. 15 single-line mutations of the todo/people logic each turn a test red. The Reassign button now toggles its popover closed (checked in the demo UI, along with outside click and Escape).
+- `npm --prefix web run build` → builds.
+- Real UI on a seeded demo db (`scripts/seed-demo-db.mjs` into scratch, `scripts/web-demo.mjs`): titles on cards; search result opened `/meetings/2#line-8` with that line highlighted and in view; action item edit, reassign, delete + undo, and merge all worked with no error alert.
+- Not verified: the boot migration against a real production `meetings.db` (only against synthetic old-schema dbs in `todos-editable.test.js`); light theme; a real Discord post with a title.
 
-## Locked decisions
+## Locked
+- Existing meetings are not backfilled with titles: real meeting data is personal and stays out of scripts and git. Untitled meetings show their date.
+- Assignees resolve by matching names to meeting attendees on save; unmatched names stay as unlinked text a person can reassign.
+- A re-summarize (pipeline, retry, merge) replaces only untouched auto items; checked, edited, reassigned, deleted, or merged items are kept, and new items matching a kept item's current or original text are skipped.
+- Todo delete is soft, so backfill and re-summarize never resurrect a deleted item.
+- Transcript links only; no audio playback in this pass.
+- Primary summarizer `opencode:glm-5.3`, fallback `gemini:gemini-2.5-flash`; fallback is per-guild config, built lazily; `model_used` records the provider that ran; model lists are fetched, never hardcoded.
 
-- **Primary summarizer is `opencode:glm-5.3`; fallback is `gemini:gemini-2.5-flash`.**
-  GLM 5.3 was chosen on measured density: on meeting 83 (86 min, 488 utterances)
-  it produced 21.9 bytes/utterance vs 7.4 for `mimo-v2.5`, matching Gemini's
-  proven 16–32 band. `mimo-v2.5` silently dropped two entire discussion topics.
-- **Fallback is per-guild config, not hardcoded.** `summarizer_fallback_provider`
-  / `summarizer_fallback_model` on `guild_config`; NULL means no fallback and
-  preserves the old single-provider behaviour exactly.
-- **The fallback adapter is constructed lazily**, inside the catch. A fallback
-  with a missing API key must never break the primary path at startup.
-- **`model_used` records the provider that actually ran**, via
-  `FallbackSummarizer.lastUsed`, not the one that was configured.
-- **`gpt-5.6-luna` is unusable** on the OpenCode gateway: HTTP 500 even for a
-  5-token request. Not a context-size issue.
-- **`deepseek-v4-flash` / `-pro` are region-blocked** (403 RegionError, China-hosted,
-  needs explicit workspace opt-in). Deliberately not opted in — data-residency
-  decision for private meeting transcripts belongs to the owner.
-- **Model lists are fetched, never hardcoded.** A curated shortlist survives only
-  as the offline fallback and as the ranking hint for an empty query.
-
-## Changed this session
-
-`src/adapters/summarizer/models.js` is now a live catalog module:
-`listModels(provider)` hits Gemini `ListModels`, the OpenAI-compatible `/models`
-endpoints (OpenAI, OpenCode Zen, OpenRouter) and Ollama `/api/tags`, normalises
-to `{ id, label, context }`, and caches 10 min (30 s on failure). Measured live:
-gemini 27, opencode 35, openrouter 426; a dead key/host degrades to
-`CURATED_MODELS` and says why. `searchModels` ranks exact → prefix → substring
-with all query tokens required.
-
-New `src/commands/autocomplete.js` owns `/setup` model autocomplete
-(`handleAutocomplete`, 25-choice cap, 2 s catalog timeout, `id · 128K` labels).
-`bot.js` routes `isAutocomplete()` to it before the command path.
-
-New `web/src/components/ModelPicker.jsx`: combobox with type-to-filter, arrow/
-Enter/Esc keys, context chips, source hint, refresh button. Outside click
-cancels (the input doubles as the search box); Enter with no match commits raw
-text, so unlisted ids still work. Used for both primary and fallback model.
-
-`DEFAULT_MODELS` is the single source for per-provider defaults — previously
-duplicated in `createAdapter`, `setup-logic` and `Setup.jsx`. Side effect: the
-opencode default moved `deepseek-v4-flash` → `glm-5.3`, since the old default is
-the region-blocked model documented below.
-
-`GET /api/providers/:provider/models` returns the catalog (`?refresh=1` bypasses
-the cache, unknown provider → 400); `GET /guilds/:g/config` now ships
-`defaultModels` instead of the dead `models` shortlist payload.
-
-## Known gaps
-
-- Gemini's project spend cap was exhausted on 2026-08-31 and is the reason
-  meeting 83 originally failed. Assumed to reset at the calendar-UTC month
-  boundary; not verified. If it still 429s afterward, raise the cap at
-  https://ai.studio/spend.
-
-- `/setup`'s new autocomplete flags only reach Discord when the bot next starts
-  (`deployCommands` on ready). The catalog + handler are covered by tests and a
-  live smoke run, but no real Discord autocomplete round-trip has been observed.
+## Open
+- Pre-existing: the SPA fallback (`src/web/server.js:34`, `res.sendFile`) returns 404 for deep links when the checkout path contains a dot directory, because `send` ignores dotfile paths by default.
+- The first boot on the live db runs the todo migration (additive: new table and columns). Back up `meetings.db` before that start.
+- Optional review items: return 400 (not 500) for a non-array `ids` on `POST /todos/merge` and a non-string `task` on `PATCH /todos/:id`; reject reassigned user ids `listPeople` does not know; dedupe assignees in `updateTodo`; join `assigneesByTodo` on guild instead of one bound parameter per todo; consider moving todo logic to `src/store/todos.js`.
+- Unused since this change: the `?assignee=` filter on `GET /guilds/:g/todos`, `GET /guilds/:g/assignees`, and `api.assignees` in `web/src/api.js`.
+- `/setup` autocomplete flags reach Discord only on the next bot start; no live Discord autocomplete round-trip observed yet.

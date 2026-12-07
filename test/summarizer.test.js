@@ -12,6 +12,16 @@ test('normalizeNotes fills missing fields from empty shape', () => {
   assert.deepEqual(n.actionItems, []);
 });
 
+test('normalizeNotes keeps a trimmed title and defaults it to empty', () => {
+  assert.equal(normalizeNotes({ title: '  Launch plan  ' }).title, 'Launch plan');
+  assert.equal(normalizeNotes({ tldr: 'x' }).title, '');
+  assert.equal(normalizeNotes({ title: 42 }).title, '');
+});
+
+test('SUMMARY_PROMPT asks for a subject title', () => {
+  assert.match(SUMMARY_PROMPT, /"title"/);
+});
+
 test('SUMMARY_PROMPT instructs JSON output with action item assignees', () => {
   assert.match(SUMMARY_PROMPT, /JSON/);
   assert.match(SUMMARY_PROMPT, /assignee/);

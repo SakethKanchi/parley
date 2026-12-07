@@ -1,6 +1,13 @@
 import { ChannelType } from 'discord.js';
 import { renderNotes, chunk } from './discord-notes.js';
 
+// Discord caps thread names at 100 characters.
+export function threadName(notes, meeting) {
+  const date = meeting.started_at.slice(0, 10);
+  const name = notes?.title ? `${notes.title} · ${date}` : `Notes — ${meeting.channel_name} ${date}`;
+  return name.slice(0, 100);
+}
+
 export async function postNotes({ client, meeting, cfg, notes, talktime }) {
   const channelId = cfg.notesChannelId || meeting.channel_id;
   const channel = await client.channels.fetch(channelId).catch(() => null);
@@ -17,7 +24,7 @@ export async function postNotes({ client, meeting, cfg, notes, talktime }) {
     // Fall back to the channel itself if thread creation fails (e.g. missing perms)
     // so the notes are never silently lost.
     target = await channel.threads
-      .create({ name: `Notes — ${meeting.channel_name} ${meeting.started_at.slice(0, 10)}` })
+      .create({ name: threadName(notes, meeting) })
       .catch(() => channel);
   }
   for (const part of parts) await target.send(part);

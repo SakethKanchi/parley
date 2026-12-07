@@ -142,7 +142,7 @@ export function apiRouter({ db, bot = null, client = null, sidecar = null }) {
     const date = (meeting.started_at || '').slice(0, 10);
     if (req.query.format === 'md') {
       const { renderNotes } = await import('../delivery/discord-notes.js');
-      const lines = [`# ${meeting.channel_name || 'Meeting'} — ${date}`, ''];
+      const lines = [`# ${summary?.notes?.title || meeting.channel_name || 'Meeting'} — ${date}`, ''];
       if (attendees.length) lines.push(`**Attendees:** ${attendees.join(', ')}`, '');
       if (summary?.notes) lines.push(renderNotes(summary.notes, summary.talktime || [],
         { channelName: meeting.channel_name, date: meeting.started_at }), '');
@@ -231,7 +231,7 @@ export function apiRouter({ db, bot = null, client = null, sidecar = null }) {
       const notes = await summarizer.summarize(transcript, meta);
       db.clearSummary(targetId);
       db.saveSummary(targetId, notes, talktime, summarizer.lastUsed ?? `${cfg.summarizerProvider}:${cfg.summarizerModel || ''}`);
-      db.seedTodos(targetId, target.guild_id, notes.actionItems || [], target.started_at);
+      db.replaceAutoTodos(targetId, target.guild_id, notes.actionItems || [], target.started_at);
     } catch (e) {
       // Data is already merged; surface the summarize failure but don't unwind.
       return res.status(502).json({ error: e.message, merged });
@@ -251,9 +251,50 @@ export function apiRouter({ db, bot = null, client = null, sidecar = null }) {
     res.json(db.listAssignees(req.params.g));
   });
 
+  // People who attended this server's meetings, for the reassign picker.
+  r.get('/guilds/:g/people', (req, res) => {
+    res.json(db.listPeople(req.params.g));
+  });
+
+  const TODO_ERROR_STATUS = { INVALID: 400, NOT_FOUND: 404, DUPLICATE: 409 };
+  function todoError(res, e) {
+    const status = TODO_ERROR_STATUS[e.code];
+    if (!status) throw e;
+    res.status(status).json({ error: e.message });
+  }
+
+  // Edit an action item: any of { done, task, assignees }.
   r.patch('/todos/:id', requireAdmin, (req, res) => {
-    db.setTodoDone(Number(req.params.id), !!req.body.done);
+    const body = req.body || {};
+    const patch = {};
+    if ('done' in body) patch.done = !!body.done;
+    if ('task' in body) patch.task = body.task;
+    if ('assignees' in body) {
+      if (!Array.isArray(body.assignees)) return res.status(400).json({ error: 'assignees must be an array' });
+      patch.assignees = body.assignees;
+    }
+    try {
+      const todo = db.updateTodo(Number(req.params.id), patch);
+      if (!todo) return res.status(404).json({ error: 'action item not found' });
+      res.json({ ok: true, todo });
+    } catch (e) { todoError(res, e); }
+  });
+
+  r.delete('/todos/:id', requireAdmin, (req, res) => {
+    if (!db.deleteTodo(Number(req.params.id))) return res.status(404).json({ error: 'action item not found' });
     res.json({ ok: true });
+  });
+
+  r.post('/todos/:id/restore', requireAdmin, (req, res) => {
+    if (!db.restoreTodo(Number(req.params.id))) return res.status(404).json({ error: 'action item not found' });
+    res.json({ ok: true, todo: db.getTodo(Number(req.params.id)) });
+  });
+
+  // Fold duplicates into the oldest of `ids`.
+  r.post('/todos/merge', requireAdmin, (req, res) => {
+    try {
+      res.json({ ok: true, todo: db.mergeTodos(req.body?.ids) });
+    } catch (e) { todoError(res, e); }
   });
 
   r.get('/guilds/:g/search', (req, res) => {

@@ -98,7 +98,7 @@ export async function processMeeting(db, meetingId, opts) {
   // started hours ago, so the action items collapse onto the wrong day in the
   // timeline view. (Mirrors what db.backfillTodos + realignTodoDates already do
   // for backfilled rows.)
-  db.seedTodos(meetingId, meeting.guild_id, notes.actionItems || [], meeting.started_at);
+  db.replaceAutoTodos(meetingId, meeting.guild_id, notes.actionItems || [], meeting.started_at);
   db.setMeetingStatus(meetingId, 'done', new Date().toISOString());
 
   // Delivery is the last step and runs AFTER the summary is safely persisted, so

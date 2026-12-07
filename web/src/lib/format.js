@@ -24,6 +24,11 @@ export function fmtDateLong(raw) {
   });
 }
 
+/** A meeting's display name: its summarizer title, or the long date when untitled. */
+export function meetingTitle(m) {
+  return m?.title || fmtDateLong(m?.started_at);
+}
+
 /** "Jun 29" short date. */
 export function fmtDateShort(raw) {
   const d = toDate(raw);

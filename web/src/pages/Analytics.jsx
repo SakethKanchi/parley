@@ -90,7 +90,7 @@ export default function Analytics() {
           <div className="flex-1 min-w-[240px]">
             <div className="grid sm:grid-cols-2 gap-x-6 gap-y-2.5">
               {leaderboard.map((p) => (
-                <div key={p.displayName} className="flex items-center gap-2.5">
+                <div key={p.userId ?? p.displayName} className="flex items-center gap-2.5">
                   <Avatar name={p.displayName} size={26} />
                   <div className="min-w-0 flex-1">
                     <div className="text-[13px] text-ink truncate">{p.displayName}</div>

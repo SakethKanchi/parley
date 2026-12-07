@@ -48,6 +48,17 @@ test('update.sh exits cleanly when already up to date, ignoring runtime files', 
   assert.equal(readFileSync(join(user, 'meetings.db'), 'utf8'), 'meeting data');
 });
 
+test('update.sh fast-forwards to the new version and prints how to roll back', () => {
+  const { seed, user } = setup();
+  pushNewVersion(seed);
+  const prev = git(user, 'rev-parse', '--short', 'HEAD').trim();
+  // The fixture has no package.json, so the install step after the merge fails;
+  // only the git update and the rollback hint are checked here.
+  const r = run(user);
+  assert.equal(readFileSync(join(user, 'app.js'), 'utf8'), 'v2\n');
+  assert.match(r.stdout, new RegExp(`git reset --hard ${prev}`));
+});
+
 test('update.sh refuses to update over local edits to tracked files', () => {
   const { seed, user } = setup();
   pushNewVersion(seed);

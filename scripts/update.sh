@@ -35,7 +35,11 @@ main() {
 
   echo "update: $behind new commit(s):"
   git log --oneline "HEAD..$upstream"
+  local prev
+  prev=$(git rev-parse --short HEAD)
   git merge --ff-only --quiet "$upstream"
+  echo "update: to go back, run: git reset --hard $prev"
+  echo "        then rebuild: docker compose up -d --build, or npm ci && npm run web:build"
 
   if docker compose ps --services --status running 2>/dev/null | grep -q .; then
     echo "update: rebuilding the Docker containers..."

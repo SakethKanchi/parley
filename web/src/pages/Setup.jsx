@@ -235,7 +235,9 @@ function SidecarControl({ sys, onChanged }) {
       <p className="text-xs text-muted mt-2">
         {running
           ? 'Transcribing locally on this machine. Turn it off to free CPU/RAM when using a cloud API.'
-          : 'Off. Start it to transcribe locally without a cloud API.'}
+          : sc.idleStop
+            ? 'Idle. It starts on its own when a meeting needs transcribing, and stops again when idle.'
+            : 'Off. Start it to transcribe locally without a cloud API.'}
       </p>
       {running && sc.device === 'cpu' && (
         <p className="text-xs mt-2 rounded-sm px-2.5 py-2" style={{ color: 'var(--warn)', background: 'var(--warn-soft)' }}>

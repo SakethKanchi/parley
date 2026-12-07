@@ -75,11 +75,10 @@ python -m venv .venv
 cd ..
 
 cp .env.example .env                     # or fill it in later from the dashboard
-npm run sidecar                          # terminal 1: speech-to-text
-npm start                                # terminal 2: bot + dashboard on :3000
+npm start                                # bot + dashboard on :3000
 ```
 
-Keep both processes running with a process manager (systemd, pm2) in production. Set `WEB_UI=0` to run without the dashboard.
+The bot starts the speech-to-text sidecar when a meeting needs transcribing and stops it after 10 idle minutes, so an idle bot uses about 100 MB. Keep `npm start` running with a process manager (systemd, pm2) in production. Set `WEB_UI=0` to run without the dashboard.
 
 ## Updating
 
@@ -119,7 +118,7 @@ Secrets go in `.env` only (or the dashboard, which writes to `.env`). `/setup` n
 | `OLLAMA_URL` | Local Ollama server (no key) |
 | `STT_URL` | Sidecar address (default `http://127.0.0.1:8000`) |
 | `STT_DEVICE`, `STT_COMPUTE`, `STT_BATCH_SIZE` | Sidecar device, precision, and batch size (auto by default) |
-| `STT_IDLE_UNLOAD_SECONDS` | Free the whisper model after this many idle seconds (default 600, `0` keeps it loaded) |
+| `STT_IDLE_UNLOAD_SECONDS` | Free the whisper model after this many idle seconds; without Docker the bot stops the whole sidecar (default 600, `0` keeps it running) |
 | `DATA_DIR` | Where the SQLite db and audio live (default `/data` if present, else the working directory) |
 | `WEB_UI`, `WEB_UI_PORT`, `WEB_UI_HOST` | Dashboard on/off, port, and bind address |
 

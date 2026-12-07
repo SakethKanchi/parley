@@ -11,6 +11,9 @@
 //     ran `npm run sidecar` yourself, or a leftover process), we adopt it as
 //     "external" instead of spawning a duplicate and colliding on the port.
 //   • stop() only kills a process WE spawned; it can't kill an external one.
+//   • Transcriptions hold a lease (acquire/release). A process we spawned stops
+//     after idleStopMs with no lease held, and the next acquire() respawns it,
+//     so an idle bot keeps no Python process in memory.
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -23,8 +26,12 @@ function isLocalHost(host) {
 }
 
 export class SidecarController {
-  constructor({ sttUrl, deps = {} } = {}) {
+  constructor({ sttUrl, idleStopMs = 0, deps = {} } = {}) {
     this.sttUrl = sttUrl || 'http://127.0.0.1:8000';
+    this.idleStopMs = idleStopMs; // 0 keeps a spawned sidecar running
+    this.active = 0;              // transcriptions holding a lease
+    this.idleTimer = null;
+    this.starting = null;         // in-flight start(), shared by concurrent callers
     this.spawnImpl = deps.spawn || spawn;
     this.fetchImpl = deps.fetch || fetch;
     this.exists = deps.exists || existsSync;
@@ -73,8 +80,40 @@ export class SidecarController {
 
   // Start the sidecar if it isn't already up. Idempotent. Resolves once the
   // /health endpoint responds (or the spawn fails / times out).
-  async start({ waitMs = 60_000 } = {}) {
-    if (this.state === 'running' || this.state === 'starting') return { ok: true, state: this.state };
+  async start(opts) {
+    if (this.state === 'running') return { ok: true, state: this.state };
+    if (!this.starting) {
+      this.starting = this._start(opts).finally(() => { this.starting = null; });
+    }
+    const r = await this.starting;
+    if (r.ok && this.active === 0) this._armIdleStop();
+    return r;
+  }
+
+  // Take a lease before a transcription: starts the sidecar if needed.
+  async acquire() {
+    this.active++;
+    clearTimeout(this.idleTimer);
+    const r = await this.start();
+    if (!r.ok) {
+      this.active--;
+      throw new Error(`Local sidecar could not start: ${r.error}`);
+    }
+  }
+
+  release() {
+    this.active = Math.max(0, this.active - 1);
+    if (this.active === 0) this._armIdleStop();
+  }
+
+  _armIdleStop() {
+    clearTimeout(this.idleTimer);
+    if (!this.idleStopMs || !this.child) return; // never stop an external sidecar
+    this.idleTimer = setTimeout(() => { if (this.active === 0) this.stop(); }, this.idleStopMs);
+    this.idleTimer.unref?.();
+  }
+
+  async _start({ waitMs = 60_000 } = {}) {
     // Already serving (started by us earlier, by the user, or another process)?
     if (await this.healthy()) {
       if (!this.child) this.external = true;
@@ -124,6 +163,7 @@ export class SidecarController {
 
   // Stop a sidecar WE spawned. An adopted external process is left alone.
   async stop() {
+    clearTimeout(this.idleTimer);
     const child = this.child;
     this.state = 'stopped'; this.error = null;
     if (child) {
@@ -151,6 +191,8 @@ export class SidecarController {
       running: this.state === 'running',
       managed: this.managed(),
       external: this.external,
+      // Stopped is the normal idle state: the next transcription starts it.
+      idleStop: this.managed() && this.idleStopMs > 0,
       url: this.sttUrl,
       log: this.logTail.slice(-5),
       // From the sidecar's /health, so the UI can flag slow CPU fallback / show

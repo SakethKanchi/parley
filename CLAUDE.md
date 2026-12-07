@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Commands
 
-- `npm start` — run the bot (src/index.js). Requires the STT sidecar running too.
+- `npm start` — run the bot (src/index.js). Outside Docker it starts the STT sidecar per transcription and stops it after `STT_IDLE_UNLOAD_SECONDS` idle (src/sidecar-controller.js).
 - `npm test` — run all unit tests (`node --test`).
 - `npm run sidecar` — start the Python faster-whisper STT sidecar (stt_sidecar/server.py).
 - Sidecar tests: `cd stt_sidecar && .venv/bin/python -m pytest test_server.py -q` (a local venv exists). Deps: edit `stt_sidecar/requirements.in` / `requirements-gpu.in` (CUDA libs, GPU only) / `requirements-dev.in`, then regenerate the hash-locked `.txt` files with the `uv pip compile` command in each file's header; never hand-edit the `.txt` locks.

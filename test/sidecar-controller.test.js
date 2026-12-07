@@ -14,7 +14,7 @@ function fakeChild() {
 }
 
 // Build a controller with controllable health responses + spawn capture.
-function make({ healthSeq = [], exists = () => true } = {}) {
+function make({ healthSeq = [], exists = () => true, idleStopMs = 0 } = {}) {
   let healthIdx = 0;
   const spawned = [];
   const fetch = async () => {
@@ -30,9 +30,11 @@ function make({ healthSeq = [], exists = () => true } = {}) {
     lastChild.ref = child;
     return child;
   };
-  const sc = new SidecarController({ sttUrl: 'http://127.0.0.1:8000', deps: { spawn, fetch, exists } });
+  const sc = new SidecarController({ sttUrl: 'http://127.0.0.1:8000', idleStopMs, deps: { spawn, fetch, exists } });
   return { sc, spawned, lastChild };
 }
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 test('managed() requires a local url and an installed venv', () => {
   const local = new SidecarController({ sttUrl: 'http://127.0.0.1:8000', deps: { exists: () => true } });
@@ -113,7 +115,7 @@ test('status() snapshot exposes the fields the UI reads', async () => {
   await sc.start();
   const st = sc.status();
   assert.deepEqual(Object.keys(st).sort(),
-    ['batchSize', 'compute', 'device', 'error', 'external', 'log', 'managed', 'model', 'running', 'state', 'url'].sort());
+    ['batchSize', 'compute', 'device', 'error', 'external', 'idleStop', 'log', 'managed', 'model', 'running', 'state', 'url'].sort());
   assert.equal(st.running, true);
   assert.equal(st.managed, true);
 });
@@ -136,4 +138,61 @@ test('status() leaves health fields null when /health returns no JSON', async ()
   const st = sc.status();
   assert.equal(st.device, null);
   assert.equal(st.batchSize, null);
+});
+
+test('concurrent start() calls spawn once and all wait until healthy', async () => {
+  const { sc, spawned } = make({ healthSeq: [false, false, false, true] });
+  const [a, b] = await Promise.all([sc.start({ waitMs: 3000 }), sc.start({ waitMs: 3000 })]);
+  assert.equal(spawned.length, 1);
+  assert.equal(a.ok, true);
+  assert.equal(b.ok, true);
+  assert.equal(b.state, 'running');
+});
+
+test('a spawned sidecar stops after the idle timeout once the last lease is released', async () => {
+  const { sc, lastChild } = make({ healthSeq: [false, true], idleStopMs: 30 });
+  await sc.acquire();
+  await sc.acquire();
+  sc.release();
+  await sleep(60);
+  assert.equal(lastChild.ref.killed, false, 'one lease is still held');
+  sc.release();
+  await sleep(60);
+  assert.equal(lastChild.ref.killed, true);
+  assert.equal(sc.state, 'stopped');
+  assert.equal(sc.status().idleStop, true);
+});
+
+test('acquire() after an idle stop spawns the sidecar again', async () => {
+  const { sc, spawned } = make({ healthSeq: [false, true, false, true], idleStopMs: 20 });
+  await sc.acquire();
+  sc.release();
+  await sleep(50);
+  assert.equal(sc.state, 'stopped');
+  await sc.acquire();
+  assert.equal(spawned.length, 2);
+  assert.equal(sc.state, 'running');
+  sc.release();
+});
+
+test('a sidecar the user started by hand is never stopped for idleness', async () => {
+  const { sc } = make({ healthSeq: [true], idleStopMs: 20 });
+  await sc.acquire();
+  sc.release();
+  await sleep(50);
+  assert.equal(sc.external, true);
+  assert.equal(sc.state, 'running');
+});
+
+test('a manual start() with no transcription also stops when idle', async () => {
+  const { sc, lastChild } = make({ healthSeq: [false, true], idleStopMs: 20 });
+  await sc.start({ waitMs: 2000 });
+  await sleep(50);
+  assert.equal(lastChild.ref.killed, true);
+});
+
+test('acquire() throws when the sidecar cannot start, and holds no lease', async () => {
+  const sc = new SidecarController({ sttUrl: 'http://127.0.0.1:8000', idleStopMs: 20, deps: { exists: () => false, fetch: async () => { throw new Error('down'); } } });
+  await assert.rejects(sc.acquire(), /not installed/);
+  assert.equal(sc.active, 0);
 });

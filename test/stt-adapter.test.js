@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createOpenAICompatibleSTT, normalize } from '../src/adapters/stt/openai-compatible.js';
+import { useSidecarLease } from '../src/adapters/stt/sidecar.js';
 import {
   getSTT, resolveSttModel, sttProviderReady, availableSttProviders,
   STT_PROVIDERS, STT_MODELS,
@@ -179,6 +180,25 @@ test('getSTT returns sidecar transcriber by default', async () => {
   const out = await stt('/tmp/a.wav', { model: 'small' });
   assert.equal(out.text, 'sb');
   assert.equal(calls[0].url, 'http://side:8000/transcribe');
+});
+
+test('the sidecar transcriber holds the registered lease around each request, even on failure', async () => {
+  const events = [];
+  useSidecarLease({ acquire: async () => { events.push('acquire'); }, release: () => { events.push('release'); } });
+  try {
+    const ok = captureFetch([{ ok: true, status: 200, body: { text: 'x', words: [] } }]);
+    const fetchImpl = async (...a) => { events.push('fetch'); return ok.fetchImpl(...a); };
+    await getSTT({ sttProvider: 'sidecar' }, { sttUrl: 'http://side:8000' }, { fetchImpl, readFile: fakeRead })('/tmp/a.wav');
+    assert.deepEqual(events, ['acquire', 'fetch', 'release']);
+
+    events.length = 0;
+    const down = async () => { events.push('fetch'); throw new Error('ECONNREFUSED'); };
+    const stt = getSTT({ sttProvider: 'sidecar' }, { sttUrl: 'http://side:8000' }, { fetchImpl: down, readFile: fakeRead, retries: 0 });
+    await assert.rejects(stt('/tmp/a.wav'), /ECONNREFUSED/);
+    assert.deepEqual(events, ['acquire', 'fetch', 'release']);
+  } finally {
+    useSidecarLease(null);
+  }
 });
 
 test('getSTT builds an OpenAI transcriber hitting the openai base url', async () => {

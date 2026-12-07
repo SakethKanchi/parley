@@ -71,6 +71,7 @@ npm run web:build                        # build the dashboard once
 cd stt_sidecar
 python -m venv .venv
 .venv/bin/pip install --require-hashes -r requirements.txt
+# NVIDIA GPU: add  -r requirements-gpu.txt  to the line above
 cd ..
 
 cp .env.example .env                     # or fill it in later from the dashboard
@@ -122,7 +123,7 @@ Secrets go in `.env` only (or the dashboard, which writes to `.env`). `/setup` n
 | `DATA_DIR` | Where the SQLite db and audio live (default `/data` if present, else the working directory) |
 | `WEB_UI`, `WEB_UI_PORT`, `WEB_UI_HOST` | Dashboard on/off, port, and bind address |
 
-**Whisper model size:** `tiny` and `base` run anywhere, `small` suits a 4-core CPU, and `medium` or `large-v3` want a GPU. Docker runs on CPU unless you enable the `deploy` block in `docker-compose.yml` (needs the NVIDIA Container Toolkit).
+**Whisper model size:** `tiny` and `base` run anywhere, `small` suits a 4-core CPU, and `medium` or `large-v3` want a GPU. Docker runs on CPU unless you set the sidecar's `GPU` build arg to `"true"` and enable the `deploy` block in `docker-compose.yml` (needs the NVIDIA Container Toolkit).
 
 ## Privacy and security
 
@@ -140,7 +141,7 @@ npm run web & npm run web:dev                                   # API on :3000, 
 node scripts/seed-demo-db.mjs && node scripts/web-demo.mjs      # dashboard on fictional demo data
 ```
 
-The sidecar's `requirements.txt` files are hash-locked. Edit `requirements.in` or `requirements-dev.in`, then rerun the `uv pip compile` command in the lockfile's header.
+The sidecar's `requirements.txt` files are hash-locked. Edit `requirements.in`, `requirements-gpu.in`, or `requirements-dev.in`, then rerun the `uv pip compile` command in the lockfile's header.
 
 `src/` holds the bot: `voice/` captures audio, `pipeline/` transcribes and summarizes, `adapters/` wraps the STT and summarizer providers, `store/` is SQLite with FTS5, `delivery/` posts to Discord, and `web/` is the dashboard API. `web/` is the React dashboard and `stt_sidecar/` the Python transcription service.
 

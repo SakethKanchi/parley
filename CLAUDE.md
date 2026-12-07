@@ -7,7 +7,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - `npm start` — run the bot (src/index.js). Requires the STT sidecar running too.
 - `npm test` — run all unit tests (`node --test`).
 - `npm run sidecar` — start the Python faster-whisper STT sidecar (stt_sidecar/server.py).
-- Sidecar tests: `cd stt_sidecar && .venv/bin/python -m pytest test_server.py -q` (a local venv exists). Deps: edit `stt_sidecar/requirements.in` / `requirements-dev.in`, then regenerate the hash-locked `.txt` files with the `uv pip compile` command in each file's header; never hand-edit the `.txt` locks.
+- Sidecar tests: `cd stt_sidecar && .venv/bin/python -m pytest test_server.py -q` (a local venv exists). Deps: edit `stt_sidecar/requirements.in` / `requirements-gpu.in` (CUDA libs, GPU only) / `requirements-dev.in`, then regenerate the hash-locked `.txt` files with the `uv pip compile` command in each file's header; never hand-edit the `.txt` locks.
 - Run a single Node test file: `node --test test/<name>.test.js`.
 - Requires Node >= 22.5 (uses the built-in `node:sqlite`).
 

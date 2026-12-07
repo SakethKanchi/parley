@@ -310,22 +310,6 @@ numpy==2.5.5 ; python_full_version >= '3.12' \
     #   -r requirements.in
     #   ctranslate2
     #   onnxruntime
-nvidia-cublas-cu12==12.9.3.13 ; sys_platform != 'darwin' \
-    --hash=sha256:918a8781956115d34b1db49e0e7b7befba8d101661c4b560ed4d42e0e17bebc3 \
-    --hash=sha256:d7d51055f161b317c7105ddaae90e71eda059026074ffef93cf7cde2886bfe72
-    # via
-    #   -r requirements.in
-    #   nvidia-cudnn-cu12
-nvidia-cuda-nvrtc-cu12==12.9.86 ; sys_platform != 'darwin' \
-    --hash=sha256:096d4de6bda726415dfaf3198d4f5c522b8e70139c97feef5cd2ca6d4cd9cead \
-    --hash=sha256:210cf05005a447e29214e9ce50851e83fc5f4358df8b453155d5e1918094dcb4 \
-    --hash=sha256:72972ebdcf504d69462d3bcd67e7b81edd25d0fb85a2c46d3ea3517666636349
-    # via nvidia-cublas-cu12
-nvidia-cudnn-cu12==9.28.1.4 ; sys_platform != 'darwin' \
-    --hash=sha256:3467aafa9b260e6adf5fbbfc0e21d180133305b42032aa1160be2d3142bb8b09 \
-    --hash=sha256:cbcf6f33c77fef3aa61d3fec36f2e89b07eb27d65b9f369c1adf3cfee08c2c21 \
-    --hash=sha256:ef24078b4d2f45e80b5ce425f9e4a190bc48806e8c9ea1467496f85ed9b0a1fe
-    # via -r requirements.in
 onnxruntime==1.32.0 \
     --hash=sha256:02ea12a28c069ea8510093d95a7f6ff8126bfd9fc5c0d3381c03b80fb2b424ba \
     --hash=sha256:2303372a85299b6757b0e11e1cbf13e410ddf7e10c37f4b37e99d1c90e7daf7c \

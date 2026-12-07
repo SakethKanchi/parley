@@ -53,8 +53,14 @@ main() {
   else
     npm ci
     npm run web:build
-    if [ -x stt_sidecar/.venv/bin/pip ]; then
-      stt_sidecar/.venv/bin/pip install --quiet --require-hashes -r stt_sidecar/requirements.txt
+    local pip=stt_sidecar/.venv/bin/pip
+    if [ -x "$pip" ]; then
+      # Keep GPU installs on GPU: refresh the CUDA lock where its libraries are present.
+      if "$pip" show -q nvidia-cublas-cu12 >/dev/null 2>&1; then
+        "$pip" install --quiet --require-hashes -r stt_sidecar/requirements.txt -r stt_sidecar/requirements-gpu.txt
+      else
+        "$pip" install --quiet --require-hashes -r stt_sidecar/requirements.txt
+      fi
     fi
     echo "update: done. Restart Parley (npm start, or your process manager) to run the new version."
   fi

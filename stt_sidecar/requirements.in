@@ -11,6 +11,5 @@ numpy  # imported directly by server.py
 # unreleased. Drop this cap once a faster-whisper release newer than 1.2.1 ships.
 av<19
 
-# GPU runtime libs, loaded by server.py's _preload_cuda_libs(). No macOS wheels.
-nvidia-cublas-cu12; sys_platform != "darwin"
-nvidia-cudnn-cu12; sys_platform != "darwin"
+# GPU runtime libs live in requirements-gpu.in, so CPU installs and the CPU
+# Docker image skip about 2 GB of CUDA libraries.

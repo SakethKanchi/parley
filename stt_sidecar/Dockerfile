@@ -18,8 +18,11 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 # requirements.txt is a hash-locked file compiled from requirements.in, so every
 # build installs the same versions. Test tools live in requirements-dev.txt.
-COPY stt_sidecar/requirements.txt ./
-RUN pip install --no-cache-dir --require-hashes -r requirements.txt
+# GPU=true adds the CUDA libraries (about 2 GB) from requirements-gpu.txt.
+ARG GPU=false
+COPY stt_sidecar/requirements.txt stt_sidecar/requirements-gpu.txt ./
+RUN if [ "$GPU" = "true" ]; then set -- -r requirements-gpu.txt; fi \
+    && pip install --no-cache-dir --require-hashes -r requirements.txt "$@"
 
 COPY stt_sidecar/server.py ./
 

@@ -73,3 +73,6 @@ docs/superpowers/
 docs/reddit-posts.md
 docs/audit-*.md
 docs/stt-research-*.md
+
+# Voice e2e run output (reports and recorder logs)
+e2e/voice/reports/

@@ -8,6 +8,8 @@
     "start": "node --env-file=.env src/index.js",
     "test": "node --env-file-if-exists=.env --test",
     "sidecar": "stt_sidecar/.venv/bin/python stt_sidecar/server.py",
+    "e2e:voice": "node e2e/voice/run.mjs",
+    "e2e:voice:invite": "node e2e/voice/invite.mjs",
     "make:art": "node scripts/make-brand-art.mjs",
     "web": "node --env-file-if-exists=.env scripts/web-standalone.mjs",
     "web:stt": "node --env-file-if-exists=.env scripts/web-standalone-stt.mjs",

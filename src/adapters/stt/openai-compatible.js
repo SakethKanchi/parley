@@ -2,15 +2,16 @@ import { readFile as fsReadFile } from 'node:fs/promises';
 import { basename } from 'node:path';
 import { isHallucination } from '../../voice/hallucinations.js';
 
-// Models that only accept 'json' and ignore/choke on verbose_json
-const JSON_ONLY_MODELS = new Set(['gpt-4o-transcribe', 'gpt-4o-mini-transcribe']);
 // Models on official OpenAI that support granular word timestamps
 const WORD_TIMESTAMP_MODELS = new Set(['whisper-1']);
 
 // One adapter for every OpenAI-compatible speech-to-text endpoint
 // (POST {baseUrl}/audio/transcriptions). OpenAI and other OpenAI-compatible
-// providers speak this exact shape, so a single implementation covers them —
-// only baseUrl/key/model differ.
+// providers share this endpoint, but response formats depend on the model.
+//
+// Whisper supports verbose_json with word timestamps. GPT transcription
+// models use JSON without timestamps; the pipeline uses the recorded
+// audio duration when the normalized response has no words.
 export function createOpenAICompatibleSTT({ baseUrl, apiKey, label = 'STT' }, deps = {}) {
   const fetchImpl = deps.fetchImpl || fetch;
   const readFile = deps.readFile || fsReadFile;
@@ -23,6 +24,9 @@ export function createOpenAICompatibleSTT({ baseUrl, apiKey, label = 'STT' }, de
   return async function transcribe(filePath, opts = {}) {
     if (!apiKey) throw new Error(`${label}: API key is not set.`);
     const bytes = await readFile(filePath);
+    const model = opts.model || 'whisper-1';
+    const isGptTranscribe = model === 'gpt-transcribe';
+    const jsonOnly = isGptTranscribe || /^gpt-4o(?:-mini)?-transcribe(?:-|$)/.test(model);
     let lastErr;
     let forceJsonFormat = false;
 
@@ -31,33 +35,28 @@ export function createOpenAICompatibleSTT({ baseUrl, apiKey, label = 'STT' }, de
         if (opts.signal?.aborted) throw Object.assign(new Error('Transcription aborted'), { name: 'AbortError' });
         const form = new FormData();
         form.append('file', new Blob([bytes]), basename(filePath));
-        const model = opts.model || 'whisper-large-v3-turbo';
         form.append('model', model);
-
         const mLower = model.toLowerCase();
         const isVoxtralOrAudioCpp = mLower.includes('voxtral') || mLower.includes('audio-cpp') || mLower.includes('audio.cpp');
+        const useJson = forceJsonFormat || isVoxtralOrAudioCpp || jsonOnly;
 
-        if (forceJsonFormat || isVoxtralOrAudioCpp || JSON_ONLY_MODELS.has(model)) {
+        if (useJson) {
           form.append('response_format', 'json');
-        } else if (WORD_TIMESTAMP_MODELS.has(model)) {
-          form.append('response_format', 'verbose_json');
-          form.append('timestamp_granularities[]', 'word');
         } else {
-          // Standard Whisper / other models: request verbose_json
           form.append('response_format', 'verbose_json');
+          if (WORD_TIMESTAMP_MODELS.has(model)) form.append('timestamp_granularities[]', 'word');
         }
 
-        // Greedy decoding (temperature: 0.0) suppresses silence hallucinations
-        if (!isVoxtralOrAudioCpp && !JSON_ONLY_MODELS.has(model)) {
-          form.append('temperature', '0.0');
-        }
+        // Greedy decoding (temperature 0) suppresses silence hallucinations
+        if (!useJson) form.append('temperature', '0.0');
 
-        // Prompt / glossary conditioning (names, D&D vocabulary, spelling guide)
+        // Prompt / glossary conditioning (names, vocabulary, spelling guide)
         if (opts.prompt) form.append('prompt', opts.prompt);
 
-        // Language parameter: pin ISO code if supplied or default if required
+        // Only send a language hint when the user picked an ISO code. The
+        // gpt-transcribe model takes languages[] instead of singular language.
         if (opts.language && opts.language !== 'auto') {
-          form.append('language', opts.language);
+          form.append(isGptTranscribe ? 'languages[]' : 'language', opts.language);
         }
 
         const signals = [AbortSignal.timeout(timeoutMs)];
@@ -72,16 +71,21 @@ export function createOpenAICompatibleSTT({ baseUrl, apiKey, label = 'STT' }, de
         });
         if (!res.ok) {
           const body = await res.text().catch(() => '');
-          // If the model complained about language or verbose_json format, switch to json on next retry
-          if (body.includes("response_format 'json'") || body.includes('did not report the language')) {
-            forceJsonFormat = true;
-          }
-          throw new Error(`${label} HTTP ${res.status}${body ? `: ${body.slice(0, 200)}` : ''}`);
+          const err = new Error(`${label} HTTP ${res.status}${body ? `: ${body.slice(0, 200)}` : ''}`);
+          err.status = res.status;
+          // Model rejected verbose_json / language reporting: retry as plain json.
+          const formatRejected = body.includes("response_format 'json'") || body.includes('did not report the language');
+          if (formatRejected) forceJsonFormat = true;
+          // Re-uploading an invalid request cannot fix it. Keep retries for
+          // timeouts, rate limits, server errors, network failures and format fallbacks.
+          err.noRetry = !formatRejected && res.status >= 400 && res.status < 500 && ![408, 429].includes(res.status);
+          throw err;
         }
         return normalize(await res.json());
       } catch (err) {
         lastErr = err;
         if (opts.signal?.aborted) throw err;
+        if (err?.noRetry) break;
       }
     }
     throw lastErr;
@@ -131,7 +135,7 @@ export function normalize(json) {
     }
   }
 
-  const out = { text, words, language: json?.language };
+  const out = { text, words, language: json?.language ?? json?.languages?.[0]?.code };
   if (typeof json?.duration === 'number') out.duration = json.duration;
   return out;
 }

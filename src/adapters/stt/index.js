@@ -7,7 +7,7 @@ export const WHISPER_MODELS = ['tiny', 'base', 'small', 'medium', 'large-v3', 'l
 export const STT_PROVIDERS = ['sidecar', 'openai'];
 export const STT_MODELS = {
   sidecar: WHISPER_MODELS,
-  openai: ['whisper-1', 'gpt-4o-transcribe', 'gpt-4o-mini-transcribe'],
+  openai: ['whisper-1', 'gpt-transcribe', 'gpt-4o-transcribe', 'gpt-4o-mini-transcribe'],
 };
 
 export function parseProviderModels(modelsData) {

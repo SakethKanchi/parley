@@ -27,6 +27,13 @@ export function pcmDurationMs(byteLength) {
   return Math.round((Math.max(0, byteLength) / BYTE_RATE) * 1000);
 }
 
+// Recorded tracks have a fixed PCM format, so their size gives their duration
+// even when a transcription model returns text without timestamps.
+export async function getPcmDurationMs(pcmPath) {
+  const { size } = await stat(pcmPath);
+  return (size / BYTE_RATE) * 1000;
+}
+
 export function wavHeader(dataLength) {
   const buf = Buffer.alloc(44);
   buf.write('RIFF', 0, 'ascii');

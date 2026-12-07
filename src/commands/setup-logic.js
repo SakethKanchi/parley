@@ -5,7 +5,7 @@ import { parseBlacklist } from '../voice/blacklist.js';
 
 const WHISPER_MODELS = ['tiny', 'base', 'small', 'medium', 'large-v3', 'large-v3-turbo'];
 const KNOWN_PROVIDERS = ['gemini', 'openai', 'opencode', 'openrouter', 'ollama'];
-const OPENAI_STT_MODELS = ['whisper-1', 'gpt-4o-transcribe', 'gpt-4o-mini-transcribe'];
+const OPENAI_STT_MODELS = ['whisper-1', 'gpt-transcribe', 'gpt-4o-transcribe', 'gpt-4o-mini-transcribe'];
 
 // Check whether a provider is usable: look it up in the DB (or env fallback).
 export function providerReady(providerId, dbOrEnv) {

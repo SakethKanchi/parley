@@ -1,8 +1,8 @@
-import { convertPcmToWav, isVoicedPcm, mergeSpeakerTracks, pcmDurationMs } from '../voice/audio.js';
+import { convertPcmToWav, getPcmDurationMs, isVoicedPcm, mergeSpeakerTracks } from '../voice/audio.js';
 import { getSTT, resolveSttModel } from '../adapters/stt/index.js';
 import { isHallucination } from '../voice/hallucinations.js';
 import { dedup } from '../adapters/stt/openai-compatible.js';
-import { unlink, stat } from 'node:fs/promises';
+import { unlink } from 'node:fs/promises';
 
 // Transcribes each track through a small worker pool instead of one at a
 // time. Cloud STT tolerates higher concurrency than the local sidecar.
@@ -31,7 +31,7 @@ export async function transcribeTracks(rawTracks, cfg = {}, deps = {}) {
   }
 
   // Resolve the configured STT provider (sidecar | openai | custom DB provider).
-  const transcribe = deps.transcribe || (!deps.stt ? getSTT(cfg, deps.db, deps.env, deps.sttDeps) : null);
+  const transcribe = deps.transcribe || (!deps.stt ? (deps.db ? getSTT(cfg, deps.db, deps.env, deps.sttDeps) : getSTT(cfg, deps.env, deps.sttDeps)) : null);
   const model = resolveSttModel(cfg, cfg?.sttProvider, deps.db);
   const stt = deps.stt || ((wav, runtimeCfg = {}) => transcribe(wav, {
     model,
@@ -86,20 +86,14 @@ export async function transcribeTracks(rawTracks, cfg = {}, deps = {}) {
         const clean = dedup((text || '').trim());
         consecutiveFailures = 0; // silent/hallucinated track still reached STT — reset the breaker
         if (!clean || isHallucination(clean)) continue; // silent or hallucinated track
-        let lastEnd = words && words.length
-          ? words[words.length - 1].end
-          : (typeof duration === 'number' && duration > 0 ? duration : 0);
-        if (!lastEnd) {
-          try {
-            const { size } = await stat(t.pcmPath);
-            lastEnd = pcmDurationMs(size) / 1000;
-          } catch { /* ignore */ }
-        }
+        const durationMs = words && words.length
+          ? words[words.length - 1].end * 1000
+          : (typeof duration === 'number' && duration > 0 ? duration * 1000 : await getPcmDurationMs(t.pcmPath));
         results[i] = {
           userId: t.userId,
           displayName: t.displayName,
           startMs: t.startMs,
-          endMs: t.startMs + Math.round(lastEnd * 1000),
+          endMs: t.startMs + Math.round(durationMs),
           text: clean,
         };
       } catch (err) {

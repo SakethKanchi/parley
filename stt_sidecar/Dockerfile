@@ -23,7 +23,13 @@ RUN pip install --no-cache-dir --require-hashes -r requirements.txt
 
 COPY stt_sidecar/server.py ./
 
-RUN mkdir -p /models
+# Run as an unprivileged user. A new named volume copies /models' ownership from
+# the image; a volume created by an older root-run image stays root-owned and
+# must be recreated (models re-download on first use).
+RUN groupadd --gid 10001 stt \
+    && useradd --uid 10001 --gid stt --no-create-home --home-dir /app --shell /usr/sbin/nologin stt \
+    && mkdir -p /models && chown stt:stt /models
+USER stt
 VOLUME ["/models"]
 EXPOSE 8000
 

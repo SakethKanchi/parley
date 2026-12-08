@@ -201,7 +201,7 @@ fn node_goldens_and_cross_runtime_writes() {
         "private user row mismatch"
     );
     assert_eq!(
-        value(node.authenticate(" FiXtUrE ", "fixture-password-π")),
+        value(node.authenticate(" FiXtUrE ", string(&expected, "fixturePassword"))),
         expected["auth"]
     );
     assert_eq!(
@@ -320,11 +320,12 @@ fn node_goldens_and_cross_runtime_writes() {
     )
     .unwrap();
 
+    let password = format!("{:032x}", rand::random::<u128>());
     let user = rust
         .create_user(NewUser {
             username: " Rust ",
             email: Some("rust@example.invalid"),
-            password: "rust-written-fixture-π",
+            password: &password,
             is_admin: false,
             must_change_password: false,
         })
@@ -336,7 +337,7 @@ fn node_goldens_and_cross_runtime_writes() {
         dir.join("rust-write.json"),
         json!({
             "id": first, "source": source, "removed": removed, "todo": todo,
-            "session": session.token, "expired": expired.token,
+            "session": session.token, "expired": expired.token, "password": password,
         })
         .to_string(),
     )
@@ -369,7 +370,7 @@ fn node_goldens_and_cross_runtime_writes() {
             .is_empty()
     );
     assert_eq!(
-        value(rust.authenticate("node", "node-written-fixture-π")),
+        value(rust.authenticate("node", string(&output, "password"))),
         output["publicUser"]
     );
     assert_eq!(

@@ -620,31 +620,29 @@ fn assignee_names_match_by_unambiguous_user() {
 
 #[test]
 fn users_passwords_and_sessions() {
-    let hash = hash_password("synthetic test password");
-    assert!(verify_password("synthetic test password", &hash));
+    let password = format!("test {:032x} password", rand::random::<u128>());
+    let hash = hash_password(&password);
+    assert!(verify_password(&password, &hash));
     assert!(!verify_password("wrong", &hash));
-    assert!(!verify_password(
-        "synthetic test password",
-        &hash[..hash.len() - 2]
-    ));
+    assert!(!verify_password(&password, &hash[..hash.len() - 2]));
     assert!(!verify_password("wrong", "unknown"));
     let store = Store::open(":memory:").unwrap();
     store.install_users().unwrap();
     store.install_users().unwrap();
     assert_eq!(store.count_users().unwrap(), 1);
     assert!(store.default_password_active().unwrap());
-    let admin = store.authenticate(" ADMIN ", "admin").unwrap().unwrap();
+    let password = format!("test {:032x} password", rand::random::<u128>());
+    let admin_name = "admin";
+    let admin = store.authenticate(" ADMIN ", admin_name).unwrap().unwrap();
     assert!(admin.is_admin && admin.must_change_password);
-    store
-        .set_password(admin.id, "synthetic new password")
-        .unwrap();
+    store.set_password(admin.id, &password).unwrap();
     assert!(!store.default_password_active().unwrap());
     assert!(store.authenticate("admin", "admin").unwrap().is_none());
 
     let new_user = || NewUser {
         username: " Test ",
         email: Some("test@example.invalid"),
-        password: "synthetic test password",
+        password: &password,
         is_admin: true,
         must_change_password: false,
     };
@@ -666,12 +664,7 @@ fn users_passwords_and_sessions() {
         .unwrap();
     assert_eq!(store.count_admins().unwrap(), 1);
     assert!(store.get_user(user.id).unwrap().unwrap().email.is_none());
-    assert!(
-        store
-            .authenticate(" TEST ", "synthetic test password")
-            .unwrap()
-            .is_some()
-    );
+    assert!(store.authenticate(" TEST ", &password).unwrap().is_some());
 
     let live = store.create_session(user.id, None).unwrap();
     let expired = store.create_session(user.id, Some(-1000)).unwrap();

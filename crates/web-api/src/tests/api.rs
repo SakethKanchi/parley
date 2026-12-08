@@ -147,7 +147,8 @@ async fn non_admins_cannot_edit_delete_restore_or_merge_action_items() {
         meeting,
         &[(Some("Al"), "x"), (Some("Al"), "y")],
     );
-    let client = Client::new(&state).member(&state, member(&state, "bob", PASSWORD, false));
+    let client =
+        Client::new(&state).member(&state, member(&state, "bob", PASSWORD.as_str(), false));
     let todos = client.get("/api/guilds/g1/todos").await.json();
     let a = &todos[0]["id"];
     let b = &todos[1]["id"];
@@ -275,7 +276,7 @@ async fn post_system_sidecar_start_stop_drives_the_controller() {
 #[tokio::test]
 async fn switching_a_guild_to_a_cloud_stt_provider_auto_stops_the_sidecar() {
     let mut state = state().await;
-    state.env.write().unwrap().summarizers.openai.api_key = Some("synthetic".into());
+    state.env.write().unwrap().summarizers.openai.api_key = Some(test_secret());
     let sidecar = Arc::new(FakeSidecar(Mutex::new(vec!["start"])));
     state.sidecar = Some(sidecar.clone());
     let client = Client::changed_admin(&state);
@@ -434,12 +435,13 @@ async fn post_api_system_bot_action_is_rejected_when_unmanaged() {
 async fn d3_non_admin_user_gets_403_on_admin_gated_routes() {
     let state = state().await;
     let id = meeting(&state, "g1", "c", "gen");
-    let client = Client::new(&state).member(&state, member(&state, "bob", PASSWORD, false));
+    let client =
+        Client::new(&state).member(&state, member(&state, "bob", PASSWORD.as_str(), false));
     for (method, path, body) in [
         (
             "PUT",
             "/api/providers/openai/key".into(),
-            Some(json!({"key":"synthetic"})),
+            Some(json!({"key":test_secret()})),
         ),
         (
             "PUT",
@@ -474,7 +476,7 @@ async fn d3_admin_user_passes_the_admin_gated_routes_rejected_downstream_not_by_
             .send(
                 "PUT",
                 "/api/providers/nope/key",
-                Some(json!({"key":"synthetic"}))
+                Some(json!({"key":test_secret()}))
             )
             .await
             .status,

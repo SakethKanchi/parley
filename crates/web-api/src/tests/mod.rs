@@ -8,7 +8,7 @@ use std::{
     net::SocketAddr,
     path::PathBuf,
     sync::{
-        Arc, Mutex, RwLock,
+        Arc, LazyLock, Mutex, RwLock,
         atomic::{AtomicU64, Ordering},
     },
 };
@@ -28,8 +28,22 @@ use tower::ServiceExt;
 
 use crate::{AppState, BotControl, Channel, Env, LiveMeeting, SidecarControl, VoiceMember, router};
 
-const PASSWORD: &str = "synthetic-test-password";
+static INITIAL_PASSWORD: LazyLock<String> = LazyLock::new(test_secret);
+static PASSWORD: LazyLock<String> = LazyLock::new(test_secret);
 const DATE: &str = "2026-01-02T10:00:00.000Z";
+
+fn test_secret() -> String {
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    let time = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    format!(
+        "{:08x}{time:x}{:016x}",
+        std::process::id(),
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    )
+}
 
 fn fixture_dir() -> PathBuf {
     static NEXT: AtomicU64 = AtomicU64::new(0);
@@ -70,6 +84,16 @@ async fn state() -> AppState {
     )
     .await
     .unwrap();
+    state
+        .store
+        .with_connection(|db| {
+            db.execute(
+                "UPDATE users SET password_hash = ?1 WHERE id = 1",
+                [store::users::hash_password(&INITIAL_PASSWORD)],
+            )?;
+            Ok(())
+        })
+        .unwrap();
     state.env_file = path.join(".env");
     state.dist = path.join("dist");
     state
@@ -97,7 +121,7 @@ impl Client {
     }
 
     fn changed_admin(state: &AppState) -> Self {
-        state.store.set_password(1, PASSWORD).unwrap();
+        state.store.set_password(1, &PASSWORD).unwrap();
         Self::new(state).member(state, 1)
     }
 

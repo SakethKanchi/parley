@@ -11,7 +11,14 @@ use summarizers::{
     get_summarizer, list_models,
 };
 
-const KEYS: &[&str] = &[GEMINI_KEY, OPENAI_KEY, OPENCODE_KEY, OPENROUTER_KEY];
+fn keys() -> [&'static str; 4] {
+    [
+        GEMINI_KEY.as_str(),
+        OPENAI_KEY.as_str(),
+        OPENCODE_KEY.as_str(),
+        OPENROUTER_KEY.as_str(),
+    ]
+}
 
 #[derive(Clone, Default)]
 struct Log(Arc<Mutex<Vec<u8>>>);
@@ -29,14 +36,14 @@ impl io::Write for Log {
 
 fn assert_redacted(text: &str) {
     assert!(
-        KEYS.iter().all(|key| !text.contains(key)),
+        keys().iter().all(|key| !text.contains(key)),
         "output exposed a fake provider key"
     );
 }
 
 fn check_error(error: &Error) {
     assert_eq!(error.status, Some(401));
-    assert_eq!(error.message.matches("[redacted]").count(), KEYS.len());
+    assert_eq!(error.message.matches("[redacted]").count(), keys().len());
     assert_redacted(&error.message);
     assert_redacted(&error.to_string());
     assert_redacted(&format!("{error:?}"));
@@ -61,7 +68,7 @@ fn unauthorized_provider_cannot_leak_configured_keys() {
         .unwrap();
     tracing::subscriber::with_default(subscriber, || {
         runtime.block_on(async {
-            let body = format!("Invalid key. Echo: {}", KEYS.join(", "));
+            let body = format!("Invalid key. Echo: {}", keys().join(", "));
             let server = Server::start(move |_, _| Reply::text(401, body.clone())).await;
             let env = server.env();
             let cfg = Config {
@@ -104,8 +111,8 @@ fn unauthorized_provider_cannot_leak_configured_keys() {
             for call in &calls {
                 assert_redacted(&call.uri.to_string());
             }
-            assert!(calls[0].headers["x-goog-api-key"] == GEMINI_KEY);
-            assert!(calls[2].headers["x-goog-api-key"] == GEMINI_KEY);
+            assert!(calls[0].headers["x-goog-api-key"] == GEMINI_KEY.as_str());
+            assert!(calls[2].headers["x-goog-api-key"] == GEMINI_KEY.as_str());
         })
     });
     let logs = String::from_utf8(capture.0.lock().unwrap().clone()).unwrap();
@@ -122,7 +129,7 @@ async fn transport_error_drops_url_in_display_and_debug() {
     let accept = tokio::spawn(async move { drop(listener.accept().await.unwrap()) });
     let mut env = summarizers::Env::default();
     env.openai.base_url = format!("http://127.0.0.1:{port}/private-route");
-    env.openai.api_key = Some(OPENAI_KEY.into());
+    env.openai.api_key = Some(OPENAI_KEY.to_string());
     let error = OpenAi::new(Some("gpt-test"), &env)
         .unwrap()
         .ask("q")

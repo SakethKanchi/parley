@@ -1,7 +1,7 @@
 #![allow(dead_code)]
 
 use std::{
-    sync::{Arc, Mutex},
+    sync::{Arc, LazyLock, Mutex},
     time::Duration,
 };
 
@@ -17,10 +17,18 @@ use serde_json::{Value, json};
 use summarizers::{Config, Env, ProviderConfig};
 use tokio::{net::TcpListener, task::JoinHandle};
 
-pub const GEMINI_KEY: &str = "fake-gemini-fixture-key";
-pub const OPENAI_KEY: &str = "fake-openai-fixture-key";
-pub const OPENCODE_KEY: &str = "fake-opencode-fixture-key";
-pub const OPENROUTER_KEY: &str = "fake-openrouter-fixture-key";
+pub static GEMINI_KEY: LazyLock<String> = LazyLock::new(|| test_key("gemini"));
+pub static OPENAI_KEY: LazyLock<String> = LazyLock::new(|| test_key("openai"));
+pub static OPENCODE_KEY: LazyLock<String> = LazyLock::new(|| test_key("opencode"));
+pub static OPENROUTER_KEY: LazyLock<String> = LazyLock::new(|| test_key("openrouter"));
+
+fn test_key(provider: &str) -> String {
+    let time = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    format!("{provider}-{time:x}")
+}
 
 #[derive(Clone)]
 pub struct Call {
@@ -113,10 +121,10 @@ impl Server {
             api_key: Some(key.into()),
         };
         Env {
-            gemini: config("/v1beta", GEMINI_KEY),
-            openai: config("/openai/v1", OPENAI_KEY),
-            opencode: config("/zen/go/v1", OPENCODE_KEY),
-            openrouter: config("/api/v1", OPENROUTER_KEY),
+            gemini: config("/v1beta", GEMINI_KEY.as_str()),
+            openai: config("/openai/v1", OPENAI_KEY.as_str()),
+            opencode: config("/zen/go/v1", OPENCODE_KEY.as_str()),
+            openrouter: config("/api/v1", OPENROUTER_KEY.as_str()),
             ollama_url: self.url.clone(),
         }
     }

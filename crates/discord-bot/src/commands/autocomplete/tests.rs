@@ -9,7 +9,7 @@ use store::config::set_guild_config;
 use summarizers::{ProviderConfig, clear_model_cache};
 
 use super::*;
-use crate::commands::tests::{LocalServer, interaction};
+use crate::commands::tests::{LocalServer, interaction, test_secret};
 
 static CATALOG: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
@@ -30,7 +30,7 @@ async fn server(status: StatusCode, models: Value) -> LocalServer {
 fn env(server: &LocalServer) -> Env {
     let provider = || ProviderConfig {
         base_url: server.base_url.clone(),
-        api_key: Some("local-fixture".into()),
+        api_key: Some(test_secret().into()),
     };
     Env {
         opencode: provider(),
@@ -169,7 +169,7 @@ async fn autocomplete(
     let router = Router::new()
         .route("/models", get(move || async move { Json(models) }))
         .route(
-            "/api/v10/interactions/1/local-fixture/callback",
+            &format!("/api/v10/interactions/1/{}/callback", test_secret()),
             post(move |Json(body): Json<Value>| {
                 let (sent, attempt) = (sent.clone(), attempt.clone());
                 async move {

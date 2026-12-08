@@ -43,7 +43,7 @@ async fn openai_parses_first_choice() {
     assert_eq!(out.tldr, "oa");
     let calls = server.calls();
     assert_eq!(calls[0].uri.path(), "/openai/v1/chat/completions");
-    assert!(calls[0].headers["authorization"] == format!("Bearer {OPENAI_KEY}"));
+    assert!(calls[0].headers["authorization"] == format!("Bearer {}", OPENAI_KEY.as_str()));
 }
 
 #[tokio::test]
@@ -57,7 +57,7 @@ async fn opencode_posts_to_zen_gateway() {
     assert_eq!(out.tldr, "oc");
     let calls = server.calls();
     assert_eq!(calls[0].uri.path(), "/zen/go/v1/chat/completions");
-    assert!(calls[0].headers["authorization"] == format!("Bearer {OPENCODE_KEY}"));
+    assert!(calls[0].headers["authorization"] == format!("Bearer {}", OPENCODE_KEY.as_str()));
 }
 
 #[test]
@@ -81,7 +81,7 @@ async fn openrouter_posts_with_attribution() {
     assert_eq!(out.tldr, "or");
     let calls = server.calls();
     assert_eq!(calls[0].uri.path(), "/api/v1/chat/completions");
-    assert!(calls[0].headers["authorization"] == format!("Bearer {OPENROUTER_KEY}"));
+    assert!(calls[0].headers["authorization"] == format!("Bearer {}", OPENROUTER_KEY.as_str()));
     assert_eq!(
         calls[0].headers["HTTP-Referer"],
         "https://github.com/SakethKanchi/parley"

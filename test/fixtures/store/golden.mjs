@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { randomBytes } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
 import * as modules from 'node:module';
 import { join } from 'node:path';
@@ -8,7 +9,7 @@ import { getGuildConfig, setGuildConfig } from '../../../src/store/config.js';
 import { installUsers } from '../../../src/store/users.js';
 import { matchAttendee, resolveAssignees, splitAssigneeNames } from '../../../src/store/people.js';
 import { resolve } from './isolated-env.mjs';
-import { seed, startedAt, endedAt, fixturePassword, nodePassword, rustPassword } from './seed.mjs';
+import { seed, startedAt, endedAt, fixturePassword } from './seed.mjs';
 
 function schema(db) {
   return db.sql.prepare('SELECT type, name, tbl_name, sql FROM sqlite_master ORDER BY type, name').all();
@@ -83,6 +84,7 @@ async function writeGoldens() {
     split: splitAssigneeNames(input),
     match: matchAttendee('Dana', attendees),
     resolve: resolveAssignees(input, attendees),
+    fixturePassword,
     userCount: users.countUsers(),
     adminCount: users.countAdmins(),
     defaultPassword: users.defaultPasswordActive(),
@@ -135,7 +137,7 @@ function crossRuntime(dir) {
   assert.equal(db.getMeeting(metadata.removed), undefined);
   assert.equal(db.getMeeting(metadata.source), undefined);
   assert.equal(getGuildConfig(db, 'cross').summaryLanguage, 'fr');
-  assert.equal(users.authenticate(' RUST ', rustPassword)?.username, 'rust');
+  assert.equal(users.authenticate(' RUST ', metadata.password)?.username, 'rust');
   assert.equal(users.getSessionUser(metadata.session)?.username, 'rust');
   assert.equal(users.getSessionUser(metadata.expired), null);
   assert.equal(db.sql.prepare('SELECT COUNT(*) AS n FROM sessions WHERE token = ?').get(metadata.expired).n, 0);
@@ -163,6 +165,7 @@ function crossRuntime(dir) {
   db.mergeMeetings(id, [source]);
   db.deleteMeeting(removed);
   setGuildConfig(db, 'cross', { summaryLanguage: 'de' });
+  const nodePassword = randomBytes(24).toString('hex');
   const user = users.createUser({ username: 'node', password: nodePassword, email: 'node@example.invalid' });
   const session = users.createSession(user.id);
   const expired = users.createSession(user.id, -1000);
@@ -170,7 +173,7 @@ function crossRuntime(dir) {
   const expected = snapshot(db, 'cross', id);
   const publicUser = users.getUser(user.id);
   db.sql.close();
-  writeFileSync(join(dir, 'node-write.json'), JSON.stringify({ cross, expected, publicUser }), { mode: 0o600 });
+  writeFileSync(join(dir, 'node-write.json'), JSON.stringify({ cross, expected, publicUser, password: nodePassword }), { mode: 0o600 });
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

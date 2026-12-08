@@ -1,0 +1,235 @@
+use std::{
+    collections::HashMap,
+    ffi::OsStr,
+    fs, io,
+    path::{Path, PathBuf},
+};
+
+use pcm_track::parse_pcm_name;
+use serde::Serialize;
+use store::{Meeting, Store, config::get_guild_config};
+use stt_client::SttEnv;
+use summarizers::{Env, describe_summarizer_error};
+
+use crate::{
+    Delivery, Error, ProcessOptions, Result, Track,
+    orchestrator::{mark_done, process_meeting, summarize_saved_transcript},
+    transcribe::stt_config,
+};
+
+pub const RETRYABLE_STATUSES: &[&str] = &[
+    "transcription_failed",
+    "summary_failed",
+    "processing",
+    "recording",
+];
+
+const MISSING_MEETING: &str = "Meeting not found.";
+const NO_TRANSCRIPT_OR_AUDIO: &str =
+    "No transcript and no saved audio remain for this meeting, so it cannot be retried.";
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum RetryAction {
+    None,
+    Resummarize,
+    Retranscribe,
+}
+
+#[derive(Debug)]
+pub struct RetryPlan {
+    pub ok: bool,
+    pub action: RetryAction,
+    pub meeting: Option<Meeting>,
+    pub reason: Option<&'static str>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct RetryResult {
+    pub ok: bool,
+    pub action: RetryAction,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub status: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub empty: Option<bool>,
+}
+
+pub struct RetryOptions<'a> {
+    pub data_dir: &'a Path,
+    pub env: &'a Env,
+    pub stt_env: &'a SttEnv<'a>,
+    pub deliver: Option<&'a Delivery<'a>>,
+}
+
+pub fn retry_plan(store: &Store, id: i64, data_dir: &Path) -> Result<RetryPlan> {
+    let Some(meeting) = store.get_meeting(id)? else {
+        return Ok(RetryPlan {
+            ok: false,
+            action: RetryAction::None,
+            meeting: None,
+            reason: Some(MISSING_MEETING),
+        });
+    };
+    let has_utterances = !store.list_utterances(id)?.is_empty();
+    let has_pcm = pcm_paths(&audio_dir(data_dir, id)).is_ok_and(|paths| !paths.is_empty());
+    let action = if has_pcm && meeting.transcription_complete != Some(1) {
+        RetryAction::Retranscribe
+    } else if has_utterances {
+        RetryAction::Resummarize
+    } else if has_pcm {
+        RetryAction::Retranscribe
+    } else {
+        RetryAction::None
+    };
+    let ok = action != RetryAction::None;
+    Ok(RetryPlan {
+        ok,
+        action,
+        meeting: Some(meeting),
+        reason: (!ok).then_some(NO_TRANSCRIPT_OR_AUDIO),
+    })
+}
+
+pub async fn retry_meeting(store: &Store, id: i64, opts: RetryOptions<'_>) -> Result<RetryResult> {
+    let plan = retry_plan(store, id, opts.data_dir)?;
+    let mut result = RetryResult {
+        ok: plan.ok,
+        action: plan.action,
+        status: None,
+        reason: plan.reason.map(str::to_owned),
+        empty: None,
+    };
+    let Some(meeting) = plan.meeting else {
+        return Ok(result);
+    };
+    let load_cfg = || match meeting.guild_id.as_deref() {
+        Some(guild_id) => get_guild_config(store, guild_id),
+        None => Ok(Default::default()),
+    };
+
+    match plan.action {
+        RetryAction::None => result.status = Some(meeting.status),
+        RetryAction::Resummarize => {
+            let cfg = load_cfg()?;
+            store.set_meeting_status(id, "processing", None)?;
+            match summarize_saved_transcript(store, id, &cfg, opts.env).await {
+                Ok(summary) => {
+                    mark_done(store, id)?;
+                    if let Some(deliver) = opts.deliver {
+                        let _ = deliver(&summary.notes, &summary.talktime, &summary.meta).await;
+                    }
+                    result.status = Some("done".into());
+                }
+                Err(Error {
+                    user_message: Some(reason),
+                    ..
+                }) => {
+                    store.set_meeting_status(id, "summary_failed", None)?;
+                    result.ok = false;
+                    result.status = Some("summary_failed".into());
+                    result.reason = Some(reason);
+                }
+                Err(error) => return Err(error),
+            }
+        }
+        RetryAction::Retranscribe => {
+            let cfg = load_cfg()?;
+            let dir = audio_dir(opts.data_dir, id);
+            let tracks = saved_tracks(store, id, &dir)?;
+            let transcriber = stt_client::get_stt(&stt_config(&cfg), opts.stt_env);
+            match process_meeting(
+                store,
+                id,
+                ProcessOptions {
+                    tracks: &tracks,
+                    cfg: &cfg,
+                    env: opts.env,
+                    transcriber: transcriber.as_deref(),
+                    summarizer: None,
+                    deliver: opts.deliver,
+                },
+            )
+            .await
+            {
+                Ok(processed) => {
+                    let _ = tokio::fs::remove_dir_all(&dir).await;
+                    result.empty = Some(processed.empty);
+                }
+                Err(error) => {
+                    let provider = cfg.summarizer_provider.as_deref().unwrap_or("the model");
+                    result.ok = false;
+                    result.reason = Some(
+                        error
+                            .user_message
+                            .filter(|reason| !reason.is_empty())
+                            .unwrap_or_else(|| {
+                                describe_summarizer_error(
+                                    &summarizers::Error::new(error.message),
+                                    provider,
+                                )
+                            }),
+                    );
+                }
+            }
+            result.status = store.get_meeting(id)?.map(|meeting| meeting.status);
+        }
+    }
+    Ok(result)
+}
+
+fn audio_dir(data_dir: &Path, id: i64) -> PathBuf {
+    data_dir.join("audio").join(id.to_string())
+}
+
+fn pcm_paths(dir: &Path) -> io::Result<Vec<PathBuf>> {
+    let mut paths = Vec::new();
+    for entry in fs::read_dir(dir)? {
+        let path = entry?.path();
+        if path.extension() == Some(OsStr::new("pcm")) {
+            paths.push(path);
+        }
+    }
+    paths.sort_unstable();
+    Ok(paths)
+}
+
+fn saved_tracks(store: &Store, id: i64, dir: &Path) -> Result<Vec<Track>> {
+    let names: HashMap<_, _> = store
+        .list_attendees(id)?
+        .into_iter()
+        .filter_map(|attendee| Some((attendee.user_id?, attendee.display_name?)))
+        .collect();
+    let mut tracks = Vec::new();
+    for pcm_path in pcm_paths(dir)? {
+        let name = pcm_path
+            .file_name()
+            .and_then(OsStr::to_str)
+            .unwrap_or_default();
+        let Some(parsed) = parse_pcm_name(name) else {
+            return Err(Error::new(format!("Invalid PCM track name: {name}")));
+        };
+        let user_id = parsed
+            .user_id
+            .parse::<u64>()
+            .ok()
+            .filter(|id| id.to_string() == parsed.user_id)
+            .ok_or_else(|| Error::new(format!("Invalid PCM track user ID: {name}")))?;
+        let display_name = names
+            .get(&parsed.user_id)
+            .filter(|name| !name.is_empty())
+            .cloned()
+            .unwrap_or_else(|| parsed.user_id.clone());
+        i64::try_from(parsed.start_ms)
+            .map_err(|_| Error::new(format!("Invalid PCM track start time: {name}")))?;
+        tracks.push(Track {
+            user_id,
+            display_name,
+            start_ms: parsed.start_ms,
+            pcm_path,
+        });
+    }
+    tracks.sort_by_key(|track| track.start_ms);
+    Ok(tracks)
+}

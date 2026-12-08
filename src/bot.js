@@ -12,7 +12,7 @@ import { MeetingManager } from './voice/meeting-manager.js';
 import { TrackRegistry, attachCapture } from './voice/capture.js';
 import { processMeeting } from './pipeline/orchestrator.js';
 import { getSummarizer } from './adapters/summarizer/index.js';
-import { shouldAutoJoin, shouldAutoLeave } from './voice/decisions.js';
+import { shouldAutoJoin, shouldAutoLeave, countsAsPerson } from './voice/decisions.js';
 import { validateSetup } from './commands/setup-logic.js';
 import { handleAutocomplete } from './commands/autocomplete.js';
 import { renderNotes, chunk } from './delivery/discord-notes.js';
@@ -82,7 +82,7 @@ export function startBot({ db, audioRoot }) {
   const joiningInProgress = new Set(); // "guildId:channelId" strings
   const finalizingLostConnections = new Set(); // "guildId:channelId" strings — guards against stopping a lost session twice
   function humanCount(channel) {
-    return channel.members.filter((m) => !m.user.bot).size;
+    return channel.members.filter((m) => countsAsPerson(m.user)).size;
   }
   function setRecIndicator(guild, on) {
     guild.members.me?.setNickname(on ? '[REC] Meeting Bot' : null).catch((e) => {
@@ -188,7 +188,7 @@ export function startBot({ db, audioRoot }) {
       connection.on(VoiceConnectionStatus.Destroyed, async () => {
         await finalizeLostConnection(channel.guild.id, channel.id, 'Voice connection destroyed');
       });
-      const attendees = channel.members.filter((m) => !m.user.bot).map((m) => ({ id: m.id, displayName: m.displayName }));
+      const attendees = channel.members.filter((m) => countsAsPerson(m.user)).map((m) => ({ id: m.id, displayName: m.displayName }));
       const meetingId = manager.start({ guildId: channel.guild.id, channelId: channel.id, channelName: channel.name, connection, guild: channel.guild, attendees });
       console.log(`[meeting] Started #${meetingId} in ${channel.name} with ${attendees.length} attendee(s)`);
       setRecIndicator(channel.guild, true);

@@ -34,6 +34,8 @@ export const config = {
   discordToken: process.env.DISCORD_TOKEN,
   discordClientId: process.env.DISCORD_CLIENT_ID,
   sttUrl: process.env.STT_URL || 'http://127.0.0.1:8000',
+  // Same knob the sidecar reads; here it stops a bot-run sidecar process. 0 disables.
+  sttIdleSeconds: Number(process.env.STT_IDLE_UNLOAD_SECONDS || 600),
   gemini: { apiKey: process.env.GEMINI_API_KEY },
   openai: { apiKey: process.env.OPENAI_API_KEY, baseUrl: process.env.OPENAI_BASE_URL || 'https://api.openai.com/v1' },
   opencode: { apiKey: process.env.OPENCODE_API_KEY, baseUrl: process.env.OPENCODE_BASE_URL || 'https://opencode.ai/zen/go/v1' },

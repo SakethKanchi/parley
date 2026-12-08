@@ -4,6 +4,9 @@ import assert from 'node:assert/strict';
 import { createServer } from 'node:net';
 import { openDb } from '../src/store/db.js';
 import { startWebServer } from '../src/web/server.js';
+import { secret, seedAdminPassword } from './fixtures/web-api/credentials.mjs';
+
+const initialPassword = secret();
 
 function occupy(port = 0) {
   return new Promise((resolve, reject) => {
@@ -13,19 +16,32 @@ function occupy(port = 0) {
   });
 }
 
+async function occupyAdjacentPorts() {
+  for (let remaining = 10; ; remaining--) {
+    const upper = await occupy();
+    try {
+      const lower = await occupy(upper.address().port - 1);
+      return [lower, upper];
+    } catch (err) {
+      await new Promise((r) => upper.close(r));
+      if (err.code !== 'EADDRINUSE' || remaining === 1) throw err;
+    }
+  }
+}
+
 // Log in as the seeded default admin and immediately move off the default
 // password (the API is gated until that happens), returning the fresh session
 // cookie so we can hit the now-protected API in these end-to-end checks.
 async function loginCookie(base) {
   const r = await fetch(`${base}/api/auth/login`, {
     method: 'POST', headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ username: 'admin', password: 'admin' }),
+    body: JSON.stringify({ username: 'admin', password: initialPassword }),
   });
   assert.equal(r.status, 200);
   let cookie = r.headers.get('set-cookie').split(';')[0];
   const changed = await fetch(`${base}/api/auth/password`, {
     method: 'POST', headers: { 'content-type': 'application/json', cookie },
-    body: JSON.stringify({ newPassword: 'admin-secret-1' }),
+    body: JSON.stringify({ newPassword: secret() }),
   });
   assert.equal(changed.status, 200);
   // Password change rotates the session; use the reissued cookie.
@@ -36,6 +52,7 @@ async function loginCookie(base) {
 
 test('startWebServer binds 127.0.0.1 and serves api + backfills (authed)', async () => {
   const db = openDb(':memory:');
+  seedAdminPassword(db, initialPassword);
   const mId = db.createMeeting({ guildId: 'g1', channelId: 'c', channelName: 'g', startedAt: 'now' });
   db.saveSummary(mId, { actionItems: [{ assignee: 'A', task: 'backfilled' }] }, [], 'test:m');
   const server = await startWebServer({ db, client: null, port: 0 });
@@ -49,7 +66,7 @@ test('startWebServer binds 127.0.0.1 and serves api + backfills (authed)', async
     // The default-password admin is blocked from the data API until it changes.
     const preChange = await fetch(`${base}/api/auth/login`, {
       method: 'POST', headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ username: 'admin', password: 'admin' }),
+      body: JSON.stringify({ username: 'admin', password: initialPassword }),
     });
     const defCookie = preChange.headers.get('set-cookie').split(';')[0];
     const gated = await fetch(`${base}/api/guilds/g1/todos`, { headers: { cookie: defCookie } });
@@ -82,12 +99,10 @@ test('startWebServer falls back to the next port when preferred is in use', asyn
 
 test('startWebServer rejects when every fallback port is taken', async () => {
   const db = openDb(':memory:');
-  const first = await occupy();
-  const taken = first.address().port;
-  const second = await occupy(taken + 1);
+  const [first, second] = await occupyAdjacentPorts();
   try {
     await assert.rejects(
-      () => startWebServer({ db, client: null, port: taken, maxAttempts: 2 }),
+      () => startWebServer({ db, client: null, port: first.address().port, maxAttempts: 2 }),
       (err) => err && err.code === 'EADDRINUSE',
     );
   } finally {

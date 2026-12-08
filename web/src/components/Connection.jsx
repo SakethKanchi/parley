@@ -94,7 +94,7 @@ export function ConnectionForm({ conn, onSaved, submitLabel = 'Save & connect' }
       />
       <Labeled label="Application (client) ID" hint="Developer Portal → your app → General Information → Application ID.">
         <input className="input" value={clientId} onChange={(e) => setClientId(e.target.value)}
-          placeholder="e.g. 1362914118918602893" inputMode="numeric" autoComplete="off" />
+          placeholder="e.g. 123456789012345678" inputMode="numeric" autoComplete="off" />
       </Labeled>
       <Labeled label="STT sidecar URL" hint="Where the local faster-whisper sidecar listens. In Docker this is set for you.">
         <input className="input" value={sttUrl} onChange={(e) => setSttUrl(e.target.value)}

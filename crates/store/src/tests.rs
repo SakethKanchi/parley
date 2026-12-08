@@ -1,0 +1,809 @@
+use super::*;
+use crate::{
+    config::{get_guild_config, set_guild_config},
+    people::{match_attendee, resolve_assignees, split_assignee_names},
+    reconcile::reconcile_on_boot,
+    secrets::{
+        Settings, connection_status, is_secret_provider, set_connection, set_provider_key,
+        upsert_env_line,
+    },
+    users::{hash_password, verify_password},
+};
+use serde_json::json;
+use std::{fs, path::PathBuf};
+
+const STARTED: &str = "2026-06-01T10:00:00.000Z";
+const ENDED: &str = "2026-06-01T11:00:00.000Z";
+
+fn meeting(store: &Store, guild: &str) -> i64 {
+    store
+        .create_meeting(Some(guild), Some("c"), Some("general"), Some(STARTED))
+        .unwrap()
+}
+
+fn say(text: &str, time: i64) -> UtteranceContent {
+    UtteranceContent {
+        text: Some(text.into()),
+        start_ms: Some(time),
+        end_ms: Some(time + 1),
+        ..UtteranceContent::default()
+    }
+}
+
+fn item(assignee: Option<&str>, task: &str) -> ActionItem {
+    ActionItem {
+        assignee: assignee.map(str::to_owned),
+        task: task.into(),
+    }
+}
+
+fn assignee(id: Option<&str>, name: Option<&str>) -> TodoAssignee {
+    TodoAssignee {
+        user_id: id.map(str::to_owned),
+        name: name.map(str::to_owned),
+    }
+}
+
+fn tasks(store: &Store, guild: &str) -> Vec<Todo> {
+    store.list_todos(guild, TodoFilter::default()).unwrap()
+}
+
+fn task_id(store: &Store, task: &str) -> i64 {
+    tasks(store, "g")
+        .iter()
+        .find(|todo| todo.task == task)
+        .unwrap()
+        .id
+}
+
+fn test_dir() -> PathBuf {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/store-fixtures");
+    fs::create_dir_all(&root).unwrap();
+    let dir = root.join(format!(
+        "rust-{}-{:016x}",
+        std::process::id(),
+        rand::random::<u64>()
+    ));
+    fs::create_dir(&dir).unwrap();
+    dir
+}
+
+#[test]
+fn meetings_transcripts_fts_and_json() {
+    let store = Store::open(":memory:").unwrap();
+    let id = meeting(&store, "g");
+    let row = store.get_meeting(id).unwrap().unwrap();
+    assert_eq!(row.status, "recording");
+    assert_eq!(row.transcription_complete, None);
+    assert_eq!(row.guild_id.as_deref(), Some("g"));
+    store.add_attendee(id, Some("a"), Some("Alice")).unwrap();
+    store.add_attendee(id, Some("a"), Some("Renamed")).unwrap();
+    assert_eq!(
+        store.list_attendees(id).unwrap()[0].display_name.as_deref(),
+        Some("Alice")
+    );
+    assert_eq!(store.list_attendees(id).unwrap().len(), 1);
+    store.add_utterance(id, &say("obsolete rocket", 0)).unwrap();
+    assert_eq!(
+        store.search_utterances("g", "rocket").unwrap()[0].meeting_title,
+        Value::Null
+    );
+    assert!(
+        store
+            .search_utterances("g", "rocket OR (")
+            .unwrap()
+            .is_empty()
+    );
+    store
+        .replace_utterances(id, &[say("new transcript", 1)], true)
+        .unwrap();
+    assert!(store.search_utterances("g", "obsolete").unwrap().is_empty());
+    assert_eq!(
+        store
+            .get_meeting(id)
+            .unwrap()
+            .unwrap()
+            .transcription_complete,
+        Some(1)
+    );
+
+    store
+        .save_summary(
+            id,
+            &json!({"title": "Launch"}),
+            &json!([{"displayName": "Alice", "ms": 1}]),
+            Some("model"),
+            None,
+            Some(&json!({"tracks": 1})),
+        )
+        .unwrap();
+    assert_eq!(
+        store.search_utterances("g", "transcript").unwrap()[0].meeting_title,
+        "Launch"
+    );
+    let summary = json!(store.get_summary(id).unwrap().unwrap());
+    assert_eq!(summary["talktime"][0]["displayName"], "Alice");
+    assert_eq!(summary["timings"]["tracks"], 1);
+    assert!(summary.get("notes_json").is_none() && summary.get("talktime_json").is_none());
+
+    store
+        .set_meeting_status(id, "processing", Some(ENDED))
+        .unwrap();
+    assert_eq!(store.find_orphaned_meetings().unwrap()[0].id, id);
+    store.set_meeting_status(id, "done", Some(STARTED)).unwrap();
+    let recent = store.list_recent("g", None).unwrap().pop().unwrap();
+    assert_eq!(recent.meeting.ended_at.as_deref(), Some(ENDED));
+    assert_eq!(recent.utterance_count, 1);
+    assert!(store.find_orphaned_meetings().unwrap().is_empty());
+}
+
+#[test]
+fn transcript_replacement_rolls_back_after_insert_error() {
+    let store = Store::open(":memory:").unwrap();
+    let id = meeting(&store, "g");
+    store.add_utterance(id, &say("preserve me", 0)).unwrap();
+    store.set_transcription_complete(id, Some(true)).unwrap();
+    store
+        .with_connection(|db| {
+            db.execute_batch(
+                "CREATE TRIGGER fail_replacement BEFORE INSERT ON utterances
+             WHEN NEW.text = 'explode' BEGIN
+               SELECT RAISE(ROLLBACK, 'forced replacement failure');
+             END;",
+            )?;
+            Ok(())
+        })
+        .unwrap();
+    let err = store
+        .replace_utterances(id, &[say("first", 0), say("explode", 1)], false)
+        .unwrap_err();
+    assert!(err.to_string().contains("forced replacement failure"));
+    assert_eq!(
+        store.list_utterances(id).unwrap()[0]
+            .content
+            .text
+            .as_deref(),
+        Some("preserve me")
+    );
+    assert_eq!(
+        store
+            .get_meeting(id)
+            .unwrap()
+            .unwrap()
+            .transcription_complete,
+        Some(1)
+    );
+    assert_eq!(store.search_utterances("g", "preserve").unwrap().len(), 1);
+    assert!(store.search_utterances("g", "first").unwrap().is_empty());
+}
+
+#[test]
+fn merge_moves_only_touched_todos_and_delete_cleans_fts() {
+    let store = Store::open(":memory:").unwrap();
+    let target = meeting(&store, "g");
+    let source = meeting(&store, "g");
+    store
+        .add_attendee(target, Some("dana"), Some("Dana"))
+        .unwrap();
+    store
+        .add_attendee(source, Some("omar"), Some("Omar"))
+        .unwrap();
+    store.add_utterance(target, &say("hello", 0)).unwrap();
+    store.add_utterance(source, &say("goodbye", 1)).unwrap();
+    store
+        .seed_todos(target, "g", &[item(Some("Dana"), "keep target")], None)
+        .unwrap();
+    store
+        .seed_todos(
+            source,
+            "g",
+            &[item(Some("Omar"), "keep source"), item(None, "drop source")],
+            None,
+        )
+        .unwrap();
+    let kept = task_id(&store, "keep source");
+    store.set_todo_done(kept, true).unwrap();
+    store
+        .save_summary(
+            source,
+            &json!({"title":"Source"}),
+            &json!([]),
+            None,
+            None,
+            None,
+        )
+        .unwrap();
+    assert!(store.merge_meetings(target, &[]).unwrap().is_empty());
+    assert!(store.merge_meetings(target, &[target]).unwrap().is_empty());
+    assert_eq!(store.merge_meetings(target, &[source]).unwrap(), [source]);
+    assert!(store.get_meeting(source).unwrap().is_none());
+    assert!(store.get_summary(source).unwrap().is_none());
+    assert_eq!(store.list_attendees(target).unwrap().len(), 2);
+    assert_eq!(store.list_utterances(target).unwrap().len(), 2);
+    assert_eq!(
+        store.search_utterances("g", "goodbye").unwrap()[0]
+            .utterance
+            .meeting_id,
+        Some(target)
+    );
+    assert_eq!(
+        store.get_todo(kept).unwrap().unwrap().meeting_id,
+        Some(target)
+    );
+    assert_eq!(tasks(&store, "g").len(), 2);
+    store.delete_meeting(target).unwrap();
+    assert!(store.get_meeting(target).unwrap().is_none());
+    assert!(store.list_attendees(target).unwrap().is_empty());
+    assert!(store.list_utterances(target).unwrap().is_empty());
+    assert!(store.search_utterances("g", "goodbye").unwrap().is_empty());
+    assert!(tasks(&store, "g").is_empty());
+    store
+        .with_connection(|db| {
+            assert_eq!(
+                db.query_row("SELECT COUNT(*) FROM todo_assignees", [], |r| r
+                    .get::<_, i64>(0))?,
+                0
+            );
+            Ok(())
+        })
+        .unwrap();
+}
+
+#[test]
+fn replace_and_backfill_preserve_user_edits_and_dates() {
+    let store = Store::open(":memory:").unwrap();
+    let id = meeting(&store, "g");
+    store
+        .add_attendee(id, Some("dana"), Some("Dana Reyes"))
+        .unwrap();
+    store.add_attendee(id, Some("omar"), Some("Omar")).unwrap();
+    let initial = [
+        item(Some("Dana"), "original"),
+        item(Some("Omar"), "deleted"),
+        item(Some("Dana"), "checked"),
+        item(None, "untouched"),
+    ];
+    assert_eq!(store.seed_todos(id, "g", &initial, None).unwrap(), 4);
+    assert_eq!(store.seed_todos(id, "g", &initial, None).unwrap(), 0);
+    let edited = task_id(&store, "original");
+    let deleted = task_id(&store, "deleted");
+    let checked = task_id(&store, "checked");
+    store
+        .update_todo(
+            edited,
+            &TodoPatch {
+                task: Some("edited".into()),
+                ..TodoPatch::default()
+            },
+        )
+        .unwrap();
+    assert!(store.delete_todo(deleted).unwrap());
+    assert!(!store.delete_todo(deleted).unwrap());
+    store.set_todo_done(checked, true).unwrap();
+
+    let replaced = [
+        item(None, "  OrIGinal "),
+        item(None, "deleted"),
+        item(None, "CHECKED"),
+        item(None, "fresh"),
+    ];
+    assert_eq!(
+        store
+            .replace_auto_todos(id, "g", &replaced, Some(STARTED))
+            .unwrap(),
+        1
+    );
+    assert_eq!(
+        tasks(&store, "g")
+            .iter()
+            .map(|t| t.task.as_str())
+            .collect::<Vec<_>>(),
+        ["fresh", "checked", "edited"]
+    );
+    assert_eq!(
+        store
+            .list_todos(
+                "g",
+                TodoFilter {
+                    open: true,
+                    ..TodoFilter::default()
+                }
+            )
+            .unwrap()
+            .len(),
+        2
+    );
+    assert_eq!(
+        store
+            .list_todos(
+                "g",
+                TodoFilter {
+                    assignee: Some(None),
+                    ..TodoFilter::default()
+                }
+            )
+            .unwrap()
+            .len(),
+        1
+    );
+    assert_eq!(
+        store
+            .list_todos(
+                "g",
+                TodoFilter {
+                    assignee: Some(Some("Dana")),
+                    ..TodoFilter::default()
+                }
+            )
+            .unwrap()
+            .len(),
+        2
+    );
+    assert_eq!(
+        json!(store.list_assignees("g").unwrap()),
+        json!([{"assignee":null},{"assignee":"Dana"}])
+    );
+
+    store.save_summary(id, &json!({"actionItems":[{"task":"backfilled"}, {"task":"original"}, {"task":"deleted"}, null]}), &json!([]), None, Some(ENDED), None).unwrap();
+    assert_eq!(store.backfill_todos().unwrap(), 1);
+    assert_eq!(store.backfill_todos().unwrap(), 0);
+    assert!(tasks(&store, "g").iter().all(|t| t.created_at == ENDED));
+    assert!(store.restore_todo(deleted).unwrap());
+    assert_eq!(tasks(&store, "g").len(), 5);
+    store.clear_summary(id).unwrap();
+    assert!(store.get_summary(id).unwrap().is_none());
+    assert_eq!(tasks(&store, "g").len(), 5);
+    assert_eq!(store.realign_todo_dates().unwrap(), 5);
+    assert!(tasks(&store, "g").iter().all(|t| t.created_at == STARTED));
+}
+
+#[test]
+fn todo_reassign_and_merge_are_atomic() {
+    let store = Store::open(":memory:").unwrap();
+    let id = meeting(&store, "g");
+    store
+        .add_attendee(id, Some("dana"), Some("Dana Reyes"))
+        .unwrap();
+    store.add_attendee(id, Some("omar"), Some("Omar")).unwrap();
+    store
+        .seed_todos(
+            id,
+            "g",
+            &[
+                item(Some("Dana"), "one"),
+                item(Some("Dana"), "two"),
+                item(Some("Omar"), "other"),
+            ],
+            None,
+        )
+        .unwrap();
+    let one = task_id(&store, "one");
+    let two = task_id(&store, "two");
+    let other = task_id(&store, "other");
+    let renamed = meeting(&store, "g");
+    store
+        .add_attendee(renamed, Some("dana"), Some("Dee R"))
+        .unwrap();
+    assert_eq!(
+        store.get_todo(one).unwrap().unwrap().assignees[0]
+            .name
+            .as_deref(),
+        Some("Dee R")
+    );
+    for (task, error) in [(" ", "INVALID"), ("one", "DUPLICATE")] {
+        let result = store.update_todo(
+            two,
+            &TodoPatch {
+                done: Some(true),
+                task: Some(task.into()),
+                ..TodoPatch::default()
+            },
+        );
+        assert_eq!(result.unwrap_err().code(), Some(error));
+    }
+    assert_eq!(store.get_todo(two).unwrap().unwrap().done, 0);
+    let reassigned = store
+        .update_todo(
+            other,
+            &TodoPatch {
+                done: Some(true),
+                assignees: Some(vec![
+                    assignee(Some("omar"), None),
+                    assignee(None, Some(" Guest ")),
+                ]),
+                ..TodoPatch::default()
+            },
+        )
+        .unwrap()
+        .unwrap();
+    assert_eq!(reassigned.assignee.as_deref(), Some("Omar, Guest"));
+    assert_eq!(
+        store.merge_todos(&[one]).unwrap_err().code(),
+        Some("INVALID")
+    );
+    assert_eq!(
+        store.merge_todos(&[one, 999]).unwrap_err().code(),
+        Some("NOT_FOUND")
+    );
+    let foreign = meeting(&store, "other");
+    store
+        .seed_todos(foreign, "other", &[item(None, "foreign")], None)
+        .unwrap();
+    assert_eq!(
+        store
+            .merge_todos(&[one, tasks(&store, "other")[0].id])
+            .unwrap_err()
+            .code(),
+        Some("INVALID")
+    );
+    let kept = store.merge_todos(&[other, one, other]).unwrap();
+    assert_eq!(kept.id, one);
+    assert_eq!(kept.done, 0);
+    assert_eq!(
+        json!(kept.assignees),
+        json!([
+            {"userId":"dana","name":"Dee R"},{"userId":"omar","name":"Omar"},{"userId":null,"name":"Guest"},
+        ])
+    );
+    assert!(store.get_todo(other).unwrap().unwrap().deleted_at.is_some());
+    let cleared = store
+        .update_todo(
+            one,
+            &TodoPatch {
+                assignees: Some(Vec::new()),
+                ..TodoPatch::default()
+            },
+        )
+        .unwrap()
+        .unwrap();
+    assert!(cleared.assignee.is_none() && cleared.assignees.is_empty());
+}
+
+#[test]
+fn guild_defaults_patch_aggregation_and_timeline() {
+    let store = Store::open(":memory:").unwrap();
+    let defaults = get_guild_config(&store, "g").unwrap();
+    assert_eq!(defaults.summarizer_provider.as_deref(), Some("gemini"));
+    assert_eq!(defaults.summary_language.as_deref(), Some("en"));
+    assert_eq!(defaults.stt_provider.as_deref(), Some("sidecar"));
+    assert_eq!(defaults.summary_prompt, None);
+    for patch in [
+        json!({"guildId":"different", "summarizerProvider":"ollama", "whisperModel":"medium", "notesChannelId":"123"}),
+        json!({"language":"es", "summaryLanguage":"de", "useThread":false, "autoJoin":false, "summaryPrompt":"Write notes.", "sttProvider":"openai", "sttModel":"whisper-1"}),
+        json!({"notesChannelId":null}),
+    ] {
+        assert_eq!(
+            set_guild_config(&store, "g", patch.as_object().unwrap()).unwrap()["guildId"],
+            "g"
+        );
+    }
+    let config = json!(get_guild_config(&store, "g").unwrap());
+    for (key, expected) in [
+        ("summarizerProvider", json!("ollama")),
+        ("whisperModel", json!("medium")),
+        ("notesChannelId", Value::Null),
+        ("summaryLanguage", json!("de")),
+        ("useThread", json!(false)),
+        ("autoJoin", json!(false)),
+        ("sttProvider", json!("openai")),
+        ("sttModel", json!("whisper-1")),
+        ("summaryPrompt", json!("Write notes.")),
+    ] {
+        assert_eq!(config[key], expected);
+    }
+
+    let now = timestamp();
+    let first = store
+        .create_meeting(Some("g"), None, None, Some(&now))
+        .unwrap();
+    let second = store
+        .create_meeting(Some("g"), None, None, Some(&now))
+        .unwrap();
+    store
+        .add_attendee(first, Some("dana"), Some("Dana"))
+        .unwrap();
+    store
+        .add_attendee(second, Some("dana"), Some("Dee R"))
+        .unwrap();
+    store.set_meeting_status(first, "done", None).unwrap();
+    store
+        .set_meeting_status(second, "summary_failed", None)
+        .unwrap();
+    store.add_utterance(first, &say("launch", 0)).unwrap();
+    store
+        .save_summary(
+            first,
+            &json!({"title":"Launch", "tldr":"Notes", "topics":[{}], "decisions":["Ship"]}),
+            &json!([{"displayName":"Dana","ms":100,"words":10}]),
+            None,
+            None,
+            None,
+        )
+        .unwrap();
+    store
+        .save_summary(
+            second,
+            &json!({}),
+            &json!([{"displayName":"Dee R","ms":200,"words":20}]),
+            None,
+            None,
+            None,
+        )
+        .unwrap();
+    store
+        .seed_todos(
+            first,
+            "g",
+            &[item(None, "keep"), item(None, "delete")],
+            None,
+        )
+        .unwrap();
+    store.delete_todo(task_id(&store, "delete")).unwrap();
+    store.upsert_guild("named", Some("Old label")).unwrap();
+    store.upsert_guild("named", Some("New label")).unwrap();
+    assert_eq!(
+        json!(store.list_guilds().unwrap()),
+        json!([{"guild_id":"g"},{"guild_id":"named"}])
+    );
+    assert_eq!(store.get_guild_names().unwrap()["named"], "New label");
+    let rich = store.list_recent_rich("g", None).unwrap();
+    assert!(rich[0].failed);
+    assert_eq!(
+        (
+            rich[1].utterance_count,
+            rich[1].action_count,
+            rich[1].open_action_count
+        ),
+        (1, 1, 1)
+    );
+    assert_eq!((rich[1].topic_count, rich[1].decision_count), (1, 1));
+    assert_eq!(rich[1].title, "Launch");
+    let stats = store.guild_stats("g").unwrap();
+    assert_eq!(
+        (
+            stats.total_meetings,
+            stats.done_meetings,
+            stats.people,
+            stats.total_utterances,
+            stats.todos.total
+        ),
+        (2, 1, 1, 1, 1)
+    );
+    assert_eq!(stats.total_talk_ms, 300);
+    assert_eq!(
+        json!(store.talk_time_leaderboard("g").unwrap()),
+        json!([{"userId":"dana","displayName":"Dee R","ms":300,"words":30,"meetings":2}])
+    );
+    let timeline = store.meetings_timeline("g", Some(7)).unwrap();
+    assert_eq!(timeline.len(), 7);
+    assert_eq!(timeline.last().unwrap().count, 2);
+    assert_eq!(timeline[0].count, 0);
+}
+
+#[test]
+fn assignee_names_match_by_unambiguous_user() {
+    let store = Store::open(":memory:").unwrap();
+    let meeting = meeting(&store, "g");
+    for (id, name) in [
+        ("dana", "Dana Reyes"),
+        ("omar", "Omar"),
+        ("sam1", "Sam Lee"),
+        ("sam2", "Sam Ortiz"),
+    ] {
+        store.add_attendee(meeting, Some(id), Some(name)).unwrap();
+    }
+    let attendees = store.list_attendees(meeting).unwrap();
+    assert_eq!(
+        split_assignee_names(Some("Dana & @Omar / Priya and Sam; Andrew, Dana")),
+        ["Dana", "Omar", "Priya", "Sam", "Andrew"]
+    );
+    assert!(split_assignee_names(None).is_empty());
+    assert_eq!(
+        match_attendee("dana reyes", &attendees).user_id.as_deref(),
+        Some("dana")
+    );
+    assert_eq!(
+        match_attendee("Omar Kumar", &attendees)
+            .display_name
+            .as_deref(),
+        Some("Omar")
+    );
+    assert_eq!(match_attendee("Sam", &attendees).user_id, None);
+    assert_eq!(
+        json!(resolve_assignees(
+            Some("Dana, Dana Reyes, Guest"),
+            &attendees
+        )),
+        json!([{"userId":"dana","displayName":"Dana Reyes"},{"userId":null,"displayName":"Guest"}])
+    );
+}
+
+#[test]
+fn users_passwords_and_sessions() {
+    let password = format!("test {:032x} password", rand::random::<u128>());
+    let hash = hash_password(&password);
+    assert!(verify_password(&password, &hash));
+    assert!(!verify_password("wrong", &hash));
+    assert!(!verify_password(&password, &hash[..hash.len() - 2]));
+    assert!(!verify_password("wrong", "unknown"));
+    let store = Store::open(":memory:").unwrap();
+    store.install_users().unwrap();
+    store.install_users().unwrap();
+    assert_eq!(store.count_users().unwrap(), 1);
+    assert!(store.default_password_active().unwrap());
+    let password = format!("test {:032x} password", rand::random::<u128>());
+    let admin_name = "admin";
+    let admin = store.authenticate(" ADMIN ", admin_name).unwrap().unwrap();
+    assert!(admin.is_admin && admin.must_change_password);
+    store.set_password(admin.id, &password).unwrap();
+    assert!(!store.default_password_active().unwrap());
+    assert!(store.authenticate("admin", "admin").unwrap().is_none());
+
+    let new_user = || NewUser {
+        username: " Test ",
+        email: Some("test@example.invalid"),
+        password: &password,
+        is_admin: true,
+        must_change_password: false,
+    };
+    let user = store.create_user(new_user()).unwrap();
+    assert!(matches!(
+        store.create_user(new_user()),
+        Err(Error::Duplicate(_))
+    ));
+    assert_eq!(store.list_users().unwrap()[1].email, user.email);
+    assert_eq!(store.count_admins().unwrap(), 2);
+    store
+        .update_user(
+            user.id,
+            UserPatch {
+                email: Some(None),
+                is_admin: Some(false),
+            },
+        )
+        .unwrap();
+    assert_eq!(store.count_admins().unwrap(), 1);
+    assert!(store.get_user(user.id).unwrap().unwrap().email.is_none());
+    assert!(store.authenticate(" TEST ", &password).unwrap().is_some());
+
+    let live = store.create_session(user.id, None).unwrap();
+    let expired = store.create_session(user.id, Some(-1000)).unwrap();
+    assert_eq!(live.token.len(), 64);
+    assert_eq!(
+        store.get_session_user(&live.token).unwrap().unwrap().id,
+        user.id
+    );
+    assert!(store.get_session_user(&expired.token).unwrap().is_none());
+    store.delete_session(&live.token).unwrap();
+    assert!(store.get_session_user(&live.token).unwrap().is_none());
+    let expired = store.create_session(user.id, Some(-1000)).unwrap();
+    store.purge_expired_sessions().unwrap();
+    let count = |token: &str| {
+        store
+            .with_connection(|db| {
+                Ok(db.query_row(
+                    "SELECT COUNT(*) FROM sessions WHERE token = ?",
+                    [token],
+                    |r| r.get::<_, i64>(0),
+                )?)
+            })
+            .unwrap()
+    };
+    assert_eq!(count(&expired.token), 0);
+    let live = store.create_session(user.id, None).unwrap();
+    store.delete_user_sessions(user.id).unwrap();
+    assert_eq!(count(&live.token), 0);
+    let live = store.create_session(user.id, None).unwrap();
+    store.delete_user(user.id).unwrap();
+    assert_eq!(count(&live.token), 0);
+    assert!(store.get_user(user.id).unwrap().is_none());
+}
+
+#[test]
+fn reconciliation_keeps_retryable_audio() {
+    let root = test_dir();
+    let store = Store::open(":memory:").unwrap();
+    let recording = meeting(&store, "g");
+    let processing = meeting(&store, "g");
+    let done = meeting(&store, "g");
+    let failed = meeting(&store, "g");
+    store
+        .set_meeting_status(processing, "processing", None)
+        .unwrap();
+    store.set_meeting_status(done, "done", None).unwrap();
+    store
+        .set_meeting_status(failed, "summary_failed", None)
+        .unwrap();
+    for id in [recording, processing, done, failed, 999] {
+        fs::create_dir(root.join(id.to_string())).unwrap();
+    }
+    fs::create_dir(root.join("notes")).unwrap();
+    let result = reconcile_on_boot(&store, &root).unwrap();
+    assert_eq!((result.orphan_meetings, result.swept_dirs), (2, 2));
+    assert_eq!(
+        store.get_meeting(processing).unwrap().unwrap().status,
+        "transcription_failed"
+    );
+    assert!(root.join(recording.to_string()).is_dir());
+    assert!(root.join(failed.to_string()).is_dir());
+    assert!(!root.join(done.to_string()).exists());
+    assert!(root.join("notes").is_dir());
+    assert_eq!(
+        reconcile_on_boot(&store, &root.join("missing"))
+            .unwrap()
+            .swept_dirs,
+        0
+    );
+}
+
+#[test]
+fn settings_show_presence_and_validate_before_writing() {
+    assert_eq!(
+        upsert_env_line("# A=old\nA=\nZ=1\n", "A", "new"),
+        "# A=old\nA=new\nZ=1\n"
+    );
+    assert_eq!(upsert_env_line("A=1", "B", "2"), "A=1\nB=2\n");
+    assert_eq!(
+        upsert_env_line("A.+?=first\nAfoo=other", "A.+?", "new"),
+        "A.+?=new\nAfoo=other"
+    );
+    assert!(is_secret_provider("gemini") && !is_secret_provider("ollama"));
+    let path = test_dir().join("fixture-settings.txt");
+    let mut settings = Settings::default();
+    assert!(set_provider_key(&mut settings, &path, "ollama", "synthetic").is_err());
+    assert!(set_provider_key(&mut settings, &path, "openai", "synthetic\nbad").is_err());
+    assert!(!path.exists());
+    assert!(
+        set_provider_key(&mut settings, &path, "openai", " synthetic ")
+            .unwrap()
+            .openai
+    );
+    assert!(
+        fs::read_to_string(&path)
+            .unwrap()
+            .lines()
+            .any(|line| line.starts_with("OPENAI_API_KEY="))
+    );
+    assert!(
+        !set_provider_key(&mut settings, &path, "openai", "")
+            .unwrap()
+            .openai
+    );
+
+    let status = set_connection(
+        &mut settings,
+        &path,
+        &[
+            ("unknown", Some("ignored")),
+            ("discordToken", Some("synthetic")),
+            ("discordClientId", Some(" 42 ")),
+            ("sttUrl", Some("http://192.168.1.2:8000/")),
+        ],
+    )
+    .unwrap();
+    assert_eq!(
+        json!(status),
+        json!({
+            "discordToken":{"set":true}, "discordClientId":{"set":true,"value":"42"},
+            "sttUrl":{"set":true,"value":"http://192.168.1.2:8000/"}
+        })
+    );
+    for invalid in ["file:///etc/passwd", "http://", "http://localhost:99999"] {
+        assert!(set_connection(&mut settings, &path, &[("sttUrl", Some(invalid))]).is_err());
+    }
+    if std::env::var("ALLOW_REMOTE_STT").as_deref() != Ok("1") {
+        for blocked in [
+            "http://169.254.169.254",
+            "http://0xa9fea9fe",
+            "http://metadata.google.internal",
+            "http://[::]",
+        ] {
+            assert!(set_connection(&mut settings, &path, &[("sttUrl", Some(blocked))]).is_err());
+        }
+    }
+    set_connection(&mut settings, &path, &[("sttUrl", None)]).unwrap();
+    assert_eq!(
+        connection_status(&settings).stt_url.value,
+        "http://127.0.0.1:8000"
+    );
+}

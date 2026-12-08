@@ -1,0 +1,15 @@
+# Direct runtime dependencies of the STT sidecar. Edit this file, then
+# regenerate the hash-locked requirements.txt (command in its header).
+faster-whisper>=1.1.0
+fastapi>=0.115.0
+uvicorn>=0.32.0
+python-multipart>=0.0.12
+numpy  # imported directly by server.py
+
+# faster-whisper 1.2.1 passes av.open(metadata_errors=...), which PyAV 19.0.0
+# removed, so decoding fails. Fixed upstream (SYSTRAN/faster-whisper#1495) but
+# unreleased. Drop this cap once a faster-whisper release newer than 1.2.1 ships.
+av<19
+
+# GPU runtime libs live in requirements-gpu.in, so CPU installs and the CPU
+# Docker image skip about 2 GB of CUDA libraries.

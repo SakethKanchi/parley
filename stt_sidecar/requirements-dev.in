@@ -1,0 +1,5 @@
+# Test-only dependencies. Constrained to the runtime lock so shared packages
+# match production. Regenerate requirements-dev.txt with the command in its header.
+-c requirements.txt
+pytest>=8.0.0
+httpx>=0.27.0

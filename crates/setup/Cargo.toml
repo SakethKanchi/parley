@@ -1,0 +1,12 @@
+[package]
+name = "setup"
+version = "0.1.0"
+edition.workspace = true
+publish = false
+
+[dependencies]
+ryu-js = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+stt-client = { path = "../stt-client" }
+summarizers = { path = "../summarizers" }

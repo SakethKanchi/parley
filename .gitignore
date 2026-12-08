@@ -8,11 +8,14 @@ pnpm-debug.log*
 
 # Environment & credentials
 .env
-.env.*.local
+docker-compose.override.yml
+.env.*
+!.env.example
 credentials.json
 token.json
 
 # Build artifacts
+target/
 dist/
 build/
 coverage/
@@ -31,7 +34,9 @@ Summary/
 Transcripts/
 recordings/
 *.wav
+!/crates/stt-client/tests/fixtures/turn.wav
 *.pcm
+!/test/fixtures/capture-spike/*.pcm
 *.mp3
 
 # Python
@@ -59,3 +64,18 @@ audio/
 __pycache__/
 .venv/
 
+# Personal files: deploy config, demo data, notes, and meeting data never go
+# into git. Meeting data is covered above (data/, audio/, *.db, *.pcm, *.wav).
+demo/
+scripts/deploy-*.sh
+.tools/
+CHECKPOINT.md
+todo.md
+.superpowers/
+docs/superpowers/
+docs/reddit-posts.md
+docs/audit-*.md
+docs/stt-research-*.md
+
+# Voice e2e run output (reports and recorder logs)
+e2e/voice/reports/

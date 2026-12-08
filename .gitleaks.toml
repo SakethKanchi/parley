@@ -1,0 +1,9 @@
+# Default gitleaks rules, plus one allowlisted path: Cargo.lock holds only crate
+# names, versions, and registry checksums, and crate names such as
+# "libcrux-secrets" trip the generic-api-key rule.
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Cargo lockfile: crate names and checksums only"
+paths = ['''(^|/)Cargo\.lock$''']

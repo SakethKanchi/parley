@@ -1,0 +1,383 @@
+use std::{
+    collections::HashMap,
+    sync::Arc,
+    time::{Duration, UNIX_EPOCH},
+};
+
+use axum::{
+    Extension, Json, Router,
+    extract::{Path, Request, State},
+    http::{HeaderValue, StatusCode, header},
+    middleware::{self, Next},
+    response::{IntoResponse, Response},
+    routing::{get, patch, post},
+};
+use serde_json::{Value, json};
+use setup::javascript::{js_trim, js_truthy};
+use store::users::{NewUser, PublicUser, Session, UserPatch};
+
+use crate::{
+    AppState, Error, Reply, Result,
+    request::{Client, js_string, path_id},
+};
+
+const PASSWORD_MIN: usize = 8;
+const MAX_LOCKOUT_MS: u64 = 15 * 60_000;
+
+#[derive(Default)]
+pub(crate) struct LoginLimiter(HashMap<String, Entry>);
+
+#[derive(Default)]
+struct Entry {
+    failures: u8,
+    strikes: u32,
+    locked_until: u64,
+    last_failure: u64,
+}
+
+impl LoginLimiter {
+    pub(crate) fn retry_after(&self, key: &str, now: u64) -> Option<u64> {
+        self.0
+            .get(key)
+            .filter(|e| e.locked_until > now)
+            .map(|e| (e.locked_until - now).div_ceil(1000))
+    }
+
+    pub(crate) fn fail(&mut self, key: String, now: u64) {
+        if self.0.len() > 1000 {
+            self.0.retain(|_, entry| {
+                entry.locked_until > now || now.saturating_sub(entry.last_failure) <= MAX_LOCKOUT_MS
+            });
+        }
+        let entry = self.0.entry(key).or_default();
+        if now.saturating_sub(entry.last_failure) > MAX_LOCKOUT_MS {
+            *entry = Entry::default();
+        }
+        entry.failures += 1;
+        entry.last_failure = now;
+        if entry.failures == 5 {
+            entry.failures = 0;
+            entry.locked_until = now + (30_000_u64 << entry.strikes.min(5)).min(MAX_LOCKOUT_MS);
+            entry.strikes = entry.strikes.saturating_add(1);
+        }
+    }
+}
+
+#[derive(Clone)]
+pub(crate) struct SessionUser {
+    pub token: Option<String>,
+    pub user: Option<Arc<PublicUser>>,
+}
+
+impl SessionUser {
+    fn user(&self) -> Result<&PublicUser> {
+        self.user
+            .as_deref()
+            .ok_or_else(|| Error::new(StatusCode::UNAUTHORIZED, "Not authenticated."))
+    }
+
+    fn changed(&self) -> Result<()> {
+        if self.user()?.must_change_password {
+            return Err(Error {
+                status: StatusCode::FORBIDDEN,
+                body: json!({
+                    "error": "Set a new password before using the dashboard.",
+                    "code": "PASSWORD_CHANGE_REQUIRED",
+                }),
+            });
+        }
+        Ok(())
+    }
+}
+
+pub(crate) async fn require_password_changed(
+    Extension(session): Extension<SessionUser>,
+    req: Request,
+    next: Next,
+) -> Result<Response> {
+    session.changed()?;
+    Ok(next.run(req).await)
+}
+
+async fn require_auth(
+    Extension(session): Extension<SessionUser>,
+    req: Request,
+    next: Next,
+) -> Result<Response> {
+    session.user()?;
+    Ok(next.run(req).await)
+}
+
+pub(crate) async fn require_admin(
+    Extension(session): Extension<SessionUser>,
+    req: Request,
+    next: Next,
+) -> Result<Response> {
+    if !session.user.as_ref().is_some_and(|u| u.is_admin) {
+        return Err(Error::new(StatusCode::FORBIDDEN, "Admin access required."));
+    }
+    Ok(next.run(req).await)
+}
+
+pub(crate) async fn api_missing(Extension(session): Extension<SessionUser>) -> Result<Response> {
+    session.changed()?;
+    Err(Error::missing("Not Found"))
+}
+
+pub(crate) fn routes() -> Router<AppState> {
+    let users = Router::new()
+        .route("/users", get(list_users).post(create_user))
+        .route("/users/{id}/password", post(reset_password))
+        .route("/users/{id}", patch(update_user).delete(delete_user))
+        .route_layer(middleware::from_fn(require_admin));
+    Router::new()
+        .route("/auth/password", post(change_password))
+        .merge(users)
+        .route_layer(middleware::from_fn(require_auth))
+        .route("/auth/login", post(login))
+        .route("/auth/logout", post(logout))
+        .route("/auth/me", get(me))
+}
+
+fn cookie(session: Option<Session>, secure: bool) -> Result<HeaderValue> {
+    let (token, expires) = if let Some(session) = session {
+        let expires = chrono::DateTime::parse_from_rfc3339(&session.expires_at)
+            .map_err(|_| Error::internal())?;
+        (
+            session.token,
+            UNIX_EPOCH + Duration::from_secs(expires.timestamp() as u64),
+        )
+    } else {
+        (String::new(), UNIX_EPOCH)
+    };
+    HeaderValue::from_str(&format!(
+        "parley_session={token}; Path=/; HttpOnly; SameSite=Lax; Expires={}{}",
+        httpdate::fmt_http_date(expires),
+        if secure { "; Secure" } else { "" }
+    ))
+    .map_err(|_| Error::internal())
+}
+
+fn with_cookie(value: Value, session: Option<Session>, secure: bool) -> Result<Response> {
+    Ok((
+        [(header::SET_COOKIE, cookie(session, secure)?)],
+        Json(value),
+    )
+        .into_response())
+}
+
+async fn login(
+    State(state): State<AppState>,
+    Extension(client): Extension<Client>,
+    Extension(body): Extension<Value>,
+) -> Result<Response> {
+    let username = js_trim(&js_string(&body["username"])).to_owned();
+    let password = js_string(&body["password"]);
+    if username.is_empty() || password.is_empty() {
+        return Err(Error::bad("Username and password are required."));
+    }
+    let key = format!("{}|{}", client.ip, username.to_lowercase());
+    let limiter = state.login_limiter.clone();
+    let clock = state.clock.clone();
+    let auth_writes = state.auth_writes.clone();
+    state
+        .db(move |db| {
+            let _auth = auth_writes.lock().map_err(|_| Error::internal())?;
+            let mut limiter = limiter.lock().map_err(|_| Error::internal())?;
+            if let Some(seconds) = limiter.retry_after(&key, clock()) {
+                let error = Error::new(
+                    StatusCode::TOO_MANY_REQUESTS,
+                    format!("Too many failed login attempts. Try again in {seconds}s."),
+                );
+                return Ok(([(header::RETRY_AFTER, seconds.to_string())], error).into_response());
+            }
+            let Some(user) = db.authenticate(&username, &password)? else {
+                limiter.fail(key, clock());
+                return Err(Error::new(
+                    StatusCode::UNAUTHORIZED,
+                    "Invalid username or password.",
+                ));
+            };
+            limiter.0.remove(&key);
+            with_cookie(
+                json!({"ok":true,"user":user}),
+                Some(db.create_session(user.id, None)?),
+                client.secure,
+            )
+        })
+        .await
+}
+
+async fn logout(
+    State(state): State<AppState>,
+    Extension(client): Extension<Client>,
+    Extension(session): Extension<SessionUser>,
+) -> Result<Response> {
+    if let Some(token) = session.token.filter(|t| !t.is_empty()) {
+        state.db(move |db| Ok(db.delete_session(&token)?)).await?;
+    }
+    with_cookie(json!({"ok":true}), None, client.secure)
+}
+
+async fn me(State(state): State<AppState>, Extension(session): Extension<SessionUser>) -> Reply {
+    let active = state.db(|db| Ok(db.default_password_active()?)).await?;
+    Ok(Json(
+        json!({"authEnabled":true,"user":session.user.as_deref(),"defaultPasswordActive":active}),
+    ))
+}
+
+fn min_password(password: &str, label: &str) -> Result<()> {
+    if password.encode_utf16().count() < PASSWORD_MIN {
+        return Err(Error::bad(format!(
+            "{label} must be at least {PASSWORD_MIN} characters."
+        )));
+    }
+    Ok(())
+}
+
+async fn change_password(
+    State(state): State<AppState>,
+    Extension(client): Extension<Client>,
+    Extension(session): Extension<SessionUser>,
+    Extension(body): Extension<Value>,
+) -> Result<Response> {
+    let user = session.user()?;
+    let id = user.id;
+    let username = user.username.clone();
+    let current = js_string(&body["currentPassword"]);
+    let next = js_string(&body["newPassword"]);
+    min_password(&next, "New password")?;
+
+    let auth_writes = state.auth_writes.clone();
+    state
+        .db(move |db| {
+            let _auth = auth_writes.lock().map_err(|_| Error::internal())?;
+            let must_change = db
+                .get_user_by_username(&username)?
+                .is_some_and(|u| u.must_change_password != 0);
+            if !must_change && db.authenticate(&username, &current)?.is_none() {
+                return Err(Error::bad("Current password is incorrect."));
+            }
+            db.set_password(id, &next)?;
+            db.delete_user_sessions(id)?;
+            with_cookie(
+                json!({"ok":true,"user":db.get_user(id)?}),
+                Some(db.create_session(id, None)?),
+                client.secure,
+            )
+        })
+        .await
+}
+
+async fn list_users(State(state): State<AppState>) -> Reply {
+    state
+        .db(|db| Ok(Json(json!({"users":db.list_users()?}))))
+        .await
+}
+
+fn email(body: &Value) -> Option<String> {
+    js_truthy(body).then(|| js_trim(&js_string(body)).to_owned())
+}
+
+async fn create_user(
+    State(state): State<AppState>,
+    Extension(body): Extension<Value>,
+) -> Result<Response> {
+    let username = js_trim(&js_string(&body["username"])).to_owned();
+    let password = js_string(&body["password"]);
+    let email = email(&body["email"]);
+    if username.is_empty() || password.is_empty() {
+        return Err(Error::bad("Username and password are required."));
+    }
+    min_password(&password, "Password")?;
+    state
+        .db(move |db| {
+            let user = db
+                .create_user(NewUser {
+                    username: &username,
+                    email: email.as_deref(),
+                    password: &password,
+                    is_admin: js_truthy(&body["isAdmin"]),
+                    must_change_password: false,
+                })
+                .map_err(|e| Error::new(StatusCode::CONFLICT, e.to_string()))?;
+            Ok((StatusCode::CREATED, Json(json!({"ok":true,"user":user}))).into_response())
+        })
+        .await
+}
+
+fn user_id(path: &str) -> Result<i64> {
+    path_id(path).ok_or_else(user_missing)
+}
+
+fn user_missing() -> Error {
+    Error::missing("User not found.")
+}
+
+async fn reset_password(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    Extension(body): Extension<Value>,
+) -> Reply {
+    let id = user_id(&id)?;
+    let auth_writes = state.auth_writes.clone();
+    state
+        .db(move |db| {
+            let _auth = auth_writes.lock().map_err(|_| Error::internal())?;
+            db.get_user(id)?.ok_or_else(user_missing)?;
+            let password = js_string(&body["password"]);
+            min_password(&password, "Password")?;
+            db.set_password(id, &password)?;
+            db.delete_user_sessions(id)?;
+            Ok(Json(json!({"ok":true})))
+        })
+        .await
+}
+
+async fn update_user(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    Extension(body): Extension<Value>,
+) -> Reply {
+    let id = user_id(&id)?;
+    let auth_writes = state.auth_writes.clone();
+    state
+        .db(move |db| {
+            let _auth = auth_writes.lock().map_err(|_| Error::internal())?;
+            let target = db.get_user(id)?.ok_or_else(user_missing)?;
+            if body["isAdmin"] == false && target.is_admin && db.count_admins()? <= 1 {
+                return Err(Error::bad("Cannot remove the last admin."));
+            }
+            let email = body.get("email").map(email);
+            let patch = UserPatch {
+                email: email.as_ref().map(|e| e.as_deref()),
+                is_admin: body.get("isAdmin").map(js_truthy),
+            };
+            Ok(Json(json!({"ok":true,"user":db.update_user(id, patch)?})))
+        })
+        .await
+}
+
+async fn delete_user(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    Extension(session): Extension<SessionUser>,
+) -> Reply {
+    let id = user_id(&id)?;
+    let requester = session.user()?.id;
+    let auth_writes = state.auth_writes.clone();
+    state
+        .db(move |db| {
+            let _auth = auth_writes.lock().map_err(|_| Error::internal())?;
+            let target = db.get_user(id)?.ok_or_else(user_missing)?;
+            if requester == id {
+                return Err(Error::bad("You cannot delete your own account."));
+            }
+            if target.is_admin && db.count_admins()? <= 1 {
+                return Err(Error::bad("Cannot delete the last admin."));
+            }
+            db.delete_user(id)?;
+            Ok(Json(json!({"ok":true})))
+        })
+        .await
+}

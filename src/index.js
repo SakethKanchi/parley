@@ -8,6 +8,7 @@ import { openDb } from './store/db.js';
 import { reconcileOnBoot } from './store/reconcile.js';
 import { BotController } from './bot-controller.js';
 import { SidecarController } from './sidecar-controller.js';
+import { useSidecarLease } from './adapters/stt/sidecar.js';
 import { startWebServer } from './web/server.js';
 
 const db = openDb(join(config.dataDir, 'meetings.db'));
@@ -21,7 +22,7 @@ await reconcileOnBoot(db, audioRoot).catch((e) => console.warn('[reconcile] skip
 const bot = new BotController({ db, audioRoot });
 // Local STT sidecar lifecycle (start/stop from the dashboard). No-op/unmanaged
 // in Docker where the sidecar is its own container.
-const sidecar = new SidecarController({ sttUrl: config.sttUrl });
+const sidecar = new SidecarController({ sttUrl: config.sttUrl, idleStopMs: config.sttIdleSeconds * 1000 });
 
 // The web UI is on by default in a hosted/container deploy. Set WEB_UI=0 to run
 // headless (CLI-only). It binds 127.0.0.1 unless WEB_UI_HOST overrides it.
@@ -56,10 +57,12 @@ function defaultPasswordActive(database) {
   } catch { return false; }
 }
 
-// Auto-start the local sidecar when it's the active transcription backend, so a
-// fresh self-hoster gets working transcription without a second terminal. Only
-// when we can manage it locally (skipped in Docker / when STT points elsewhere).
-if (sidecar.managed() && anyGuildUsesSidecar(db)) {
+// When we can manage the sidecar locally (not in Docker, STT_URL is local), each
+// transcription starts it on demand and it stops after the idle timeout, so a
+// fresh self-hoster needs no second terminal and an idle bot holds no Python.
+// With the timeout disabled (0) it starts at boot and stays up, as before.
+if (sidecar.managed()) useSidecarLease(sidecar);
+if (sidecar.managed() && !sidecar.idleStopMs && anyGuildUsesSidecar(db)) {
   sidecar.start().then((r) => {
     if (r.ok) console.log(`[stt] local sidecar ${r.external ? 'detected' : 'started'} at ${config.sttUrl}`);
     else console.log(`[stt] sidecar not started: ${r.error}`);

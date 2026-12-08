@@ -144,3 +144,88 @@ def test_fake_model_falls_back_to_sequential(monkeypatch):
     _state.update(model=FakeModel(), model_name="small", device="cpu", compute="int8")
     import server
     assert server.get_batched() is None
+
+
+# --- idle unload: free the model's RAM/VRAM between meetings ---
+
+def loaded_on_cpu(idle_since=0.0):
+    _state.update(model=FakeModel(), model_name="small", device="cpu", compute="int8", batched=None)
+    import server
+    server._usage.update(active=0, last_used=idle_since)
+    return server
+
+def test_idle_model_is_unloaded_after_timeout(monkeypatch):
+    monkeypatch.setattr("server.STT_IDLE_UNLOAD_SECONDS", 60)
+    server = loaded_on_cpu(idle_since=0.0)
+    assert server.unload_if_idle(now=61.0) is True
+    assert _state["model"] is None and _state["batched"] is None
+    # The working device is kept so the reload skips the cuda probe.
+    assert _state["device"] == "cpu" and _state["compute"] == "int8"
+
+def test_model_stays_loaded_before_timeout(monkeypatch):
+    monkeypatch.setattr("server.STT_IDLE_UNLOAD_SECONDS", 60)
+    server = loaded_on_cpu(idle_since=0.0)
+    assert server.unload_if_idle(now=59.0) is False
+    assert _state["model"] is not None
+
+def test_model_stays_loaded_while_a_request_is_in_flight(monkeypatch):
+    monkeypatch.setattr("server.STT_IDLE_UNLOAD_SECONDS", 60)
+    server = loaded_on_cpu(idle_since=0.0)
+    server._usage["active"] = 1
+    assert server.unload_if_idle(now=1000.0) is False
+    assert _state["model"] is not None
+
+def test_zero_idle_timeout_disables_unload(monkeypatch):
+    monkeypatch.setattr("server.STT_IDLE_UNLOAD_SECONDS", 0)
+    server = loaded_on_cpu(idle_since=0.0)
+    assert server.unload_if_idle(now=10_000.0) is False
+    assert _state["model"] is not None
+
+def test_transcribe_after_unload_reloads_on_the_known_device(monkeypatch):
+    monkeypatch.setattr("server.STT_IDLE_UNLOAD_SECONDS", 60)
+    server = loaded_on_cpu(idle_since=0.0)
+    server.unload_if_idle(now=61.0)
+    attempts = []
+    def fake_ctor(name, device, compute_type):
+        attempts.append((device, compute_type))
+        return FakeModel()
+    monkeypatch.setattr("server.WhisperModel", fake_ctor)
+    r = TestClient(app).post("/transcribe", files={"file": ("a.wav", make_silent_wav(), "audio/wav")})
+    assert r.json()["text"] == "hello world"
+    assert attempts == [("cpu", "int8")]
+    assert server._usage["active"] == 0  # released after the request
+
+def test_concurrent_requests_after_unload_build_the_model_once(monkeypatch):
+    # The bot transcribes two speaker tracks at once. Both must share one
+    # rebuilt model instead of each loading a copy (double RAM).
+    import threading, time
+    server = loaded_on_cpu()
+    _state["model"] = None
+    built = []
+    def slow_ctor(name, device, compute_type):
+        built.append(name)
+        time.sleep(0.2)
+        return FakeModel()
+    monkeypatch.setattr("server.WhisperModel", slow_ctor)
+    threads = [threading.Thread(target=server.get_model, args=("small",)) for _ in range(2)]
+    for t in threads: t.start()
+    for t in threads: t.join()
+    assert built == ["small"]
+
+def test_health_reports_whether_the_model_is_loaded(monkeypatch):
+    monkeypatch.setattr("server.STT_IDLE_UNLOAD_SECONDS", 60)
+    server = loaded_on_cpu(idle_since=0.0)
+    assert TestClient(app).get("/health").json()["loaded"] is True
+    server.unload_if_idle(now=61.0)
+    body = TestClient(app).get("/health").json()
+    assert body["loaded"] is False and body["model"] == "small"
+
+
+def test_faster_whisper_can_decode_a_wav_with_the_installed_av(tmp_path):
+    # Real decode, no fake model: PyAV 19 dropped the `metadata_errors` argument
+    # that faster-whisper 1.2.1 passes, which made every /transcribe return 500.
+    from faster_whisper.audio import decode_audio
+    path = tmp_path / "a.wav"
+    path.write_bytes(make_silent_wav(seconds=1).getvalue())
+    audio = decode_audio(str(path), sampling_rate=16000)
+    assert len(audio) == 16000

@@ -1,0 +1,19 @@
+[package]
+name = "summarizers"
+version = "0.1.0"
+edition.workspace = true
+publish = false
+
+[dependencies]
+async-trait = "0.1"
+regex = "1"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+tokio = { version = "1", features = ["time"] }
+tracing = "0.1"
+
+[dev-dependencies]
+axum = "0.8"
+tokio = { version = "1", features = ["macros", "net", "rt", "sync", "test-util"] }
+tracing-subscriber = "0.3"

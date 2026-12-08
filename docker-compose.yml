@@ -10,6 +10,9 @@ services:
     build:
       context: .
       dockerfile: stt_sidecar/Dockerfile
+      args:
+        # "true" adds the CUDA libraries; use it with the GPU block below.
+        GPU: "false"
     image: parley-sidecar
     restart: unless-stopped
     environment:
@@ -28,9 +31,9 @@ services:
     # Not published to the host — only the bot reaches it over the compose network.
     expose:
       - "8000"
-    # GPU transcription (5-15x faster): uncomment the block below. Requires the
-    # NVIDIA Container Toolkit on the host and a CUDA-enabled sidecar image
-    # (cuDNN/cuBLAS); the server auto-falls-back to cpu/int8 if CUDA init fails.
+    # GPU transcription (5-15x faster): set the GPU build arg above to "true" and
+    # uncomment the block below. Requires the NVIDIA Container Toolkit on the
+    # host; the server auto-falls-back to cpu/int8 if CUDA init fails.
     # deploy:
     #   resources:
     #     reservations:
@@ -48,6 +51,9 @@ services:
     depends_on:
       sidecar:
         condition: service_healthy
+        # Lets a docker-compose.override.yml switch the sidecar off for servers
+        # that only use cloud transcription (see README).
+        required: false
     env_file:
       - .env
     environment:

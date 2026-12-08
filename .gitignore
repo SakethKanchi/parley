@@ -34,6 +34,7 @@ Summary/
 Transcripts/
 recordings/
 *.wav
+!/crates/stt-client/tests/fixtures/turn.wav
 *.pcm
 !/test/fixtures/capture-spike/*.pcm
 *.mp3

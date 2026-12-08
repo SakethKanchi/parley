@@ -17,7 +17,7 @@ import { setGuildConfig } from '../../src/store/config.js';
 import { Feeders } from './feeders.mjs';
 import { SCENARIOS, soakScenario, expectedSpeech } from './scenarios.mjs';
 import { scoreMeeting, passes } from './score.mjs';
-import { sampleGroup, median, isHealLine, parseMemAvailableMb } from './memory.mjs';
+import { sampleGroup, sampleIdleRecorderMb, isHealLine, parseMemAvailableMb } from './memory.mjs';
 import { capturedAudio } from './captured-audio.mjs';
 
 const ROOT = new URL('../..', import.meta.url).pathname;
@@ -77,6 +77,7 @@ async function startRecorder({ e2e, dataDir, feederIds, logPath }) {
     // Its own sidecar port, so the test never shares or stops a production sidecar on 8000.
     STT_URL: 'http://127.0.0.1:8765', STT_IDLE_UNLOAD_SECONDS: '0',
   };
+  if (args.runtime === 'rust') env.RUST_LOG = 'info,voice_capture=debug';
   // Own process group, so stopping it also stops the sidecar it spawned.
   const child = spawn(cmd, cmdArgs, { cwd: dataDir, env, stdio: ['ignore', 'pipe', 'pipe'], detached: true });
   const log = createWriteStream(logPath);
@@ -208,28 +209,22 @@ async function main() {
 
   const feeders = new Feeders({ tokens: e2e.feederTokens.slice(0, 3), guildId: e2e.E2E_GUILD_ID,
     channelId: e2e.E2E_VOICE_CHANNEL_ID, clipsDir: join(HERE, 'clips') });
-  let recorder, sampler;
+  const idleMs = Number(args['idle-seconds']) * 1000;
+  let recorder, sampler, idleRecorderMb, idleAfterRecorderMb;
   const results = [];
-  const memory = { idle: [], scenario: [] };
+  const memory = { scenario: [] };
   try {
     const feederIds = await feeders.login();
     recorder = await startRecorder({ e2e, dataDir, feederIds, logPath: join(reportsDir, `${stamp}-${args.runtime}.log`) });
-    // Idle memory: logged in, not in a call. Let startup settle for the first
-    // half of the window, then sample the second half.
-    const idleMs = Number(args['idle-seconds']) * 1000;
-    const idleFrom = Date.now() + idleMs / 2;
-    let phase = 'idle';
-    sampler = setInterval(() => {
-      const s = sampleGroup(recorder.pid);
-      if (phase === 'idle') { if (Date.now() >= idleFrom) memory.idle.push(s); } else memory.scenario.push(s);
-    }, 2000);
-    await sleep(idleMs);
-    phase = 'scenario';
+    idleRecorderMb = await sampleIdleRecorderMb(recorder.pid, idleMs);
+    sampler = setInterval(() => memory.scenario.push(sampleGroup(recorder.pid)), 2000);
     for (const [name, sc] of scenarios) {
       console.log(`running ${name}...`);
       results.push(await runScenario(name, sc, { feeders, dbPath, dataDir, references, recorder, memory, keepAudioDir }));
       await sleep(5000); // let the recorder settle before the next meeting
     }
+    clearInterval(sampler);
+    idleAfterRecorderMb = await sampleIdleRecorderMb(recorder.pid, idleMs);
   } finally {
     clearInterval(sampler);
     await feeders.destroy().catch(() => {});
@@ -238,13 +233,12 @@ async function main() {
     else console.log(`kept data dir: ${dataDir}`);
   }
 
-  const idleRecorderMb = Math.round(median(memory.idle.map((s) => s.recorderMb)));
-  const report = { runtime: args.runtime, at: new Date().toISOString(), idleRecorderMb,
+  const report = { runtime: args.runtime, at: new Date().toISOString(), idleRecorderMb, idleAfterRecorderMb,
     thresholds: { maxWer: Number(args['max-wer']), maxMisattribution: Number(args['max-misattribution']) }, results };
   const reportPath = join(reportsDir, `${stamp}-${args.runtime}.json`);
   writeFileSync(reportPath, JSON.stringify(report, null, 2));
   printTable(results);
-  console.log(`\nidle RSS (logged in, not in a call): recorder ${idleRecorderMb} MB`);
+  console.log(`\nidle RSS (logged in, not in a call): recorder ${idleRecorderMb} MB before, ${idleAfterRecorderMb} MB after`);
   console.log(`\nreport: ${reportPath}`);
   process.exitCode = results.every((r) => r.ok) ? 0 : 1;
 }

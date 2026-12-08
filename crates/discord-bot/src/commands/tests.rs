@@ -1,4 +1,8 @@
-use std::{path::Path, process::Command, sync::Arc};
+use std::{
+    path::Path,
+    process::Command,
+    sync::{Arc, LazyLock},
+};
 
 use axum::Router;
 use serde_json::json;
@@ -10,6 +14,17 @@ use tokio::{net::TcpListener, task::JoinHandle};
 
 use super::*;
 use crate::meetings::MeetingManager;
+
+pub(crate) fn test_secret() -> &'static str {
+    static SECRET: LazyLock<String> = LazyLock::new(|| {
+        let time = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        format!("{time:x}")
+    });
+    SECRET.as_str()
+}
 
 pub(super) fn node_golden(name: &str) -> Value {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
@@ -47,7 +62,7 @@ impl LocalServer {
     }
 
     pub(crate) fn discord_http(&self) -> Http {
-        HttpBuilder::new("local-fixture")
+        HttpBuilder::new(test_secret())
             .ratelimiter_disabled(true)
             .proxy(&self.base_url)
             .build()
@@ -68,7 +83,7 @@ pub(super) fn interaction(
 ) -> Interaction {
     serde_json::from_value(json!({
         "type": kind, "id": "1", "application_id": "2", "channel_id": "20",
-        "guild_id": guild, "token": "local-fixture", "version": 1, "locale": "en-US",
+        "guild_id": guild, "token": test_secret(), "version": 1, "locale": "en-US",
         "entitlements": [], "attachment_size_limit": 1_000_000,
         "data": { "id": "3", "name": name, "type": 1, "options": options },
     }))
@@ -186,7 +201,7 @@ async fn setup_saves_config_and_sends_no_fallback_if_its_reply_fails() {
 
     let (sent, mut requests) = tokio::sync::mpsc::unbounded_channel();
     let router = Router::new().route(
-        "/api/v10/interactions/1/local-fixture/callback",
+        &format!("/api/v10/interactions/1/{}/callback", test_secret()),
         post(move |Json(body): Json<Value>| {
             let sent = sent.clone();
             async move {

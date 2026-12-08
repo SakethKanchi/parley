@@ -77,8 +77,8 @@ async fn gemini_follows_pages_and_filters_non_text_models() {
     for call in calls {
         assert_eq!(call.uri.path(), "/v1beta/models");
         assert_eq!(call.method, "GET");
-        assert!(call.headers["x-goog-api-key"] == GEMINI_KEY);
-        assert!(!call.uri.to_string().contains(GEMINI_KEY));
+        assert!(call.headers["x-goog-api-key"] == GEMINI_KEY.as_str());
+        assert!(!call.uri.to_string().contains(GEMINI_KEY.as_str()));
     }
 }
 
@@ -173,7 +173,7 @@ async fn opencode_authenticates_and_lists_bare_ids() {
     );
     let calls = server.calls();
     assert_eq!(calls[0].uri.path(), "/zen/go/v1/models");
-    assert!(calls[0].headers["authorization"] == format!("Bearer {OPENCODE_KEY}"));
+    assert!(calls[0].headers["authorization"] == format!("Bearer {}", OPENCODE_KEY.as_str()));
 }
 
 #[tokio::test]

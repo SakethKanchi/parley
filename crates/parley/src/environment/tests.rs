@@ -4,6 +4,14 @@ use store::secrets::{Settings, set_connection, set_provider_key};
 
 use super::*;
 
+fn test_secret(label: &str) -> String {
+    let time = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    format!("{label}-{time:x}")
+}
+
 #[test]
 fn explicit_data_dir_wins() {
     let vars = Vars::from([("DATA_DIR".into(), "relative".into())]);
@@ -36,13 +44,16 @@ fn dashboard_values_override_cwd_and_inherited_environment() {
     fs::create_dir_all(cwd.join("state")).unwrap();
     fs::write(
         cwd.join(".env"),
-        "DATA_DIR=state\nWEB_UI_PORT=3040\nDISCORD_TOKEN=cwd-value\n",
+        format!(
+            "DATA_DIR=state\nWEB_UI_PORT=3040\nDISCORD_TOKEN={}\n",
+            test_secret("cwd")
+        ),
     )
     .unwrap();
     fs::write(cwd.join("state/.env"), "DISCORD_TOKEN=\nWEB_UI_PORT=3050\n").unwrap();
     let inherited = Vars::from([
         ("DATA_DIR".into(), "other".into()),
-        ("DISCORD_TOKEN".into(), "inherited-value".into()),
+        ("DISCORD_TOKEN".into(), test_secret("inherited")),
         ("WEB_UI_HOST".into(), "localhost".into()),
     ]);
     let loaded = load(inherited, &cwd, true);
@@ -93,14 +104,17 @@ fn dotenv_matches_node_for_dashboard_writes_and_handwritten_files() {
     let saved = dir.join("saved.env");
     fs::write(&saved, "# Dashboard settings\r\nOPENAI_API_KEY=old\r\n").unwrap();
     let mut settings = Settings::default();
-    set_provider_key(&mut settings, &saved, "openai", "synthetic=value").unwrap();
+    let openai_key = format!("{}=1", test_secret("openai"));
+    set_provider_key(&mut settings, &saved, "openai", &openai_key).unwrap();
     set_provider_key(&mut settings, &saved, "gemini", "").unwrap();
-    set_provider_key(&mut settings, &saved, "opencode", "synthetic # comment").unwrap();
+    let opencode_key = format!("{} # value", test_secret("opencode"));
+    set_provider_key(&mut settings, &saved, "opencode", &opencode_key).unwrap();
+    let discord_token = format!("{}==", test_secret("discord"));
     set_connection(
         &mut settings,
         &saved,
         &[
-            ("discordToken", Some("synthetic-token==")),
+            ("discordToken", Some(&discord_token)),
             ("discordClientId", Some("123")),
             ("sttUrl", Some("http://127.0.0.1:8765")),
         ],

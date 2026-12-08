@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import { mkdirSync, mkdtempSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -9,9 +10,7 @@ import { setGuildConfig } from '../../../src/store/config.js';
 export const startedAt = '2026-06-12T10:00:00.000Z';
 export const endedAt = '2026-06-12T10:30:00.000Z';
 // These credentials belong only to newly created synthetic fixtures.
-export const fixturePassword = 'fixture-password-π';
-export const nodePassword = 'node-written-fixture-π';
-export const rustPassword = 'rust-written-fixture-π';
+export const fixturePassword = randomBytes(24).toString('hex');
 
 export function fixtureDir() {
   const parent = fileURLToPath(new URL('../../../target/store-fixtures/', import.meta.url));

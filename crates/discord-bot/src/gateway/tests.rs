@@ -9,7 +9,7 @@ use summarizers::ProviderConfig;
 use tokio::sync::mpsc;
 
 use super::*;
-use crate::commands::tests::LocalServer;
+use crate::commands::tests::{LocalServer, test_secret};
 
 const ROOM: Room = (GuildId::new(10), ChannelId::new(20));
 
@@ -28,7 +28,7 @@ fn test_bot(config: ReadConfig) -> Arc<Bot> {
                 user: None,
                 has_creds: false,
             })),
-            http: discord_http("local-fixture", ApplicationId::new(2)),
+            http: discord_http(test_secret(), ApplicationId::new(2)),
         },
     )
 }
@@ -145,7 +145,7 @@ async fn process_fixture(
         summarizers: summarizers::Env {
             openai: ProviderConfig {
                 base_url: server.base_url.clone(),
-                api_key: Some("local-fixture".into()),
+                api_key: Some(test_secret().into()),
             },
             ..Default::default()
         },

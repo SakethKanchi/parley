@@ -6,7 +6,7 @@ const CHANGE: &str = "/api/auth/password";
 const PROTECTED: &str = "/api/guilds";
 
 async fn default_admin(client: &Client) -> Client {
-    let res = client.login("admin", "admin").await;
+    let res = client.login("admin", &INITIAL_PASSWORD).await;
     assert_eq!(res.status, 200);
     client.session(&res)
 }
@@ -15,8 +15,8 @@ async fn default_admin(client: &Client) -> Client {
 async fn login_with_the_seeded_admin_issues_a_session_cookie_logout_clears_it() {
     let state = state().await;
     let client = Client::new(&state);
-    assert_eq!(client.login("admin", "wrong").await.status, 401);
-    let logged_in = client.login("admin", "admin").await;
+    assert_eq!(client.login("admin", &test_secret()).await.status, 401);
+    let logged_in = client.login("admin", &INITIAL_PASSWORD).await;
     assert_eq!(logged_in.status, 200);
     assert!(
         logged_in.headers[header::SET_COOKIE]
@@ -45,10 +45,12 @@ async fn me_returns_null_when_unauthenticated_never_401() {
 async fn the_seeded_admin_can_change_its_own_password_without_the_current_one() {
     let client = Client::new(&state().await);
     let admin = default_admin(&client).await;
-    let res = admin.post(CHANGE, json!({"newPassword":PASSWORD})).await;
+    let res = admin
+        .post(CHANGE, json!({"newPassword":PASSWORD.as_str()}))
+        .await;
     assert_eq!(res.status, 200);
-    assert_eq!(client.login("admin", "admin").await.status, 401);
-    assert_eq!(client.login("admin", PASSWORD).await.status, 200);
+    assert_eq!(client.login("admin", &INITIAL_PASSWORD).await.status, 401);
+    assert_eq!(client.login("admin", PASSWORD.as_str()).await.status, 200);
 }
 
 #[tokio::test]
@@ -58,7 +60,7 @@ async fn admin_can_create_a_user_who_can_then_log_in() {
     let res = admin
         .post(
             "/api/users",
-            json!({"username":"jane","email":"jane@example.invalid","password":PASSWORD}),
+            json!({"username":"jane","email":"jane@example.invalid","password":PASSWORD.as_str()}),
         )
         .await;
     assert_eq!(res.status, 201);
@@ -69,7 +71,7 @@ async fn admin_can_create_a_user_who_can_then_log_in() {
             .len(),
         2
     );
-    let jane = client.login("jane", PASSWORD).await;
+    let jane = client.login("jane", PASSWORD.as_str()).await;
     assert_eq!(jane.status, 200);
     assert_eq!(jane.json()["user"]["isAdmin"], false);
 }
@@ -77,14 +79,17 @@ async fn admin_can_create_a_user_who_can_then_log_in() {
 #[tokio::test]
 async fn non_admins_cannot_manage_users() {
     let state = state().await;
-    member(&state, "jane", "pw1234", false);
+    member(&state, "jane", &PASSWORD, false);
     let client = Client::new(&state);
-    let user = client.session(&client.login("jane", "pw1234").await);
+    let user = client.session(&client.login("jane", &PASSWORD).await);
     assert_eq!(user.get("/api/users").await.status, 403);
     assert_eq!(
-        user.post("/api/users", json!({"username":"x","password":"pw1234"}))
-            .await
-            .status,
+        user.post(
+            "/api/users",
+            json!({"username":"x","password":PASSWORD.as_str()})
+        )
+        .await
+        .status,
         403
     );
 }
@@ -104,24 +109,25 @@ async fn the_last_admin_cannot_be_demoted_or_deleted() {
 #[tokio::test]
 async fn admin_password_reset_for_another_user_revokes_their_sessions() {
     let state = state().await;
-    let jane_id = member(&state, "jane", PASSWORD, false);
+    let jane_id = member(&state, "jane", PASSWORD.as_str(), false);
     let client = Client::new(&state);
-    let jane = client.session(&client.login("jane", PASSWORD).await);
+    let jane = client.session(&client.login("jane", PASSWORD.as_str()).await);
     assert_eq!(jane.get(PROTECTED).await.status, 200);
     let admin = default_admin(&client).await;
+    let reset_password = test_secret();
     assert_eq!(
         admin
             .post(
                 &format!("/api/users/{jane_id}/password"),
-                json!({"password":"fresh123"})
+                json!({"password":reset_password})
             )
             .await
             .status,
         200
     );
     assert_eq!(jane.get(PROTECTED).await.status, 401);
-    assert_eq!(client.login("jane", PASSWORD).await.status, 401);
-    assert_eq!(client.login("jane", "fresh123").await.status, 200);
+    assert_eq!(client.login("jane", PASSWORD.as_str()).await.status, 401);
+    assert_eq!(client.login("jane", &reset_password).await.status, 200);
 }
 
 #[tokio::test]
@@ -133,7 +139,7 @@ async fn login_over_https_trust_proxy_x_forwarded_proto_sets_a_secure_cookie() {
         .raw(
             "POST",
             LOGIN,
-            Some(r#"{"username":"admin","password":"admin"}"#),
+            Some(&json!({"username":"admin","password":INITIAL_PASSWORD.as_str()}).to_string()),
             &header,
         )
         .await;
@@ -159,7 +165,7 @@ async fn login_over_https_trust_proxy_x_forwarded_proto_sets_a_secure_cookie() {
 #[tokio::test]
 async fn login_over_plain_http_does_not_set_the_secure_attribute() {
     let client = Client::new(&state().await);
-    let res = client.login("admin", "admin").await;
+    let res = client.login("admin", &INITIAL_PASSWORD).await;
     assert_eq!(res.status, 200);
     assert!(
         !res.headers[header::SET_COOKIE]
@@ -171,7 +177,7 @@ async fn login_over_plain_http_does_not_set_the_secure_attribute() {
 
 async fn failures(client: &Client, count: usize) {
     for _ in 0..count {
-        assert_eq!(client.login("admin", "wrong").await.status, 401);
+        assert_eq!(client.login("admin", &test_secret()).await.status, 401);
     }
 }
 
@@ -179,7 +185,7 @@ async fn failures(client: &Client, count: usize) {
 async fn sixth_attempt_after_five_failed_logins_is_429_with_retry_after() {
     let client = Client::new(&state().await.with_clock(|| 1_000_000));
     failures(&client, 5).await;
-    let locked = client.login("admin", "admin").await;
+    let locked = client.login("admin", &INITIAL_PASSWORD).await;
     assert_eq!(locked.status, 429);
     assert_eq!(locked.headers[header::RETRY_AFTER], "30");
 }
@@ -189,7 +195,7 @@ async fn a_successful_login_resets_the_failure_counter() {
     let client = Client::new(&state().await.with_clock(|| 1_000_000));
     for _ in 0..2 {
         failures(&client, 4).await;
-        assert_eq!(client.login("admin", "admin").await.status, 200);
+        assert_eq!(client.login("admin", &INITIAL_PASSWORD).await.status, 200);
     }
 }
 
@@ -202,20 +208,20 @@ async fn the_lockout_expires_once_the_injected_clock_passes_the_window() {
     });
     let client = Client::new(&state);
     failures(&client, 5).await;
-    assert_eq!(client.login("admin", "admin").await.status, 429);
+    assert_eq!(client.login("admin", &INITIAL_PASSWORD).await.status, 429);
     now.fetch_add(31_000, Ordering::Relaxed);
-    assert_eq!(client.login("admin", "admin").await.status, 200);
+    assert_eq!(client.login("admin", &INITIAL_PASSWORD).await.status, 200);
 }
 
 #[tokio::test]
 async fn a_different_username_on_the_same_ip_is_not_locked_out() {
     let state = state().await.with_clock(|| 1_000_000);
-    member(&state, "jane", "pw1234", false);
+    member(&state, "jane", &PASSWORD, false);
     let client = Client::new(&state);
     failures(&client, 5).await;
-    assert_eq!(client.login("admin", "admin").await.status, 429);
-    assert_eq!(client.login("jane", "wrong").await.status, 401);
-    assert_eq!(client.login("jane", "pw1234").await.status, 200);
+    assert_eq!(client.login("admin", &INITIAL_PASSWORD).await.status, 429);
+    assert_eq!(client.login("jane", &test_secret()).await.status, 401);
+    assert_eq!(client.login("jane", &PASSWORD).await.status, 200);
 }
 
 #[tokio::test]
@@ -225,7 +231,9 @@ async fn the_default_password_admin_is_blocked_from_the_api_until_it_changes() {
     let gated = admin.get(PROTECTED).await;
     assert_eq!(gated.status, 403);
     assert_eq!(gated.json()["code"], "PASSWORD_CHANGE_REQUIRED");
-    let changed = admin.post(CHANGE, json!({"newPassword":PASSWORD})).await;
+    let changed = admin
+        .post(CHANGE, json!({"newPassword":PASSWORD.as_str()}))
+        .await;
     assert_eq!(changed.status, 200);
     assert_eq!(client.session(&changed).get(PROTECTED).await.status, 200);
     assert_eq!(admin.get(PROTECTED).await.status, 401);
@@ -234,14 +242,14 @@ async fn the_default_password_admin_is_blocked_from_the_api_until_it_changes() {
 #[tokio::test]
 async fn changing_the_password_revokes_other_sessions_and_re_issues_the_current_one() {
     let state = state().await;
-    member(&state, "jane", PASSWORD, false);
+    member(&state, "jane", PASSWORD.as_str(), false);
     let client = Client::new(&state);
-    let a = client.session(&client.login("jane", PASSWORD).await);
-    let b = client.session(&client.login("jane", PASSWORD).await);
+    let a = client.session(&client.login("jane", PASSWORD.as_str()).await);
+    let b = client.session(&client.login("jane", PASSWORD.as_str()).await);
     let changed = a
         .post(
             CHANGE,
-            json!({"currentPassword":PASSWORD,"newPassword":"pw-new-123"}),
+            json!({"currentPassword":PASSWORD.as_str(),"newPassword":test_secret()}),
         )
         .await;
     assert_eq!(changed.status, 200);
@@ -253,7 +261,9 @@ async fn changing_the_password_revokes_other_sessions_and_re_issues_the_current_
 async fn password_change_enforces_the_8_char_minimum() {
     let client = Client::new(&state().await);
     let admin = default_admin(&client).await;
-    let res = admin.post(CHANGE, json!({"newPassword":"short"})).await;
+    let res = admin
+        .post(CHANGE, json!({"newPassword":&test_secret()[..7]}))
+        .await;
     assert_eq!(res.status, 400);
     assert_eq!(
         res.json()["error"],
@@ -268,7 +278,7 @@ async fn a_cross_origin_state_changing_request_is_refused() {
         .raw(
             "POST",
             LOGIN,
-            Some(r#"{"username":"admin","password":"admin"}"#),
+            Some(&json!({"username":"admin","password":INITIAL_PASSWORD.as_str()}).to_string()),
             &[("origin", "https://evil.example")],
         )
         .await;
@@ -283,7 +293,7 @@ async fn a_same_origin_state_changing_request_passes_the_guard() {
         .raw(
             "POST",
             LOGIN,
-            Some(r#"{"username":"admin","password":"admin"}"#),
+            Some(&json!({"username":"admin","password":INITIAL_PASSWORD.as_str()}).to_string()),
             &[("origin", "http://test.local")],
         )
         .await;
@@ -303,7 +313,7 @@ async fn auth_me_reports_default_password_active_while_the_seeded_admin_is_uncha
     let admin = default_admin(&client).await;
     assert_eq!(
         admin
-            .post(CHANGE, json!({"newPassword":PASSWORD}))
+            .post(CHANGE, json!({"newPassword":PASSWORD.as_str()}))
             .await
             .status,
         200

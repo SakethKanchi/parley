@@ -101,6 +101,7 @@ async fn replay(
     store: &Store,
     requests: Vec<RecordedRequest>,
     expected: Vec<Value>,
+    secrets: [&str; 2],
 ) -> usize {
     let count = requests.len();
     assert_eq!(count, expected.len());
@@ -128,10 +129,7 @@ async fn replay(
         let content_type =
             get_header(&response.headers, "content-type").map(|s| s.split(';').next().unwrap());
         let set_cookie = get_header(&response.headers, "set-cookie");
-        for secret in [
-            "synthetic-web-api-key-value",
-            "synthetic-discord-token-value",
-        ] {
+        for secret in secrets {
             assert!(
                 !response.text.contains(secret),
                 "Rust response exposed a secret"
@@ -200,6 +198,9 @@ async fn replay(
 async fn node_and_rust_route_responses_and_persisted_settings_match() {
     let dir = fixture_dir();
     node(dir.clone(), false).await;
+    let handoff: Value = read(&dir, "node-session.json");
+    let provider_key = handoff["providerKey"].as_str().unwrap();
+    let discord_token = handoff["discordToken"].as_str().unwrap();
     let data_dir = dir.join("rust");
     fs::create_dir(&data_dir).unwrap();
     let db_path = data_dir.join("fixture.db");
@@ -240,6 +241,7 @@ async fn node_and_rust_route_responses_and_persisted_settings_match() {
         &state.store,
         read(&dir, "requests.json"),
         read(&dir, "expected.json"),
+        [provider_key, discord_token],
     )
     .await;
     assert!(count >= 100);
@@ -250,7 +252,7 @@ async fn node_and_rust_route_responses_and_persisted_settings_match() {
     {
         let live = state.env.read().unwrap();
         assert!(
-            live.settings.discord_token() == "synthetic-discord-token-value",
+            live.settings.discord_token() == discord_token,
             "the connection update did not reach the shared environment"
         );
         assert!(live.stt().openai_api_key.is_none());
@@ -258,7 +260,6 @@ async fn node_and_rust_route_responses_and_persisted_settings_match() {
     }
     models.abort();
 
-    let handoff: Value = read(&dir, "node-session.json");
     let node_store = Arc::new(Store::open(dir.join("node/fixture.db")).unwrap());
     let mut node_state = AppState::new(node_store, Arc::new(RwLock::new(env())), dir.join("node"))
         .await
@@ -283,7 +284,7 @@ async fn node_and_rust_route_responses_and_persisted_settings_match() {
         .login("admin", handoff["password"].as_str().unwrap())
         .await;
     assert_eq!(admin.status, 200);
-    let password = "rust-web-api-fixture-pw";
+    let password = test_secret();
     let response = base
         .session(&admin)
         .post(
@@ -294,7 +295,7 @@ async fn node_and_rust_route_responses_and_persisted_settings_match() {
         )
         .await;
     assert_eq!(response.status, 201);
-    let response = base.login("rust-parity", password).await;
+    let response = base.login("rust-parity", &password).await;
     assert_eq!(response.status, 200);
     fs::write(
         dir.join("rust-session.json"),

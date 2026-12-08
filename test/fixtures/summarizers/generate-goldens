@@ -1,0 +1,49 @@
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { buildAskPrompt } from '../../../src/adapters/summarizer/ask.js';
+import { describeSummarizerError } from '../../../src/adapters/summarizer/errors.js';
+import { parseGeminiNotes } from '../../../src/adapters/summarizer/gemini.js';
+import { LANGUAGES, summaryLanguageInstruction } from '../../../src/adapters/summarizer/languages.js';
+import { SUMMARY_PROMPT } from '../../../src/adapters/summarizer/notes.js';
+
+if (process.argv.includes('--write')) {
+  const languages = [null, '', 'auto', 'match', 'zz', ...LANGUAGES.map(({ code }) => code)];
+  const errors = [null, 400, 401, 403, 429, 500, 502, 503, 504, 418].flatMap((status) =>
+    ['  provider detail  ', '   ', ''].map((message) => ({
+      status, message, expected: describeSummarizerError(Object.assign(new Error(message), { status }), 'gemini'),
+    })),
+  );
+  errors.push({
+    status: null, message: '  default provider detail  ',
+    expected: describeSummarizerError(new Error('  default provider detail  ')),
+    defaultProvider: true,
+  });
+
+  const rawOutputs = [
+    'Here:\n```json\n{"tldr":"hi","actionItems":[{"assignee":"Alice","task":"ship"}]}\n```',
+    '```JSON\n{"title":"  Launch plan  ","unknown":true,"decisions":["ship"]}\n```',
+    '{"title":" Unfenced ","tldr":"ready","openQuestions":["Who?"]}',
+    '\nBefore: {"tldr":"with braces"} after.\n',
+    '\ufeff```json\nBefore: {"tldr":"inside fence"} after.\n```',
+    '\ufeff plain prose \ufeff',
+    '{"title":42,"tldr":["wrong"],"topics":["string",{"z":true,"a":1},null],"decisions":{},"actionItems":[{"task":"ship","assignee":null},false]}',
+    'x {"tldr":"one"} {"tldr":"two"} y',
+    '{"tldr":"outer"} ```invalid```',
+    'null',
+    '',
+  ];
+  const asks = [
+    { question: 'Who owns it?', transcript: 'Alice: I will.', meta: { channelName: 'launch', date: '2026-12-07', attendees: ['Alice', 'Bob'] } },
+    { question: 'q', transcript: 't', meta: {} },
+  ];
+
+  const goldens = {
+    prompt: SUMMARY_PROMPT,
+    languages: languages.map((code) => ({ code, expected: summaryLanguageInstruction(code) })),
+    asks: asks.map((ask) => ({ ...ask, expected: buildAskPrompt(ask.question, ask.transcript, ask.meta) })),
+    errors,
+    notes: rawOutputs.map((raw) => ({ raw, json: JSON.stringify(parseGeminiNotes(raw)) })),
+  };
+  const target = new URL('../../../target/summarizers/', import.meta.url);
+  mkdirSync(target, { recursive: true });
+  writeFileSync(new URL('node-goldens.json', target), JSON.stringify(goldens, null, 2) + '\n');
+}

@@ -1,0 +1,407 @@
+use crate::{Result, Store, all, one, placeholders, sql_json, timestamp, transaction, truthy};
+use rusqlite::{Connection, Row, params, params_from_iter};
+use serde::Serialize;
+use serde_json::Value;
+
+#[derive(Debug, Serialize)]
+pub struct Meeting {
+    pub id: i64,
+    pub guild_id: Option<String>,
+    pub channel_id: Option<String>,
+    pub channel_name: Option<String>,
+    pub started_at: Option<String>,
+    pub ended_at: Option<String>,
+    pub status: String,
+    pub transcription_complete: Option<i64>,
+}
+
+impl Meeting {
+    pub(crate) fn row(r: &Row<'_>) -> rusqlite::Result<Self> {
+        Ok(Self {
+            id: r.get("id")?,
+            guild_id: r.get("guild_id")?,
+            channel_id: r.get("channel_id")?,
+            channel_name: r.get("channel_name")?,
+            started_at: r.get("started_at")?,
+            ended_at: r.get("ended_at")?,
+            status: r.get("status")?,
+            transcription_complete: r.get("transcription_complete")?,
+        })
+    }
+}
+
+#[derive(Debug, Serialize)]
+pub struct RecentMeeting {
+    #[serde(flatten)]
+    pub meeting: Meeting,
+    pub utterance_count: i64,
+}
+
+#[derive(Debug, Serialize)]
+pub struct Attendee {
+    pub meeting_id: Option<i64>,
+    pub user_id: Option<String>,
+    pub display_name: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct Utterance {
+    pub id: i64,
+    pub meeting_id: Option<i64>,
+    #[serde(flatten)]
+    pub content: UtteranceContent,
+}
+
+#[derive(Debug, Default, Serialize)]
+pub struct UtteranceContent {
+    pub user_id: Option<String>,
+    pub display_name: Option<String>,
+    pub start_ms: Option<i64>,
+    pub end_ms: Option<i64>,
+    pub text: Option<String>,
+}
+
+impl Utterance {
+    fn row(r: &Row<'_>) -> rusqlite::Result<Self> {
+        Ok(Self {
+            id: r.get("id")?,
+            meeting_id: r.get("meeting_id")?,
+            content: UtteranceContent {
+                user_id: r.get("user_id")?,
+                display_name: r.get("display_name")?,
+                start_ms: r.get("start_ms")?,
+                end_ms: r.get("end_ms")?,
+                text: r.get("text")?,
+            },
+        })
+    }
+}
+
+#[derive(Debug, Serialize)]
+pub struct SearchHit {
+    #[serde(flatten)]
+    pub utterance: Utterance,
+    pub meeting_started_at: Option<String>,
+    pub meeting_channel: Option<String>,
+    pub meeting_title: Value,
+}
+
+#[derive(Debug, Serialize)]
+pub struct Summary {
+    pub meeting_id: i64,
+    pub model_used: Option<String>,
+    pub created_at: Option<String>,
+    pub notes: Value,
+    pub talktime: Value,
+    pub timings: Value,
+}
+
+pub(crate) fn list_attendees(db: &Connection, meeting_id: i64) -> Result<Vec<Attendee>> {
+    all(
+        db,
+        "SELECT * FROM attendees WHERE meeting_id = ?",
+        [meeting_id],
+        |r| {
+            Ok(Attendee {
+                meeting_id: r.get("meeting_id")?,
+                user_id: r.get("user_id")?,
+                display_name: r.get("display_name")?,
+            })
+        },
+    )
+}
+
+pub(crate) fn get_meeting(db: &Connection, id: i64) -> Result<Option<Meeting>> {
+    one(
+        db,
+        "SELECT * FROM meetings WHERE id = ?",
+        [id],
+        Meeting::row,
+    )
+}
+
+impl Store {
+    pub fn create_meeting(
+        &self,
+        guild_id: Option<&str>,
+        channel_id: Option<&str>,
+        channel_name: Option<&str>,
+        started_at: Option<&str>,
+    ) -> Result<i64> {
+        self.with_connection(|db| {
+            db.execute(
+                "INSERT INTO meetings (guild_id, channel_id, channel_name, started_at, status)
+                 VALUES (?, ?, ?, ?, 'recording')",
+                params![guild_id, channel_id, channel_name, started_at],
+            )?;
+            Ok(db.last_insert_rowid())
+        })
+    }
+
+    pub fn get_meeting(&self, id: i64) -> Result<Option<Meeting>> {
+        self.with_connection(|db| get_meeting(db, id))
+    }
+
+    pub fn delete_meeting(&self, id: i64) -> Result<()> {
+        self.with_connection(|db| transaction(db, |db| {
+            for sql in [
+                "DELETE FROM utterances WHERE meeting_id = ?",
+                "DELETE FROM attendees WHERE meeting_id = ?",
+                "DELETE FROM summaries WHERE meeting_id = ?",
+                "DELETE FROM todo_assignees WHERE todo_id IN (SELECT id FROM todos WHERE meeting_id = ?)",
+                "DELETE FROM todos WHERE meeting_id = ?",
+                "DELETE FROM meetings WHERE id = ?",
+            ] {
+                db.execute(sql, [id])?;
+            }
+            Ok(())
+        }))
+    }
+
+    pub fn merge_meetings(&self, target_id: i64, source_ids: &[i64]) -> Result<Vec<i64>> {
+        let sources: Vec<_> = source_ids
+            .iter()
+            .copied()
+            .filter(|id| *id != 0 && *id != target_id)
+            .collect();
+        if sources.is_empty() {
+            return Ok(sources);
+        }
+        let slots = placeholders(sources.len());
+        self.with_connection(|db| transaction(db, |db| {
+            let target_and_sources = || params_from_iter(std::iter::once(&target_id).chain(&sources));
+            db.execute(&format!("UPDATE utterances SET meeting_id = ? WHERE meeting_id IN ({slots})"), target_and_sources())?;
+            db.execute(&format!(
+                "INSERT OR IGNORE INTO attendees (meeting_id, user_id, display_name)
+                 SELECT ?, user_id, display_name FROM attendees WHERE meeting_id IN ({slots})"
+            ), target_and_sources())?;
+            for table in ["attendees", "summaries"] {
+                db.execute(&format!("DELETE FROM {table} WHERE meeting_id IN ({slots})"), params_from_iter(&sources))?;
+            }
+            db.execute(
+                &format!("UPDATE OR IGNORE todos SET meeting_id = ? WHERE touched = 1 AND meeting_id IN ({slots})"),
+                target_and_sources(),
+            )?;
+            for sql in [
+                format!("DELETE FROM todo_assignees WHERE todo_id IN (SELECT id FROM todos WHERE meeting_id IN ({slots}))"),
+                format!("DELETE FROM todos WHERE meeting_id IN ({slots})"),
+                format!("DELETE FROM meetings WHERE id IN ({slots})"),
+            ] {
+                db.execute(&sql, params_from_iter(&sources))?;
+            }
+            Ok(())
+        }))?;
+        Ok(sources)
+    }
+
+    pub fn clear_summary(&self, meeting_id: i64) -> Result<()> {
+        self.with_connection(|db| {
+            db.execute("DELETE FROM summaries WHERE meeting_id = ?", [meeting_id])?;
+            Ok(())
+        })
+    }
+
+    pub fn set_meeting_status(&self, id: i64, status: &str, ended_at: Option<&str>) -> Result<()> {
+        self.with_connection(|db| {
+            db.execute(
+                "UPDATE meetings SET status = ?, ended_at = COALESCE(ended_at, ?) WHERE id = ?",
+                params![status, ended_at, id],
+            )?;
+            Ok(())
+        })
+    }
+
+    pub fn list_recent(&self, guild_id: &str, limit: Option<i64>) -> Result<Vec<RecentMeeting>> {
+        self.with_connection(|db| all(db,
+            "SELECT m.*, (SELECT COUNT(*) FROM utterances u WHERE u.meeting_id = m.id) AS utterance_count
+             FROM meetings m WHERE m.guild_id = ? ORDER BY m.id DESC LIMIT ?",
+            params![guild_id, limit.unwrap_or(10)],
+            |r| Ok(RecentMeeting { meeting: Meeting::row(r)?, utterance_count: r.get("utterance_count")? }),
+        ))
+    }
+
+    pub fn find_orphaned_meetings(&self) -> Result<Vec<Meeting>> {
+        self.with_connection(|db| {
+            all(
+                db,
+                "SELECT * FROM meetings WHERE status IN ('recording','processing') ORDER BY id",
+                [],
+                Meeting::row,
+            )
+        })
+    }
+
+    pub fn add_attendee(
+        &self,
+        meeting_id: i64,
+        user_id: Option<&str>,
+        display_name: Option<&str>,
+    ) -> Result<()> {
+        self.with_connection(|db| {
+            db.execute("INSERT OR IGNORE INTO attendees (meeting_id, user_id, display_name) VALUES (?, ?, ?)",
+                params![meeting_id, user_id, display_name])?;
+            Ok(())
+        })
+    }
+
+    pub fn list_attendees(&self, meeting_id: i64) -> Result<Vec<Attendee>> {
+        self.with_connection(|db| list_attendees(db, meeting_id))
+    }
+
+    pub fn add_utterance(&self, meeting_id: i64, u: &UtteranceContent) -> Result<()> {
+        self.with_connection(|db| {
+            db.execute(
+                "INSERT INTO utterances (meeting_id, user_id, display_name, start_ms, end_ms, text)
+                 VALUES (?, ?, ?, ?, ?, ?)",
+                params![
+                    meeting_id,
+                    u.user_id,
+                    u.display_name,
+                    u.start_ms,
+                    u.end_ms,
+                    u.text
+                ],
+            )?;
+            Ok(())
+        })
+    }
+
+    pub fn set_transcription_complete(
+        &self,
+        meeting_id: i64,
+        complete: Option<bool>,
+    ) -> Result<()> {
+        self.with_connection(|db| {
+            db.execute(
+                "UPDATE meetings SET transcription_complete = ? WHERE id = ?",
+                params![complete, meeting_id],
+            )?;
+            Ok(())
+        })
+    }
+
+    pub fn replace_utterances(
+        &self,
+        meeting_id: i64,
+        utterances: &[UtteranceContent],
+        complete: bool,
+    ) -> Result<()> {
+        self.with_connection(|db| {
+            let mut insert = db.prepare(
+                "INSERT INTO utterances (meeting_id, user_id, display_name, start_ms, end_ms, text)
+                 VALUES (?, ?, ?, ?, ?, ?)",
+            )?;
+            transaction(db, |db| {
+                db.execute("DELETE FROM utterances WHERE meeting_id = ?", [meeting_id])?;
+                for u in utterances {
+                    insert.execute(params![
+                        meeting_id,
+                        u.user_id,
+                        u.display_name,
+                        u.start_ms,
+                        u.end_ms,
+                        u.text
+                    ])?;
+                }
+                db.execute(
+                    "UPDATE meetings SET transcription_complete = ? WHERE id = ?",
+                    params![complete, meeting_id],
+                )?;
+                Ok(())
+            })
+        })
+    }
+
+    pub fn list_utterances(&self, meeting_id: i64) -> Result<Vec<Utterance>> {
+        self.with_connection(|db| {
+            all(
+                db,
+                "SELECT * FROM utterances WHERE meeting_id = ? ORDER BY start_ms",
+                [meeting_id],
+                Utterance::row,
+            )
+        })
+    }
+
+    pub fn search_utterances(&self, guild_id: &str, keyword: &str) -> Result<Vec<SearchHit>> {
+        let safe = format!("\"{}\"", keyword.replace('"', "\"\""));
+        self.with_connection(|db| {
+            all(
+                db,
+                "SELECT u.*, m.started_at AS meeting_started_at, m.channel_name AS meeting_channel,
+                    json_extract(s.notes_json, '$.title') AS meeting_title
+             FROM utterances_fts f
+             JOIN utterances u ON u.id = f.rowid
+             JOIN meetings m ON m.id = u.meeting_id
+             LEFT JOIN summaries s ON s.meeting_id = m.id
+             WHERE m.guild_id = ? AND utterances_fts MATCH ?
+             ORDER BY u.meeting_id DESC LIMIT 50",
+                params![guild_id, safe],
+                |r| {
+                    Ok(SearchHit {
+                        utterance: Utterance::row(r)?,
+                        meeting_started_at: r.get("meeting_started_at")?,
+                        meeting_channel: r.get("meeting_channel")?,
+                        meeting_title: sql_json(r.get_ref("meeting_title")?),
+                    })
+                },
+            )
+        })
+    }
+
+    pub fn save_summary(
+        &self,
+        meeting_id: i64,
+        notes: &Value,
+        talktime: &Value,
+        model_used: Option<&str>,
+        created_at: Option<&str>,
+        timings: Option<&Value>,
+    ) -> Result<()> {
+        self.with_connection(|db| {
+            db.execute(
+                "INSERT OR REPLACE INTO summaries (meeting_id, notes_json, talktime_json, model_used, timings_json, created_at)
+                 VALUES (?, ?, ?, ?, ?, ?)",
+                params![meeting_id, notes.to_string(), talktime.to_string(), model_used,
+                    timings.filter(|value| truthy(value)).map(Value::to_string),
+                    created_at.map_or_else(timestamp, str::to_owned)],
+            )?;
+            Ok(())
+        })
+    }
+
+    pub fn get_summary(&self, meeting_id: i64) -> Result<Option<Summary>> {
+        self.with_connection(|db| {
+            let raw = one(
+                db,
+                "SELECT * FROM summaries WHERE meeting_id = ?",
+                [meeting_id],
+                |r| {
+                    Ok((
+                        r.get("meeting_id")?,
+                        r.get("model_used")?,
+                        r.get("created_at")?,
+                        r.get::<_, Option<String>>("notes_json")?,
+                        r.get::<_, Option<String>>("talktime_json")?,
+                        r.get::<_, Option<String>>("timings_json")?,
+                    ))
+                },
+            )?;
+            raw.map(
+                |(meeting_id, model_used, created_at, notes, talktime, timings)| {
+                    Ok(Summary {
+                        meeting_id,
+                        model_used,
+                        created_at,
+                        notes: serde_json::from_str(notes.as_deref().unwrap_or("null"))?,
+                        talktime: serde_json::from_str(talktime.as_deref().unwrap_or("null"))?,
+                        timings: timings
+                            .and_then(|value| serde_json::from_str(&value).ok())
+                            .unwrap_or(Value::Null),
+                    })
+                },
+            )
+            .transpose()
+        })
+    }
+}

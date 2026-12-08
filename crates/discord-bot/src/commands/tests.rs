@@ -203,7 +203,7 @@ async fn setup_saves_config_and_sends_no_fallback_if_its_reply_fails() {
     let bot = Bot::new(
         Arc::clone(&store),
         std::path::PathBuf::new(),
-        Arc::new(crate::BotConfig::default()),
+        Arc::new(crate::BotConfig::default),
         Songbird::serenity_from_config(voice_capture::songbird_config()),
         crate::gateway::GatewayConfig {
             speaker_bots: Arc::default(),
@@ -212,6 +212,7 @@ async fn setup_saves_config_and_sends_no_fallback_if_its_reply_fails() {
                 state: "stopped",
                 error: None,
                 user: None,
+                has_creds: false,
             })),
             http: Arc::new(server.discord_http()),
         },

@@ -1,7 +1,6 @@
 use std::{
     collections::HashSet,
-    fs::{File, OpenOptions, TryLockError},
-    path::{Path, PathBuf},
+    path::PathBuf,
     sync::{Arc, Mutex},
 };
 
@@ -12,10 +11,10 @@ use serenity::all::{
 };
 use serenity::{gateway::GatewayError, http::HttpError};
 use songbird::{SerenityInit, Songbird};
-use store::Store;
+use store::{Meeting, Store, config::GuildConfig};
 use stt_client::SttEnv;
 use summarizers::Env;
-use tokio::{runtime::Handle, task::JoinHandle};
+use tokio::{runtime::Handle, sync::Mutex as AsyncMutex, task::JoinHandle};
 use voice_capture::songbird_config;
 
 use crate::{
@@ -34,6 +33,8 @@ pub struct BotConfig {
     pub default_stt_provider: Option<String>,
 }
 
+pub(crate) type ReadConfig = Arc<dyn Fn() -> BotConfig + Send + Sync>;
+
 impl BotConfig {
     pub(crate) fn stt(&self) -> SttEnv<'_> {
         SttEnv {
@@ -46,7 +47,26 @@ impl BotConfig {
 
 pub struct Credentials {
     pub token: String,
-    pub application_id: ApplicationId,
+    pub client_id: String,
+}
+
+impl Credentials {
+    fn validate(&self) -> Result<()> {
+        let missing: Vec<_> = [
+            ("DISCORD_TOKEN", &self.token),
+            ("DISCORD_CLIENT_ID", &self.client_id),
+        ]
+        .into_iter()
+        .filter(|(_, value)| setup::javascript::js_trim(value).is_empty())
+        .map(|(key, _)| key)
+        .collect();
+        anyhow::ensure!(
+            missing.is_empty(),
+            "Missing or empty required env: {}",
+            missing.join(", ")
+        );
+        Ok(())
+    }
 }
 
 struct Running {
@@ -54,7 +74,6 @@ struct Running {
     shards: Arc<ShardManager>,
     gateway: JoinHandle<()>,
     runtime: Handle,
-    _lock: File,
 }
 
 impl Running {
@@ -75,21 +94,26 @@ pub(crate) struct Lifecycle {
     pub(crate) state: &'static str,
     pub(crate) error: Option<String>,
     pub(crate) user: Option<Value>,
+    pub(crate) has_creds: bool,
 }
 
 pub struct BotController {
     store: Arc<Store>,
     data_dir: PathBuf,
-    config: Arc<BotConfig>,
+    config: ReadConfig,
     lifecycle: Arc<Mutex<Lifecycle>>,
-    has_creds: bool,
-    running: Option<Running>,
+    transition: AsyncMutex<()>,
+    running: Mutex<Option<Running>>,
     speaker_bots: Arc<HashSet<String>>,
     debug_voice: bool,
 }
 
 impl BotController {
-    pub fn new(store: Arc<Store>, data_dir: PathBuf, config: BotConfig) -> Self {
+    pub fn new(
+        store: Arc<Store>,
+        data_dir: PathBuf,
+        config: impl Fn() -> BotConfig + Send + Sync + 'static,
+    ) -> Self {
         Self {
             store,
             data_dir,
@@ -98,9 +122,10 @@ impl BotController {
                 state: "stopped",
                 error: None,
                 user: None,
+                has_creds: false,
             })),
-            has_creds: false,
-            running: None,
+            transition: AsyncMutex::new(()),
+            running: Mutex::new(None),
             speaker_bots: Arc::new(parse_speaker_bot_ids(
                 std::env::var("E2E_SPEAKER_BOT_IDS").ok().as_deref(),
             )),
@@ -108,18 +133,28 @@ impl BotController {
         }
     }
 
-    pub async fn start(&mut self, credentials: Option<Credentials>) -> Value {
-        self.has_creds = credentials
-            .as_ref()
-            .is_some_and(|creds| !creds.token.is_empty());
-        let state = self.lifecycle.lock().unwrap().state;
+    pub async fn start(&self, credentials: impl FnOnce() -> Option<Credentials>) -> Value {
+        let _transition = self.transition.lock().await;
+        self.start_locked(credentials()).await
+    }
+
+    async fn start_locked(&self, credentials: Option<Credentials>) -> Value {
+        let state = {
+            let mut lifecycle = self.lifecycle.lock().unwrap();
+            lifecycle.has_creds = credentials
+                .as_ref()
+                .is_some_and(|creds| !creds.token.is_empty() && !creds.client_id.is_empty());
+            lifecycle.state
+        };
         if matches!(state, "starting" | "ready") {
             return json!({"ok": true, "state": state});
         }
-        if self.running.is_some() {
-            self.stop().await;
+        if self.bot().is_some() {
+            self.stop_locked().await;
         }
-        let Some(credentials) = credentials.filter(|creds| !creds.token.is_empty()) else {
+        let Some(credentials) =
+            credentials.filter(|creds| !creds.token.is_empty() && !creds.client_id.is_empty())
+        else {
             let error = "Discord credentials are not set.";
             let mut lifecycle = self.lifecycle.lock().unwrap();
             lifecycle.state = "stopped";
@@ -133,7 +168,7 @@ impl BotController {
         }
         match self.connect(credentials).await {
             Ok(running) => {
-                self.running = Some(running);
+                *self.running.lock().unwrap() = Some(running);
                 json!({"ok": true, "state": "starting"})
             }
             Err(error) => {
@@ -147,11 +182,11 @@ impl BotController {
     }
 
     async fn connect(&self, credentials: Credentials) -> Result<Running> {
-        anyhow::ensure!(
-            !credentials.token.trim().is_empty(),
-            "Missing or empty required env: DISCORD_TOKEN"
-        );
-        let lock = lock_data_dir(&self.data_dir)?;
+        credentials.validate()?;
+        let application_id: ApplicationId = credentials
+            .client_id
+            .parse()
+            .map_err(|_| anyhow!("DISCORD_CLIENT_ID must be a valid Discord application ID."))?;
         let voice = Songbird::serenity_from_config(songbird_config());
         let bot = Bot::new(
             Arc::clone(&self.store),
@@ -161,12 +196,12 @@ impl BotController {
             GatewayConfig {
                 speaker_bots: Arc::clone(&self.speaker_bots),
                 lifecycle: Arc::clone(&self.lifecycle),
-                http: discord_http(&credentials.token, credentials.application_id),
+                http: discord_http(&credentials.token, application_id),
                 debug_voice: self.debug_voice,
             },
         );
         let mut builder = Client::builder(&credentials.token, INTENTS)
-            .application_id(credentials.application_id)
+            .application_id(application_id)
             .event_handler_arc(Arc::clone(&bot))
             .register_songbird_with(voice);
         if self.debug_voice {
@@ -188,12 +223,17 @@ impl BotController {
             shards,
             gateway,
             runtime: Handle::current(),
-            _lock: lock,
         })
     }
 
-    pub async fn stop(&mut self) {
-        if let Some(running) = self.running.take() {
+    pub async fn stop(&self) {
+        let _transition = self.transition.lock().await;
+        self.stop_locked().await;
+    }
+
+    async fn stop_locked(&self) {
+        let running = self.running.lock().unwrap().take();
+        if let Some(running) = running {
             running.shutdown().await;
         }
         let mut lifecycle = self.lifecycle.lock().unwrap();
@@ -201,40 +241,38 @@ impl BotController {
         lifecycle.user = None;
     }
 
-    pub async fn restart(&mut self, credentials: Option<Credentials>) -> Value {
-        self.stop().await;
-        self.start(credentials).await
+    pub async fn restart(&self, credentials: impl FnOnce() -> Option<Credentials>) -> Value {
+        let _transition = self.transition.lock().await;
+        self.stop_locked().await;
+        self.start_locked(credentials()).await
     }
 
     pub fn status(&self) -> Value {
+        let guild_count = self.cache().map_or(0, |cache| cache.guilds().len());
         let lifecycle = self.lifecycle.lock().unwrap();
         json!({
             "state": lifecycle.state,
             "error": lifecycle.error,
             "connected": lifecycle.state == "ready",
-            "hasCreds": self.has_creds,
+            "hasCreds": lifecycle.has_creds,
             "user": lifecycle.user,
-            "guildCount": self.cache().map_or(0, |cache| cache.guilds().len()),
+            "guildCount": guild_count,
         })
     }
 
     pub fn live_meetings(&self) -> Vec<LiveMeeting> {
-        self.running
-            .as_ref()
-            .map_or_else(Vec::new, |running| running.bot.manager.live())
+        self.bot().map_or_else(Vec::new, |bot| bot.manager.live())
     }
 
     pub async fn stop_meeting(&self, guild_id: &str, channel_id: &str) -> Result<Value> {
-        let running = self
-            .running
-            .as_ref()
-            .ok_or_else(|| anyhow!("Bot is not running."))?;
+        let _transition = self.transition.lock().await;
+        let bot = self.bot().ok_or_else(|| anyhow!("Bot is not running."))?;
         let room = guild_id
             .parse::<GuildId>()
             .ok()
             .zip(channel_id.parse::<ChannelId>().ok());
         if let Some(room) = room
-            && let Some(stopped) = running.bot.stop(room, None).await?
+            && let Some(stopped) = bot.stop(room, None).await?
         {
             tracing::debug!(
                 meeting_id = stopped.meeting_id,
@@ -246,14 +284,33 @@ impl BotController {
         Ok(json!({"ok": false, "error": "No active recording in that channel."}))
     }
 
-    pub fn cache(&self) -> Option<&Cache> {
-        self.running.as_ref().map(|running| running.bot.cache())
+    pub fn cache(&self) -> Option<Arc<Cache>> {
+        self.bot().map(|bot| bot.cache_handle())
+    }
+
+    pub async fn deliver(
+        &self,
+        meeting: &Meeting,
+        cfg: &GuildConfig,
+        notes: &summarizers::Notes,
+        talktime: &[pipeline::TalkTime],
+    ) -> Result<()> {
+        let bot = self.bot().ok_or_else(|| anyhow!("Bot is not running."))?;
+        bot.deliver(meeting, cfg, notes, talktime).await
+    }
+
+    fn bot(&self) -> Option<Arc<Bot>> {
+        self.running
+            .lock()
+            .unwrap()
+            .as_ref()
+            .map(|running| running.bot.clone())
     }
 }
 
 impl Drop for BotController {
     fn drop(&mut self) {
-        if let Some(running) = self.running.take() {
+        if let Some(running) = self.running.get_mut().unwrap().take() {
             running.runtime.clone().spawn(running.shutdown());
         }
     }
@@ -276,22 +333,6 @@ fn login_error(error: &serenity::Error, was_ready: bool) -> String {
     }
 }
 
-fn lock_data_dir(dir: &Path) -> Result<File> {
-    std::fs::create_dir_all(dir)?;
-    let lock = OpenOptions::new()
-        .create(true)
-        .truncate(false)
-        .write(true)
-        .open(dir.join("bot.lock"))?;
-    match lock.try_lock() {
-        Ok(()) => Ok(lock),
-        Err(TryLockError::WouldBlock) => Err(anyhow!(
-            "Another Parley bot is running on this data directory."
-        )),
-        Err(TryLockError::Error(error)) => Err(error.into()),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -303,13 +344,13 @@ mod tests {
 
     #[tokio::test]
     async fn start_without_credentials_returns_node_status() {
-        let mut bot = BotController::new(
+        let bot = BotController::new(
             Arc::new(Store::open(":memory:").unwrap()),
             PathBuf::new(),
-            BotConfig::default(),
+            BotConfig::default,
         );
         assert_eq!(
-            bot.start(None).await,
+            bot.start(|| None).await,
             json!({"ok": false, "error": "Discord credentials are not set."})
         );
         assert_eq!(
@@ -327,16 +368,27 @@ mod tests {
     }
 
     #[test]
-    fn second_instance_cannot_lock_the_same_data_dir() {
-        let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../target/discord-bot/lock")
-            .join(std::process::id().to_string());
-        let first = lock_data_dir(&dir).unwrap();
+    fn validates_both_required_credentials() {
+        let credentials = Credentials {
+            token: String::new(),
+            client_id: "c".into(),
+        };
         assert_eq!(
-            lock_data_dir(&dir).unwrap_err().to_string(),
-            "Another Parley bot is running on this data directory."
+            credentials.validate().unwrap_err().to_string(),
+            "Missing or empty required env: DISCORD_TOKEN"
         );
-        drop(first);
-        assert!(lock_data_dir(&dir).is_ok());
+        let credentials = Credentials {
+            token: " ".into(),
+            client_id: "\u{feff}".into(),
+        };
+        assert_eq!(
+            credentials.validate().unwrap_err().to_string(),
+            "Missing or empty required env: DISCORD_TOKEN, DISCORD_CLIENT_ID"
+        );
+        let credentials = Credentials {
+            token: "t".into(),
+            client_id: "c".into(),
+        };
+        credentials.validate().unwrap();
     }
 }

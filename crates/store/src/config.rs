@@ -114,6 +114,17 @@ pub fn get_guild_config(store: &Store, guild_id: &str) -> Result<GuildConfig> {
     })
 }
 
+pub fn any_guild_uses_sidecar(store: &Store) -> Result<bool> {
+    store.with_connection(|db| {
+        Ok(db.query_row(
+            "SELECT NOT EXISTS (SELECT 1 FROM guild_config)
+             OR EXISTS (SELECT 1 FROM guild_config WHERE COALESCE(stt_provider, 'sidecar') = 'sidecar')",
+            [],
+            |row| row.get(0),
+        )?)
+    })
+}
+
 pub fn set_guild_config(
     store: &Store,
     guild_id: &str,

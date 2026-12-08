@@ -6,7 +6,7 @@ use std::{
 
 use anyhow::{Context as _, Result, anyhow};
 use futures_util::{FutureExt, future::join_all};
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 use serenity::{
     all::{
         ApplicationId, Cache, ChannelId, ChannelType, Context, CreateMessage, Event, EventHandler,
@@ -16,14 +16,17 @@ use serenity::{
     async_trait,
 };
 use songbird::Songbird;
-use store::{Store, config::get_guild_config};
+use store::{
+    Meeting, Store,
+    config::{GuildConfig, get_guild_config},
+};
 use stt_client::{SttConfig, get_stt};
 use tokio::sync::{Mutex as AsyncMutex, RwLock};
 use voice_capture::{CaptureEvent, JoinError, Recorder, Session, Track};
 
 use crate::{
     commands::{self, replies},
-    controller::{BotConfig, Lifecycle},
+    controller::{BotConfig, Lifecycle, ReadConfig},
     decisions::{counts_as_person, should_auto_join, should_auto_leave},
     meetings::{Attendees, MeetingManager, MeetingSession, Room, Stopped},
 };
@@ -37,7 +40,7 @@ pub(crate) struct GatewayConfig {
 
 pub(crate) struct Bot {
     pub(crate) store: Arc<Store>,
-    pub(crate) config: Arc<BotConfig>,
+    pub(crate) config: ReadConfig,
     pub(crate) manager: MeetingManager,
     recorder: Recorder,
     cache: Arc<OnceLock<Arc<Cache>>>,
@@ -69,7 +72,7 @@ impl Bot {
     pub(crate) fn new(
         store: Arc<Store>,
         audio_root: PathBuf,
-        config: Arc<BotConfig>,
+        config: ReadConfig,
         voice: Arc<Songbird>,
         gateway: GatewayConfig,
     ) -> Arc<Self> {
@@ -102,7 +105,7 @@ impl Bot {
                     Arc::clone(&http),
                     audio_root.clone(),
                 );
-                async move { finalize(&store, &config, &http, &audio_root, meeting, &tracks).await }
+                async move { finalize(&store, &config(), &http, &audio_root, meeting, &tracks).await }
                     .boxed()
             }
         };
@@ -127,6 +130,43 @@ impl Bot {
 
     pub(crate) fn cache(&self) -> &Cache {
         self.cache.get().expect("client initialized")
+    }
+
+    pub(crate) fn cache_handle(&self) -> Arc<Cache> {
+        self.cache.get().expect("client initialized").clone()
+    }
+
+    pub(crate) fn validate_setup(
+        &self,
+        input: &Value,
+    ) -> std::result::Result<Map<String, Value>, String> {
+        let config = (self.config)();
+        setup::validate_setup(
+            input,
+            &config.summarizers,
+            &config.stt(),
+            config.default_stt_provider.as_deref(),
+        )
+    }
+
+    pub(crate) async fn deliver(
+        &self,
+        meeting: &Meeting,
+        cfg: &GuildConfig,
+        notes: &summarizers::Notes,
+        talktime: &[pipeline::TalkTime],
+    ) -> Result<()> {
+        let cfg = delivery_config(cfg)?;
+        let channel_id = cfg
+            .notes_channel_id
+            .or_else(|| meeting.channel_id.as_deref().and_then(|id| id.parse().ok()))
+            .context("Meeting channel is unavailable.")?;
+        let meeting = delivery::Meeting {
+            channel_id,
+            channel_name: meeting.channel_name.as_deref().unwrap_or("null"),
+            started_at: meeting.started_at.as_deref().unwrap_or_default(),
+        };
+        post_meeting_notes(&self.gateway.http, &meeting, &cfg, notes, talktime).await
     }
 
     pub(crate) fn member_channel(&self, guild: GuildId, user: UserId) -> Option<ChannelId> {
@@ -539,6 +579,39 @@ impl RawEventHandler for VoiceDebug {
     }
 }
 
+fn delivery_config(cfg: &GuildConfig) -> Result<delivery::DeliveryConfig> {
+    let notes_channel_id = cfg
+        .notes_channel_id
+        .as_deref()
+        .filter(|id| !id.is_empty())
+        .map(|id| {
+            id.parse().map_err(|_| {
+                anyhow!("Notes channel {id} is unreachable (deleted or missing access).")
+            })
+        })
+        .transpose()?;
+    Ok(delivery::DeliveryConfig {
+        notes_channel_id,
+        use_thread: cfg.use_thread.unwrap_or_default(),
+    })
+}
+
+async fn post_meeting_notes(
+    http: &Http,
+    meeting: &delivery::Meeting<'_>,
+    cfg: &delivery::DeliveryConfig,
+    notes: &summarizers::Notes,
+    talktime: &[pipeline::TalkTime],
+) -> Result<()> {
+    let notes = serde_json::to_value(notes)?;
+    let talktime = talktime
+        .iter()
+        .map(serde_json::to_value)
+        .collect::<serde_json::Result<Vec<_>>>()?;
+    delivery::post_notes(http, meeting, cfg, &notes, &talktime).await?;
+    Ok(())
+}
+
 async fn finalize(
     store: &Store,
     config: &BotConfig,
@@ -561,38 +634,18 @@ async fn finalize(
         let http = Arc::clone(http);
         let channel_name = meeting.channel_name.as_deref().unwrap_or("null").to_owned();
         let started_at = meeting.started_at.as_deref().unwrap_or_default().to_owned();
-        let delivery_cfg = delivery::DeliveryConfig {
-            notes_channel_id: notes_channel.and_then(|channel| channel.parse().ok()),
-            use_thread: cfg.use_thread.unwrap_or_default(),
-        };
-        let invalid_channel = notes_channel
-            .filter(|_| delivery_cfg.notes_channel_id.is_none())
-            .map(str::to_owned);
-        let notes = serde_json::to_value(notes);
-        let talktime = serde_json::to_value(talktime);
+        let delivery_cfg = delivery_config(&cfg);
         async move {
-            if let Some(channel) = invalid_channel {
-                return Err(pipeline::Error::new(format!(
-                    "Notes channel {channel} is unreachable (deleted or missing access)."
-                )));
-            }
             let meeting = delivery::Meeting {
                 channel_id: session.channel_id,
                 channel_name: &channel_name,
                 started_at: &started_at,
             };
-            let notes = notes.map_err(|error| pipeline::Error::new(error.to_string()))?;
-            let talktime = talktime.map_err(|error| pipeline::Error::new(error.to_string()))?;
-            delivery::post_notes(
-                &http,
-                &meeting,
-                &delivery_cfg,
-                &notes,
-                talktime.as_array().expect("serialized slice"),
-            )
-            .await
-            .map_err(|error| pipeline::Error::new(error.to_string()))?;
-            Ok(())
+            let delivery_cfg =
+                delivery_cfg.map_err(|error| pipeline::Error::new(error.to_string()))?;
+            post_meeting_notes(&http, &meeting, &delivery_cfg, notes, talktime)
+                .await
+                .map_err(|error| pipeline::Error::new(error.to_string()))
         }
         .boxed()
     };

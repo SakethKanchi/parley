@@ -25,7 +25,7 @@ pub(crate) async fn handle(bot: &Bot, http: &Http, interaction: Interaction) {
                 http,
                 &bot.store,
                 &interaction,
-                &bot.config.summarizers,
+                &(bot.config)().summarizers,
             )
             .await;
         }
@@ -267,13 +267,7 @@ async fn execute(bot: &Bot, interaction: &CommandInteraction, reply: &mut Reply<
                 .await;
         }
         "setup" => {
-            let config = &bot.config;
-            let text = match setup::validate_setup(
-                &setup_input(interaction),
-                &config.summarizers,
-                &config.stt(),
-                config.default_stt_provider.as_deref(),
-            ) {
+            let text = match bot.validate_setup(&setup_input(interaction)) {
                 Ok(patch) => replies::setup_updated(&set_guild_config(store, &guild_id, &patch)?)?,
                 Err(error) => replies::setup_invalid(&error),
             };

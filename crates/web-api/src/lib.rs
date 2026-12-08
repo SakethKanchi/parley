@@ -23,7 +23,7 @@ use axum::{
 use serde_json::{Value, json};
 use store::{Store, secrets::Settings};
 use stt_client::SttEnv;
-use tokio::net::TcpListener;
+use tokio::{net::TcpListener, task::JoinHandle};
 use tower::ServiceExt;
 use tower_http::services::{ServeDir, ServeFile};
 
@@ -175,16 +175,21 @@ async fn static_file(dist: PathBuf, req: Request) -> Response {
     }
 }
 
-pub async fn serve(state: AppState, host: &str, port: u16) -> io::Result<()> {
-    if matches!(std::env::var("WEB_UI").as_deref(), Ok("0" | "false")) {
-        return Ok(());
-    }
+pub async fn serve(
+    state: AppState,
+    host: &str,
+    port: u16,
+) -> io::Result<(SocketAddr, JoinHandle<io::Result<()>>)> {
     let (listener, app) = prepare_server(state, host, port, 10).await?;
-    axum::serve(
-        listener,
-        app.into_make_service_with_connect_info::<SocketAddr>(),
-    )
-    .await
+    let address = listener.local_addr()?;
+    let server = tokio::spawn(async move {
+        axum::serve(
+            listener,
+            app.into_make_service_with_connect_info::<SocketAddr>(),
+        )
+        .await
+    });
+    Ok((address, server))
 }
 
 async fn prepare_server(

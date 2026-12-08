@@ -30,10 +30,30 @@ pub(crate) struct MeetingSession {
 }
 
 #[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct LiveMeeting {
-    #[serde(flatten)]
-    session: MeetingSession,
-    phase: &'static str,
+    pub meeting_id: i64,
+    pub guild_id: GuildId,
+    pub channel_id: ChannelId,
+    pub channel_name: String,
+    pub started_at: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub stopped_at: Option<String>,
+    pub phase: &'static str,
+}
+
+impl MeetingSession {
+    fn live(self, phase: &'static str) -> LiveMeeting {
+        LiveMeeting {
+            meeting_id: self.meeting_id,
+            guild_id: self.guild_id,
+            channel_id: self.channel_id,
+            channel_name: self.channel_name,
+            started_at: self.started_at,
+            stopped_at: self.stopped_at,
+            phase,
+        }
+    }
 }
 
 struct Recording {
@@ -166,19 +186,13 @@ impl MeetingManager {
         active.sort_unstable_by_key(|session| session.meeting_id);
         active
             .into_iter()
-            .map(|session| LiveMeeting {
-                session,
-                phase: "recording",
-            })
+            .map(|session| session.live("recording"))
             .chain(
                 sessions
                     .processing
                     .values()
                     .cloned()
-                    .map(|session| LiveMeeting {
-                        session,
-                        phase: "processing",
-                    }),
+                    .map(|session| session.live("processing")),
             )
             .collect()
     }

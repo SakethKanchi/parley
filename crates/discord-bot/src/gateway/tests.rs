@@ -13,12 +13,11 @@ use crate::commands::tests::LocalServer;
 
 const ROOM: Room = (GuildId::new(10), ChannelId::new(20));
 
-#[test]
-fn one_recording_per_guild_preserves_same_channel_duplicates() {
-    let bot = Bot::new(
+fn test_bot(config: ReadConfig) -> Arc<Bot> {
+    Bot::new(
         Arc::new(Store::open(":memory:").unwrap()),
         PathBuf::new(),
-        Arc::new(BotConfig::default()),
+        config,
         Songbird::serenity_from_config(voice_capture::songbird_config()),
         GatewayConfig {
             speaker_bots: Arc::default(),
@@ -27,10 +26,39 @@ fn one_recording_per_guild_preserves_same_channel_duplicates() {
                 state: "stopped",
                 error: None,
                 user: None,
+                has_creds: false,
             })),
             http: discord_http("local-fixture", ApplicationId::new(2)),
         },
+    )
+}
+
+#[test]
+fn setup_reads_a_key_changed_after_the_bot_is_built() {
+    let env = Arc::new(std::sync::RwLock::new(summarizers::Env::default()));
+    let bot = test_bot(Arc::new({
+        let env = env.clone();
+        move || BotConfig {
+            summarizers: env.read().unwrap().clone(),
+            ..BotConfig::default()
+        }
+    }));
+    let input = json!({"provider": "openai"});
+    assert!(
+        bot.validate_setup(&input)
+            .unwrap_err()
+            .contains("OPENAI_API_KEY")
     );
+    env.write().unwrap().openai.api_key = Some("fixture".into());
+    assert_eq!(
+        bot.validate_setup(&input).unwrap()["summarizerProvider"],
+        "openai"
+    );
+}
+
+#[test]
+fn one_recording_per_guild_preserves_same_channel_duplicates() {
+    let bot = test_bot(Arc::new(BotConfig::default));
     let pending = bot.reserve_join(ROOM).ok().unwrap();
     assert_eq!(
         bot.reserve_join(ROOM).err(),

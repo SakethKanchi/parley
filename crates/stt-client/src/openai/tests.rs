@@ -495,18 +495,8 @@ fn resolves_sidecar_and_cloud_models() {
 }
 
 #[test]
-fn factory_reports_deferred_and_unknown_providers() {
+fn get_stt_throws_on_an_unknown_provider() {
     let env = SttEnv::default();
-    for provider in [None, Some(""), Some("sidecar")] {
-        let cfg = SttConfig {
-            stt_provider: provider,
-            ..Default::default()
-        };
-        assert_eq!(
-            get_stt(&cfg, &env).unwrap_err().to_string(),
-            "The sidecar client is not built yet."
-        );
-    }
     let cfg = SttConfig {
         stt_provider: Some("nope"),
         ..Default::default()

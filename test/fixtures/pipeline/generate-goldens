@@ -1,0 +1,21 @@
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { buildTranscript, computeTalkTime } from '../../../src/pipeline/summarize.js';
+
+const dir = process.argv[2];
+if (dir) {
+  const origin = 1_788_190_209_302;
+  const utterances = [
+    { userId: 'a', displayName: 'Alex', startMs: origin + 2000, endMs: origin + 7000, text: 'first Alex' },
+    { userId: 'b', displayName: 'Bo', startMs: origin, endMs: origin + 6000, text: 'two\u00a0words' },
+    { userId: 'c', displayName: 'Cy', startMs: origin + 2000, endMs: origin + 8000, text: 'tie in time' },
+    { userId: 'd', displayName: 'Alex', startMs: origin + 65_000, endMs: origin + 66_000, text: '\uFEFFsame name\t' },
+    { userId: 'e', displayName: 'Em', startMs: origin + 70_000, endMs: origin + 70_000, text: '' },
+    { userId: 'f', displayName: 'Fox', startMs: origin + 81_000, endMs: origin + 80_000, text: 'negative' },
+    { userId: null, displayName: null, startMs: null, endMs: null, text: '' },
+  ];
+  const input = [utterances, utterances.slice(4), []];
+  writeFileSync(join(dir, 'utterances.json'), JSON.stringify(input));
+  writeFileSync(join(dir, 'transcripts.json'), JSON.stringify(input.map(buildTranscript)));
+  writeFileSync(join(dir, 'talk-time.json'), JSON.stringify(input.map(computeTalkTime)));
+}

@@ -4,6 +4,7 @@
 node_modules
 web/node_modules
 web/dist
+target/
 stt_sidecar/.venv
 stt_sidecar/__pycache__
 stt_sidecar/.pytest_cache

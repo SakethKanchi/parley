@@ -9,10 +9,19 @@ words credited to the wrong speaker.
 ```
 npm run e2e:voice                               # every scenario, Node recorder
 npm run e2e:voice -- --scenario fast-rejoin     # one scenario (repeat the flag for more)
-npm run e2e:voice -- --soak                     # add the 30-minute soak
+npm run e2e:voice -- --soak                     # only the 30-minute soak
+npm run e2e:voice -- --soak --soak-minutes 12   # a shorter soak (2 rejoins)
 npm run e2e:voice -- --runtime rust             # Rust recorder (E2E_RUST_BIN or target/release/parley)
+npm run e2e:voice -- --runtime rust-capture     # Rust capture spike; Node transcribes its audio
+npm run e2e:voice -- --repeat 3                 # run the chosen scenarios 3 times
 npm run e2e:voice -- --keep                     # keep the temp data dir for debugging
 ```
+
+Each run also reports memory: the recorder's idle RSS (logged in, not in a
+call, sampled over `--idle-seconds`, default 20) and, per scenario, the peak RSS
+of the recorder and of the sidecar it started. Recorder log lines with a
+`heal:` message (leave and rejoin after a silent receive failure) are counted
+per scenario.
 
 A scenario passes when each gated speaker's WER is at most 25% and at most 2% of
 words land on the wrong speaker (`--max-wer`, `--max-misattribution` override

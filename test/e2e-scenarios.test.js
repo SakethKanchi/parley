@@ -29,6 +29,7 @@ function checkTimeline(name, scenario) {
 test('every scenario timeline is valid against the clip lengths', () => {
   for (const [name, sc] of Object.entries(SCENARIOS)) checkTimeline(name, sc);
   checkTimeline('soak', soakScenario(30));
+  checkTimeline('soak-12', soakScenario(12));
 });
 
 test('the soak scenario runs about 30 minutes and includes rejoins', () => {

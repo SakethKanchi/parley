@@ -1,0 +1,14 @@
+[package]
+name = "delivery"
+version = "0.1.0"
+edition.workspace = true
+publish = false
+
+[dependencies]
+anyhow = "1"
+ryu-js = "1"
+serde_json = { version = "1", features = ["float_roundtrip"] }
+serenity = { version = "=0.12.5", default-features = false, features = ["model", "rustls_backend"] }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["macros", "rt"] }

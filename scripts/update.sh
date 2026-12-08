@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Update this Parley checkout to the latest pushed version, then rebuild.
-# Usage: scripts/update.sh   (or: npm run update)
+# Usage: scripts/update.sh [--rebuild]   (or: npm run update)
 # Meetings, audio, and .env are gitignored, so updating never touches them.
 set -euo pipefail
 
@@ -12,6 +12,11 @@ main() {
     echo "update: these tracked files have local changes; commit or stash them first:" >&2
     git status --short --untracked-files=no >&2
     exit 1
+  fi
+
+  if [ "${1:-}" = --rebuild ]; then
+    rebuild "${2:-}"
+    return
   fi
 
   local upstream
@@ -38,8 +43,15 @@ main() {
   local prev
   prev=$(git rev-parse --short HEAD)
   git merge --ff-only --quiet "$upstream"
-  echo "update: to go back, run: git reset --hard $prev"
-  echo "        then rebuild: docker compose up -d --build, or npm ci && npm run web:build"
+  exec bash scripts/update.sh --rebuild "$prev"
+}
+
+rebuild() {
+  local prev=$1
+  if [ -n "$prev" ]; then
+    echo "update: to go back, run: git reset --hard $prev"
+    echo "        then rebuild: docker compose up -d --build, or npm ci && npm run web:build"
+  fi
 
   if docker compose ps --services --status running 2>/dev/null | grep -q .; then
     echo "update: rebuilding the Docker containers..."

@@ -1,11 +1,10 @@
-// test/update.test.js — scripts/update.sh against real git repos (a bare
-// "origin" plus a user's clone). Only paths that stop before installing run here.
+// Test scripts/update.sh with a bare origin, a user clone, and stub build commands.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdtempSync, mkdirSync, copyFileSync, writeFileSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { delimiter, join } from 'node:path';
 
 const SCRIPT = new URL('../scripts/update.sh', import.meta.url).pathname;
 // Throwaway fixture repos: ignore the developer's global/system git config
@@ -18,6 +17,15 @@ function setup() {
   const origin = join(root, 'origin.git');
   const seed = join(root, 'seed');
   const user = join(root, 'user');
+  const bin = join(root, 'bin');
+  const log = join(root, 'calls');
+  mkdirSync(bin);
+  writeFileSync(log, '');
+  for (const command of ['docker', 'npm', 'cargo']) {
+    writeFileSync(join(bin, command), `#!/bin/sh
+printf '%s %s\\n' '${command}' "$*" >> "$PARLEY_UPDATE_TEST_LOG"
+`, { mode: 0o755 });
+  }
   git(root, 'init', '-q', '--bare', '-b', 'master', origin);
   git(root, 'clone', '-q', origin, seed);
   mkdirSync(join(seed, 'scripts'));
@@ -28,7 +36,16 @@ function setup() {
   git(seed, 'commit', '-q', '-m', 'v1');
   git(seed, 'push', '-q', 'origin', 'master');
   git(root, 'clone', '-q', origin, user);
-  return { seed, user };
+  function run(...args) {
+    const result = spawnSync('bash', ['scripts/update.sh', ...args], {
+      cwd: user,
+      env: { ...ENV, PATH: `${bin}${delimiter}${ENV.PATH}`, PARLEY_UPDATE_TEST_LOG: log },
+      encoding: 'utf8',
+    });
+    const calls = readFileSync(log, 'utf8').trimEnd();
+    return { ...result, calls: calls ? calls.split('\n') : [] };
+  }
+  return { seed, user, run };
 }
 
 function pushNewVersion(seed) {
@@ -37,48 +54,69 @@ function pushNewVersion(seed) {
   git(seed, 'push', '-q', 'origin', 'master');
 }
 
-const run = (cwd) => spawnSync('bash', ['scripts/update.sh'], { cwd, env: ENV, encoding: 'utf8' });
-
 test('update.sh exits cleanly when already up to date, ignoring runtime files', () => {
-  const { user } = setup();
+  const { user, run } = setup();
   writeFileSync(join(user, 'meetings.db'), 'meeting data');
-  const r = run(user);
+  const r = run();
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /already up to date/);
+  assert.deepEqual(r.calls, []);
   assert.equal(readFileSync(join(user, 'meetings.db'), 'utf8'), 'meeting data');
 });
 
+test('update.sh --rebuild rebuilds an up-to-date checkout', () => {
+  const { run } = setup();
+  const r = run('--rebuild');
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(r.calls, [
+    'docker compose ps --services --status running',
+    'docker compose ps --all --services',
+    'npm ci',
+    'npm run web:build',
+  ]);
+});
+
 test('update.sh fast-forwards to the new version and prints how to roll back', () => {
-  const { seed, user } = setup();
+  const { seed, user, run } = setup();
   pushNewVersion(seed);
   const prev = git(user, 'rev-parse', '--short', 'HEAD').trim();
-  // The fixture has no package.json, so the install step after the merge fails;
-  // only the git update and the rollback hint are checked here.
-  const r = run(user);
+  const r = run();
+  assert.equal(r.status, 0, r.stderr);
   assert.equal(readFileSync(join(user, 'app.js'), 'utf8'), 'v2\n');
   assert.match(r.stdout, new RegExp(`git reset --hard ${prev}`));
 });
 
+test('update.sh hands off the rebuild to the merged script', () => {
+  const { seed, user, run } = setup();
+  const prev = git(user, 'rev-parse', '--short', 'HEAD').trim();
+  writeFileSync(join(seed, 'scripts/update.sh'), '#!/usr/bin/env bash\nprintf "%s\\n" "$@"\n');
+  pushNewVersion(seed);
+  const r = run();
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(r.stdout.trimEnd().split('\n').slice(-2), ['--rebuild', prev]);
+  assert.deepEqual(r.calls, []);
+});
+
 test('update.sh refuses to update over local edits to tracked files', () => {
-  const { seed, user } = setup();
+  const { seed, user, run } = setup();
   pushNewVersion(seed);
   // Edit a file the update does not touch, so git alone would merge over it.
   writeFileSync(join(user, '.gitignore'), '*.db\nmine\n');
   const before = git(user, 'rev-parse', 'HEAD');
-  const r = run(user);
+  const r = run();
   assert.equal(r.status, 1);
   assert.match(r.stderr, /local changes; commit or stash/);
   assert.equal(git(user, 'rev-parse', 'HEAD'), before);
 });
 
 test('update.sh refuses when the checkout has local commits', () => {
-  const { seed, user } = setup();
+  const { seed, user, run } = setup();
   pushNewVersion(seed);
   writeFileSync(join(user, 'mine.txt'), 'x\n');
   git(user, 'add', 'mine.txt');
   git(user, 'commit', '-q', '-m', 'local');
   const before = git(user, 'rev-parse', 'HEAD');
-  const r = run(user);
+  const r = run();
   assert.equal(r.status, 1);
   assert.match(r.stderr, /local commit/);
   assert.equal(git(user, 'rev-parse', 'HEAD'), before);

@@ -29,7 +29,7 @@ async fn summary_posts_schema_to_plain_model_and_joins_first_candidate_parts() {
         "/v1beta/models/gemini-test:generateContent"
     );
     assert_eq!(call.uri.query(), None);
-    assert!(call.headers["x-goog-api-key"] == GEMINI_KEY);
+    assert!(call.headers["x-goog-api-key"] == GEMINI_KEY.as_str());
     assert_eq!(
         call.body,
         json!({
@@ -83,7 +83,7 @@ async fn ask_preserves_namespaced_model_and_allows_max_tokens() {
         "/v1beta/tunedModels/model-test:generateContent"
     );
     assert_eq!(call.uri.query(), None);
-    assert!(call.headers["x-goog-api-key"] == GEMINI_KEY);
+    assert!(call.headers["x-goog-api-key"] == GEMINI_KEY.as_str());
     assert_eq!(
         call.body,
         json!({

@@ -13,7 +13,15 @@ use crate::{
     SttConfig, SttEnv, available_stt_providers, get_stt, resolve_stt_model, stt_provider_ready,
 };
 
-const KEY: &str = "test-only-bearer-secret";
+static KEY: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
+    format!(
+        "{:x}",
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    )
+});
 const WAV_PATH: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/turn.wav");
 
 fn wav() -> &'static Path {
@@ -56,7 +64,7 @@ impl Server {
                 let replies = replies.clone();
                 async move {
                     let authenticated = headers.get(AUTHORIZATION).is_some_and(|header| {
-                        header.as_bytes() == format!("Bearer {KEY}").as_bytes()
+                        header.as_bytes() == format!("Bearer {key}", key = KEY.as_str()).as_bytes()
                     });
                     let mut upload = Upload {
                         authenticated,
@@ -99,7 +107,7 @@ impl Server {
     }
 
     fn client(&self) -> OpenAiCompatibleTranscriber {
-        OpenAiCompatibleTranscriber::new(&self.url, Some(KEY), "OpenAI STT").unwrap()
+        OpenAiCompatibleTranscriber::new(&self.url, Some(KEY.as_str()), "OpenAI STT").unwrap()
     }
 
     fn upload(&mut self) -> Upload {
@@ -237,7 +245,7 @@ async fn posts_expected_fields_for_each_model_and_language() {
         },
         &SttEnv {
             openai_base_url: Some(&base_url),
-            openai_api_key: Some(KEY),
+            openai_api_key: Some(KEY.as_str()),
             ..Default::default()
         },
     )
@@ -410,10 +418,10 @@ async fn retries_bad_json_and_keeps_the_final_http_status_and_preview() {
 
 #[tokio::test]
 async fn redacts_the_key_from_401_errors_and_debug_output() {
-    let body = format!("Invalid bearer {KEY}; rejected {KEY}");
+    let body = format!("Invalid bearer {key}; rejected {key}", key = KEY.as_str());
     let mut server = Server::start(vec![Reply::Http(StatusCode::UNAUTHORIZED, body)], false).await;
     let env = SttEnv {
-        openai_api_key: Some(KEY),
+        openai_api_key: Some(KEY.as_str()),
         ..Default::default()
     };
     let client = server.client();
@@ -428,7 +436,10 @@ async fn redacts_the_key_from_401_errors_and_debug_output() {
         format!("{client:?}"),
         format!("{env:?}"),
     ] {
-        assert!(!rendered.contains(KEY), "rendering exposed the API key");
+        assert!(
+            !rendered.contains(KEY.as_str()),
+            "rendering exposed the API key"
+        );
     }
     assert_eq!(
         error.to_string(),
@@ -442,9 +453,9 @@ async fn redacts_the_key_from_401_errors_and_debug_output() {
 async fn redacts_a_key_echoed_in_a_successful_response() {
     let mut server = Server::start(
         vec![json_reply(json!({
-            "text": format!(" echo {KEY} "),
-            "words": [{"word": KEY, "start": 0, "end": 1}],
-            "languages": [{"code": KEY}]
+            "text": format!(" echo {key} ", key = KEY.as_str()),
+            "words": [{"word": KEY.as_str(), "start": 0, "end": 1}],
+            "languages": [{"code": KEY.as_str()}]
         }))],
         false,
     )
@@ -454,7 +465,7 @@ async fn redacts_a_key_echoed_in_a_successful_response() {
         .transcribe(wav(), Default::default())
         .await
         .unwrap();
-    assert!(!format!("{out:?}").contains(KEY));
+    assert!(!format!("{out:?}").contains(KEY.as_str()));
     assert_eq!(out.text, "echo [redacted]");
     assert_eq!(out.words[0].word.as_deref(), Some("[redacted]"));
     assert_eq!(out.language.as_deref(), Some("[redacted]"));
@@ -511,7 +522,7 @@ fn get_stt_throws_on_an_unknown_provider() {
 fn readiness_and_catalog_match_node_json() {
     let env = SttEnv {
         stt_url: Some("http://127.0.0.1:8000"),
-        openai_api_key: Some(KEY),
+        openai_api_key: Some(KEY.as_str()),
         ..Default::default()
     };
     assert_eq!(

@@ -3,6 +3,7 @@ import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } fro
 import { createServer } from 'node:http';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { secret, seedAdminPassword } from './credentials.mjs';
 
 const parent = fileURLToPath(new URL('../../../target/web-api-fixtures/', import.meta.url));
 mkdirSync(parent, { recursive: true });
@@ -25,7 +26,6 @@ for (const key of ['DISCORD_TOKEN', 'DISCORD_CLIENT_ID', 'GEMINI_API_KEY', 'OPEN
 }
 
 const { openDb } = await import('../../../src/store/db.js');
-const { installUsers } = await import('../../../src/store/users.js');
 const { createWebServer } = await import('../../../src/web/server.js');
 const { config: env } = await import('../../../src/config/env.js');
 
@@ -84,7 +84,8 @@ if (reverse) {
   const { setGuildConfig } = await import('../../../src/store/config.js');
   const ids = seedModern(join(dir, 'seed.db'));
   const seed = openDb(join(dir, 'seed.db'));
-  installUsers(seed);
+  const initialPassword = secret();
+  const memberPassword = secret();
   setGuildConfig(seed, 'fixture', { summarizerProvider: 'fake', summarizerFallbackProvider: null });
   const createMeeting = (guildId, channelName) => seed.createMeeting({ guildId, channelId: 'voice', channelName, startedAt });
   const source = createMeeting('fixture', 'Second merge source');
@@ -100,9 +101,9 @@ if (reverse) {
   const pairTodo = todo('pair on tests');
   const otherTodo = todo('auto task');
   const removedTodo = todo('remove me');
-  const users = installUsers(seed);
-  const member = users.createUser({ username: 'route-member', password: 'synthetic-route-member' });
-  const secondAdmin = users.createUser({ username: 'second-admin', password: 'synthetic-second-admin', isAdmin: true });
+  const users = seedAdminPassword(seed, initialPassword);
+  const member = users.createUser({ username: 'route-member', password: memberPassword });
+  const secondAdmin = users.createUser({ username: 'second-admin', password: secret(), isAdmin: true });
   seed.sql.close();
   copyFileSync(join(dir, 'seed.db'), join(dataDir, 'fixture.db'));
   writeFileSync(envPath, '# synthetic web API fixture\nOPENAI_API_KEY=\n');
@@ -126,10 +127,10 @@ if (reverse) {
   const login = `${api}/auth/login`;
   const change = `${api}/auth/password`;
   const system = `${api}/system`;
-  const adminPassword = 'synthetic-admin-route-password';
-  const routePassword = 'synthetic-created-route-password';
-  const key = 'synthetic-web-api-key-value';
-  const discord = 'synthetic-discord-token-value';
+  const adminPassword = secret();
+  const routePassword = secret();
+  const key = secret();
+  const discord = secret();
   const requests = [];
   const put = (method, path, body, options = {}) => requests.push({ method, path, body, cookie: 'admin', ...options });
   const get = (path, options) => put('GET', path, undefined, options);
@@ -140,22 +141,22 @@ if (reverse) {
   put('POST', change, {}, { cookie: null });
   put('POST', login, { username: {}, password: 0 }, { cookie: null });
   put('POST', login, { username: '', password: true }, { cookie: null });
-  put('POST', login, { username: 'admin', password: 'admin' }, { cookie: null, headers: { origin: 'https://another.invalid' } });
-  put('POST', login, { username: 'admin', password: 'admin' }, { cookie: null, headers: { origin: 'bad-origin' } });
+  put('POST', login, { username: 'admin', password: initialPassword }, { cookie: null, headers: { origin: 'https://another.invalid' } });
+  put('POST', login, { username: 'admin', password: initialPassword }, { cookie: null, headers: { origin: 'bad-origin' } });
   put('POST', login, undefined, { cookie: null, raw: '{', headers: { 'content-type': 'application/json' } });
   put('POST', login, undefined, { cookie: null, raw: '{}', headers: { 'content-type': 'text/plain' } });
   put('POST', login, undefined, { cookie: null, raw: JSON.stringify({ padding: 'x'.repeat(102400) }), headers: { 'content-type': 'application/json' } });
-  for (let i = 0; i < 6; i++) put('POST', login, { username: ['rate-limited'], password: 'x' }, { cookie: null });
-  put('POST', login, { username: [' ADMIN '], password: 'admin' }, { cookie: null, save: 'default', headers: { 'x-forwarded-proto': 'https, http' } });
+  for (let i = 0; i < 6; i++) put('POST', login, { username: ['rate-limited'], password: secret() }, { cookie: null });
+  put('POST', login, { username: [' ADMIN '], password: initialPassword }, { cookie: null, save: 'default', headers: { 'x-forwarded-proto': 'https, http' } });
   get(`${api}/auth/me`, { cookie: 'default' });
   get(`${api}/guilds`, { cookie: 'default' });
   get(`${api}/users`, { cookie: 'default' });
-  put('POST', change, { newPassword: 'abc' }, { cookie: 'default' });
+  put('POST', change, { newPassword: secret().slice(0, 3) }, { cookie: 'default' });
   put('POST', change, { newPassword: adminPassword }, { cookie: 'default', save: 'admin' });
-  put('POST', change, { currentPassword: 'incorrect', newPassword: adminPassword });
+  put('POST', change, { currentPassword: secret(), newPassword: adminPassword });
   get(`${api}/auth/me`, { cookie: 'default' });
   get(`${api}/auth/me`);
-  get(`${api}/auth/me`, { cookie: null, headers: { cookie: 'parley_session=%bad' } });
+  get(`${api}/auth/me`, { cookie: null, headers: { cookie: `parley_session=${secret()}` } });
   get(`${api}/not-a-route`);
 
   for (const path of [
@@ -206,7 +207,7 @@ if (reverse) {
   put('PATCH', `${g}/config`, { provider: 'ollama', model: 314, notesChannelId: 9, summaryPrompt: '  Fixture prompt  ', useThread: [], autoJoin: '' });
   get(`${g}/config`);
   put('PUT', `${api}/providers/ollama/key`, { key });
-  put('PUT', `${api}/providers/openai/key`, { key: 'x\ninvalid' });
+  put('PUT', `${api}/providers/openai/key`, { key: secret() });
   put('PUT', `${api}/providers/openai/key`, { key });
   get(`${api}/providers/openai/models?refresh=1`);
   put('PATCH', `${g}/config`, { sttProvider: 'openai', sttModel: 'gpt-transcribe', summaryPrompt: null });
@@ -221,17 +222,17 @@ if (reverse) {
   put('POST', `${system}/bot/start`);
   put('POST', `${system}/sidecar/status`);
 
-  put('POST', login, { username: 'route-member', password: 'synthetic-route-member' }, { cookie: null, save: 'member' });
+  put('POST', login, { username: 'route-member', password: memberPassword }, { cookie: null, save: 'member' });
   get(`${api}/users`, { cookie: 'member' });
   put('DELETE', meeting(ids.first), undefined, { cookie: 'member' });
   put('PATCH', `${g}/config`, {}, { cookie: 'member' });
   put('POST', `${api}/users`, { username: '' });
-  put('POST', `${api}/users`, { username: 'temp', password: 'short' });
+  put('POST', `${api}/users`, { username: 'temp', password: secret().slice(0, 5) });
   put('POST', `${api}/users`, { username: ' NEW-FIXTURE ', email: 42, password: routePassword, isAdmin: false });
   put('POST', `${api}/users`, { username: 'new-fixture', password: routePassword });
   const newUser = secondAdmin.id + 1;
   put('POST', `${user(9999)}/password`, { password: routePassword });
-  put('POST', `${user(newUser)}/password`, { password: 'short' });
+  put('POST', `${user(newUser)}/password`, { password: secret().slice(0, 5) });
   put('POST', login, { username: 'new-fixture', password: routePassword }, { cookie: null, save: 'created' });
   put('POST', `${user(newUser)}/password`, { password: `${routePassword}-rotated` });
   get(`${api}/auth/me`, { cookie: 'created' });
@@ -277,7 +278,7 @@ if (reverse) {
     }
     writeFileSync(join(dir, 'requests.json'), JSON.stringify(requests));
     writeFileSync(join(dir, 'expected.json'), JSON.stringify(expected));
-    writeFileSync(join(dir, 'node-session.json'), JSON.stringify({ cookie: cookies.get('admin'), password: adminPassword }));
+    writeFileSync(join(dir, 'node-session.json'), JSON.stringify({ cookie: cookies.get('admin'), password: adminPassword, providerKey: key, discordToken: discord }));
     if (!process.argv[2]) process.stdout.write(`${dir}\n`);
   } finally {
     server.close();

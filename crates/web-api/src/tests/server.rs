@@ -24,7 +24,7 @@ async fn start_web_server_binds_127_0_0_1_and_serves_api_and_backfills_authed() 
     let http = reqwest::Client::new();
     let login = || {
         http.post(format!("{base}/api/auth/login"))
-            .json(&json!({"username":"admin","password":"admin"}))
+            .json(&json!({"username":"admin","password":INITIAL_PASSWORD.as_str()}))
     };
     let todos = || http.get(format!("{base}/api/guilds/g1/todos"));
     let cookie = |res: &reqwest::Response| -> String {
@@ -52,7 +52,7 @@ async fn start_web_server_binds_127_0_0_1_and_serves_api_and_backfills_authed() 
     let changed = http
         .post(format!("{base}/api/auth/password"))
         .header(header::COOKIE, &first)
-        .json(&json!({"newPassword":PASSWORD}))
+        .json(&json!({"newPassword":PASSWORD.as_str()}))
         .send()
         .await
         .unwrap();
@@ -139,12 +139,12 @@ async fn proxy_walks_trusted_hops_and_ignores_spoofed_proto_from_untrusted_peers
         .with_trusted_proxy("loopback, 192.0.2.0/255.255.255.0")
         .unwrap();
     let client = Client::new(&state);
-    let body = r#"{"username":"unknown","password":"synthetic"}"#;
+    let body = json!({"username":"unknown","password":test_secret()}).to_string();
     let forwarded = [("x-forwarded-for", "198.51.100.1, 198.51.100.2, 192.0.2.3")];
     for _ in 0..5 {
         assert_eq!(
             client
-                .raw("POST", "/api/auth/login", Some(body), &forwarded)
+                .raw("POST", "/api/auth/login", Some(&body), &forwarded)
                 .await
                 .status,
             401
@@ -155,7 +155,7 @@ async fn proxy_walks_trusted_hops_and_ignores_spoofed_proto_from_untrusted_peers
             .raw(
                 "POST",
                 "/api/auth/login",
-                Some(body),
+                Some(&body),
                 &[("x-forwarded-for", "203.0.113.1, 198.51.100.2, 192.0.2.4")]
             )
             .await
@@ -167,7 +167,7 @@ async fn proxy_walks_trusted_hops_and_ignores_spoofed_proto_from_untrusted_peers
             .raw(
                 "POST",
                 "/api/auth/login",
-                Some(body),
+                Some(&body),
                 &[("x-forwarded-for", "203.0.113.1, 198.51.100.3, 192.0.2.4")]
             )
             .await
@@ -179,7 +179,7 @@ async fn proxy_walks_trusted_hops_and_ignores_spoofed_proto_from_untrusted_peers
         .raw(
             "POST",
             "/api/auth/login",
-            Some(r#"{"username":"admin","password":"admin"}"#),
+            Some(&json!({"username":"admin","password":INITIAL_PASSWORD.as_str()}).to_string()),
             &[("x-forwarded-proto", "https")],
         )
         .await;

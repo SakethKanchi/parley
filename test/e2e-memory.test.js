@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { parseRssKb, parsePgrp, sampleGroup, median, isHealLine, parseMemAvailableMb } from '../e2e/voice/memory.mjs';
+import { parseRssKb, parsePgrp, sampleGroup, sampleIdleRecorderMb, median, isHealLine, parseMemAvailableMb } from '../e2e/voice/memory.mjs';
 
 test('parseRssKb reads VmRSS from /proc status text', () => {
   assert.equal(parseRssKb('Name:\tnode\nVmRSS:\t   96512 kB\nVmSwap:\t0 kB\n'), 96512);
@@ -14,7 +14,7 @@ test('parsePgrp handles a command name with spaces and parentheses', () => {
   assert.equal(parsePgrp('123 (tokio rt (w)) S 1 777 777 0 -1'), 777);
 });
 
-test('sampleGroup splits recorder and sidecar RSS within one process group', () => {
+test('recorder and sidecar RSS are separate, including across idle windows', async () => {
   const proc = mkdtempSync(join(tmpdir(), 'proc-'));
   const fake = (pid, pgrp, kb, cmd) => {
     mkdirSync(join(proc, String(pid)));
@@ -27,6 +27,10 @@ test('sampleGroup splits recorder and sidecar RSS within one process group', () 
   fake(12, 99, 8192, 'unrelated');
   try {
     assert.deepEqual(sampleGroup(10, proc), { recorderMb: 2, sidecarMb: 4 });
+    const idleMs = 2500;
+    assert.equal(await sampleIdleRecorderMb(10, idleMs, proc), 2);
+    writeFileSync(join(proc, '10', 'status'), 'VmRSS:\t3072 kB\n');
+    assert.equal(await sampleIdleRecorderMb(10, idleMs, proc), 3);
   } finally { rmSync(proc, { recursive: true, force: true }); }
 });
 

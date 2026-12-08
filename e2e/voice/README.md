@@ -18,9 +18,10 @@ npm run e2e:voice -- --repeat 3                 # run the chosen scenarios 3 tim
 npm run e2e:voice -- --keep                     # keep the temp data dir for debugging
 ```
 
-Each run also reports memory: the recorder's idle RSS (logged in, not in a
-call, sampled over `--idle-seconds`, default 20) and, per scenario, the peak RSS
-of the recorder and of the sidecar it started. Recorder log lines with a
+Each run reports the recorder's idle RSS before and after the scenarios.
+Both measurements use `--idle-seconds` (default 20) while the recorder is
+logged in and out of the call. Each scenario also reports peak RSS for the
+recorder and the sidecar it started. Recorder log lines with a
 `heal:` message (leave and rejoin after a silent receive failure) are counted
 per scenario.
 

@@ -2,6 +2,7 @@
 // runs in its own process group; the STT sidecar it may spawn is in that group
 // too, so it is split out by its command line.
 import { readdirSync, readFileSync } from 'node:fs';
+import { setTimeout as sleep } from 'node:timers/promises';
 
 export function parseRssKb(statusText) {
   const m = /^VmRSS:\s+(\d+)\s+kB/m.exec(statusText);
@@ -36,6 +37,18 @@ export const median = (xs) => {
   const mid = s.length >> 1;
   return s.length % 2 ? s[mid] : (s[mid - 1] + s[mid]) / 2;
 };
+
+export async function sampleIdleRecorderMb(pgid, idleMs, proc) {
+  const samples = [];
+  // Let the recorder settle for the first half of the window.
+  const sampleFrom = Date.now() + idleMs / 2;
+  const sampler = setInterval(() => {
+    if (Date.now() >= sampleFrom) samples.push(sampleGroup(pgid, proc).recorderMb);
+  }, 2000);
+  await sleep(idleMs);
+  clearInterval(sampler);
+  return Math.round(median(samples));
+}
 
 // A recorder log line that reports a heal (leave and rejoin after a silent
 // receive failure). Matches the "heal:" message, not a "::heal:" module path.

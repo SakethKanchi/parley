@@ -1,0 +1,312 @@
+use std::fs;
+
+use serde_json::json;
+use store::{Store, config::set_guild_config};
+use stt_client::SttEnv;
+use summarizers::Env;
+
+use crate::{
+    RETRYABLE_STATUSES, RetryAction, RetryOptions, retry_meeting, retry_plan,
+    summarize_saved_transcript,
+};
+
+use super::{TestDir, TestServer, fake_cfg, seed, utterance};
+
+fn save_pcm(dir: &TestDir, id: i64) -> std::path::PathBuf {
+    let audio = dir.path().join("audio").join(id.to_string());
+    fs::create_dir_all(&audio).unwrap();
+    fs::write(audio.join(pcm_track::pcm_name("u1", 0)), b"x").unwrap();
+    audio
+}
+
+fn save_transcript(store: &Store, id: i64, complete: Option<bool>, text: &str) {
+    store
+        .add_utterance(id, &utterance("Alice", 0, 5, text))
+        .unwrap();
+    store.set_transcription_complete(id, complete).unwrap();
+    store
+        .set_meeting_status(id, "summary_failed", None)
+        .unwrap();
+}
+
+#[test]
+fn retry_plan_re_summarize_when_utterances_exist() {
+    let dir = TestDir::new();
+    let (store, id) = seed();
+    save_transcript(&store, id, None, "hi");
+    let plan = retry_plan(&store, id, dir.path()).unwrap();
+    assert!(plan.ok);
+    assert_eq!(plan.action, RetryAction::Resummarize);
+}
+
+#[test]
+fn retry_plan_re_summarizes_a_known_complete_transcript_even_when_pcm_remains() {
+    let dir = TestDir::new();
+    let (store, id) = seed();
+    save_transcript(&store, id, Some(true), "hi");
+    save_pcm(&dir, id);
+    assert_eq!(
+        retry_plan(&store, id, dir.path()).unwrap().action,
+        RetryAction::Resummarize
+    );
+}
+
+#[test]
+fn retry_plan_retranscribes_an_explicitly_incomplete_transcript_when_pcm_remains() {
+    let dir = TestDir::new();
+    let (store, id) = seed();
+    save_transcript(&store, id, Some(false), "partial");
+    save_pcm(&dir, id);
+    assert_eq!(
+        retry_plan(&store, id, dir.path()).unwrap().action,
+        RetryAction::Retranscribe
+    );
+}
+
+#[test]
+fn retry_plan_conservatively_retranscribes_a_legacy_unknown_transcript_when_pcm_remains() {
+    let dir = TestDir::new();
+    let (store, id) = seed();
+    save_transcript(&store, id, None, "possibly partial");
+    save_pcm(&dir, id);
+    assert_eq!(
+        store
+            .get_meeting(id)
+            .unwrap()
+            .unwrap()
+            .transcription_complete,
+        None
+    );
+    assert_eq!(
+        retry_plan(&store, id, dir.path()).unwrap().action,
+        RetryAction::Retranscribe
+    );
+}
+
+#[test]
+fn retry_plan_retranscribe_when_pcm_exists_but_no_utterances() {
+    let dir = TestDir::new();
+    let (store, id) = seed();
+    store
+        .set_meeting_status(id, "transcription_failed", None)
+        .unwrap();
+    save_pcm(&dir, id);
+    let plan = retry_plan(&store, id, dir.path()).unwrap();
+    assert!(plan.ok);
+    assert_eq!(plan.action, RetryAction::Retranscribe);
+}
+
+#[test]
+fn retry_plan_unrecoverable_when_no_utterances_and_no_audio() {
+    let dir = TestDir::new();
+    let (store, id) = seed();
+    store
+        .set_meeting_status(id, "transcription_failed", None)
+        .unwrap();
+    let plan = retry_plan(&store, id, dir.path()).unwrap();
+    assert!(!plan.ok);
+    assert_eq!(plan.action, RetryAction::None);
+    assert_eq!(
+        plan.reason,
+        Some("No transcript and no saved audio remain for this meeting, so it cannot be retried.")
+    );
+}
+
+#[tokio::test]
+async fn retry_meeting_re_summarizes_a_summary_failed_meeting_via_the_fake_provider() {
+    let dir = TestDir::new();
+    let (store, id) = seed();
+    save_transcript(&store, id, None, "ship on friday");
+    set_guild_config(
+        &store,
+        "g",
+        json!({"summarizerProvider": "fake"}).as_object().unwrap(),
+    )
+    .unwrap();
+
+    let result = retry_meeting(
+        &store,
+        id,
+        RetryOptions {
+            data_dir: dir.path(),
+            env: &Env::default(),
+            stt_env: &SttEnv::default(),
+            deliver: None,
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        json!(result),
+        json!({"ok": true, "action": "resummarize", "status": "done"})
+    );
+    assert_eq!(store.get_meeting(id).unwrap().unwrap().status, "done");
+    let summary = store.get_summary(id).unwrap().unwrap();
+    assert_eq!(summary.notes["tldr"], "Fake summary.");
+    assert!(summary.timings.is_null());
+}
+
+#[test]
+fn retryable_statuses_covers_the_failure_states() {
+    assert_eq!(
+        RETRYABLE_STATUSES,
+        [
+            "transcription_failed",
+            "summary_failed",
+            "processing",
+            "recording"
+        ]
+    );
+    assert!(!RETRYABLE_STATUSES.contains(&"done"));
+}
+
+#[tokio::test]
+async fn retry_meeting_missing_meeting_omits_status_and_empty_from_json() {
+    let dir = TestDir::new();
+    let (store, id) = seed();
+    let result = retry_meeting(
+        &store,
+        id + 1,
+        RetryOptions {
+            data_dir: dir.path(),
+            env: &Env::default(),
+            stt_env: &SttEnv::default(),
+            deliver: None,
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        json!(result),
+        json!({"ok": false, "action": "none", "reason": "Meeting not found."})
+    );
+}
+
+#[tokio::test]
+async fn retry_meeting_preserves_processing_status_if_summarizer_creation_fails() {
+    let dir = TestDir::new();
+    let (store, id) = seed();
+    save_transcript(&store, id, None, "existing");
+    set_guild_config(
+        &store,
+        "g",
+        json!({"summarizerProvider": "openai"}).as_object().unwrap(),
+    )
+    .unwrap();
+
+    let error = retry_meeting(
+        &store,
+        id,
+        RetryOptions {
+            data_dir: dir.path(),
+            env: &Env::default(),
+            stt_env: &SttEnv::default(),
+            deliver: None,
+        },
+    )
+    .await
+    .unwrap_err();
+    assert!(error.message.contains("OPENAI_API_KEY"));
+    assert_eq!(store.get_meeting(id).unwrap().unwrap().status, "processing");
+}
+
+#[tokio::test]
+async fn summarize_saved_transcript_replaces_the_summary_without_changing_status() {
+    let (store, id) = seed();
+    save_transcript(&store, id, Some(true), "already stored");
+    store
+        .save_summary(
+            id,
+            &json!({"tldr":"old"}),
+            &json!([]),
+            None,
+            None,
+            Some(&json!({"tracks": 4})),
+        )
+        .unwrap();
+    let result = summarize_saved_transcript(&store, id, &fake_cfg(), &Env::default())
+        .await
+        .unwrap();
+    assert_eq!(result.notes.tldr, "Fake summary.");
+    assert_eq!(
+        store.get_meeting(id).unwrap().unwrap().status,
+        "summary_failed"
+    );
+    let summary = store.get_summary(id).unwrap().unwrap();
+    assert_eq!(summary.notes["tldr"], "Fake summary.");
+    assert!(summary.timings.is_null());
+}
+
+#[tokio::test]
+async fn retranscribing_keeps_pcm_on_failure_and_removes_it_after_empty_success() {
+    let dir = TestDir::new();
+    let (store, id) = seed();
+    let audio = save_pcm(&dir, id);
+    set_guild_config(
+        &store,
+        "g",
+        json!({
+            "summarizerProvider": "fake",
+            "sttProvider": "openai",
+        })
+        .as_object()
+        .unwrap(),
+    )
+    .unwrap();
+    let server = TestServer::transcriptions(json!({"text": " "})).await;
+
+    let mut stt_env = SttEnv {
+        openai_base_url: Some(&server.base_url),
+        ..SttEnv::default()
+    };
+    let env = Env::default();
+    let result = retry_meeting(
+        &store,
+        id,
+        RetryOptions {
+            data_dir: dir.path(),
+            env: &env,
+            stt_env: &stt_env,
+            deliver: None,
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        json!(result),
+        json!({
+            "ok": false, "action": "retranscribe", "status": "transcription_failed",
+            "reason": "Transcription failed — the STT sidecar may be down or unreachable. (All 1 track(s) failed transcription)",
+        })
+    );
+    assert!(audio.join("u1_0.pcm").exists());
+    assert!(!audio.join("u1_0.wav").exists());
+
+    stt_env.openai_api_key = Some(super::SYNTHETIC_AUTH);
+    let result = retry_meeting(
+        &store,
+        id,
+        RetryOptions {
+            data_dir: dir.path(),
+            env: &env,
+            stt_env: &stt_env,
+            deliver: None,
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        json!(result),
+        json!({"ok": true, "action": "retranscribe", "status": "empty", "empty": true})
+    );
+    assert!(!audio.exists());
+    assert_eq!(
+        store
+            .get_meeting(id)
+            .unwrap()
+            .unwrap()
+            .transcription_complete,
+        Some(1)
+    );
+    assert!(store.get_summary(id).unwrap().is_none());
+}

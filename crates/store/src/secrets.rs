@@ -39,6 +39,10 @@ impl Settings {
             stt_url,
         }
     }
+
+    pub fn discord_token(&self) -> &str {
+        &self.discord_token
+    }
 }
 
 impl Default for Settings {
@@ -104,7 +108,7 @@ pub fn connection_status(env: &Settings) -> ConnectionStatus {
     };
     ConnectionStatus {
         discord_token: Presence {
-            set: !env.discord_token.is_empty(),
+            set: !env.discord_token().is_empty(),
         },
         discord_client_id: status(&env.discord_client_id),
         stt_url: status(&env.stt_url),

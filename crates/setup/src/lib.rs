@@ -1,0 +1,239 @@
+mod catalog;
+pub mod javascript;
+
+use serde::Serialize;
+use serde_json::{Map, Value};
+use stt_client::{STT_PROVIDERS, SttEnv, stt_provider_ready};
+use summarizers::{
+    DEFAULT_MODELS, Env, LANGUAGE_CODES, SUMMARY_LANGUAGE_VALUES, SUPPORTED_PROVIDERS,
+};
+
+pub use catalog::{COMMAND_CATALOG, Command};
+pub use stt_client::available_stt_providers;
+
+use javascript::{js_string, js_trim, js_truthy};
+
+pub const WHISPER_MODELS: &[&str] = STT_PROVIDERS[0].models;
+
+#[derive(Debug, Serialize)]
+pub struct AvailableProvider {
+    pub provider: &'static str,
+    pub ok: bool,
+    pub missing: &'static str,
+}
+
+fn provider_status(provider: &'static str, env: &Env) -> AvailableProvider {
+    let (value, missing) = match provider {
+        "gemini" => (env.gemini.api_key.as_deref(), "GEMINI_API_KEY"),
+        "openai" => (env.openai.api_key.as_deref(), "OPENAI_API_KEY"),
+        "opencode" => (env.opencode.api_key.as_deref(), "OPENCODE_API_KEY"),
+        "openrouter" => (env.openrouter.api_key.as_deref(), "OPENROUTER_API_KEY"),
+        "ollama" => (Some(env.ollama_url.as_str()), "OLLAMA_URL"),
+        _ => unreachable!("provider must be in SUPPORTED_PROVIDERS"),
+    };
+    AvailableProvider {
+        provider,
+        ok: value.is_some_and(|v| !v.is_empty()),
+        missing,
+    }
+}
+
+pub fn available_providers(env: &Env) -> Vec<AvailableProvider> {
+    SUPPORTED_PROVIDERS
+        .iter()
+        .map(|p| provider_status(p, env))
+        .collect()
+}
+
+fn check_provider(value: &Value, env: &Env, fallback: bool) -> Result<&'static str, String> {
+    let kind = if fallback {
+        "fallback provider"
+    } else {
+        "provider"
+    };
+    let choices = if fallback { ", none" } else { "" };
+    let provider = SUPPORTED_PROVIDERS
+        .iter()
+        .copied()
+        .find(|p| Some(*p) == value.as_str())
+        .ok_or_else(|| {
+            format!(
+                "Unknown {kind} \"{}\". Use one of: {}{choices}.",
+                js_string(value),
+                SUPPORTED_PROVIDERS.join(", ")
+            )
+        })?;
+    let status = provider_status(provider, env);
+    if !status.ok {
+        let suffix = if fallback { " as fallback" } else { "" };
+        return Err(format!(
+            "Cannot use {provider}{suffix}: {} is not set in .env.",
+            status.missing
+        ));
+    }
+    Ok(provider)
+}
+
+fn check_stt_model(model: &Value, provider: &str) -> Result<(), String> {
+    let models = STT_PROVIDERS
+        .iter()
+        .find(|p| p.provider == provider)
+        .map_or(&[][..], |p| p.models);
+    if provider != "sidecar" && !model.as_str().is_some_and(|m| models.contains(&m)) {
+        return Err(format!(
+            "Invalid {provider} model. Use one of: {}.",
+            models.join(", ")
+        ));
+    }
+    Ok(())
+}
+
+pub fn validate_setup(
+    input: &Value,
+    env: &Env,
+    stt_env: &SttEnv<'_>,
+    env_stt_provider: Option<&str>,
+) -> Result<Map<String, Value>, String> {
+    let mut patch = Map::new();
+    if let Some(provider) = input.get("provider") {
+        patch.insert(
+            "summarizerProvider".into(),
+            check_provider(provider, env, false)?.into(),
+        );
+        if js_truthy(&input["model"]) {
+            patch.insert("summarizerModel".into(), input["model"].clone());
+        }
+    }
+
+    if let Some(fallback) = input.get("fallbackProvider") {
+        let (provider, model) =
+            if fallback.is_null() || matches!(fallback.as_str(), Some("" | "none")) {
+                (Value::Null, Value::Null)
+            } else {
+                let provider = check_provider(fallback, env, true)?;
+                let model = if js_truthy(&input["fallbackModel"]) {
+                    input["fallbackModel"].clone()
+                } else {
+                    DEFAULT_MODELS
+                        .iter()
+                        .find(|(p, _)| *p == provider)
+                        .map_or(Value::Null, |(_, m)| (*m).into())
+                };
+                (provider.into(), model)
+            };
+        patch.insert("summarizerFallbackProvider".into(), provider);
+        patch.insert("summarizerFallbackModel".into(), model);
+    } else if let Some(model) = input.get("fallbackModel") {
+        patch.insert(
+            "summarizerFallbackModel".into(),
+            if js_truthy(model) {
+                model.clone()
+            } else {
+                Value::Null
+            },
+        );
+    }
+
+    check_choice(
+        input,
+        &mut patch,
+        "whisperModel",
+        "whisperModel",
+        "whisper model",
+        WHISPER_MODELS,
+    )?;
+
+    let stt_model = input.get("sttModel").filter(|m| !m.is_null());
+    if let Some(provider) = input.get("sttProvider") {
+        let provider_name = provider
+            .as_str()
+            .filter(|p| STT_PROVIDERS.iter().any(|entry| entry.provider == *p))
+            .ok_or_else(|| {
+                let names = STT_PROVIDERS.map(|p| p.provider);
+                format!(
+                    "Unknown STT provider \"{}\". Use one of: {}.",
+                    js_string(provider),
+                    names.join(", ")
+                )
+            })?;
+        let status = stt_provider_ready(provider_name, stt_env);
+        if !status.ok {
+            return Err(format!(
+                "Cannot use {provider_name} STT: {} is not set in .env.",
+                status.missing.unwrap()
+            ));
+        }
+        patch.insert("sttProvider".into(), provider.clone());
+        if let Some(model) = stt_model.filter(|_| provider_name != "sidecar") {
+            check_stt_model(model, provider_name)?;
+            patch.insert("sttModel".into(), model.clone());
+        }
+    } else if let Some(model) = stt_model {
+        let provider = env_stt_provider
+            .filter(|p| !p.is_empty())
+            .or_else(|| input["currentSttProvider"].as_str())
+            .unwrap_or("sidecar");
+        check_stt_model(model, provider)?;
+        patch.insert("sttModel".into(), model.clone());
+    }
+
+    if let Some(channel) = input.get("notesChannelId") {
+        patch.insert("notesChannelId".into(), channel.clone());
+    }
+    for field in ["useThread", "autoJoin"] {
+        if let Some(value) = input.get(field) {
+            patch.insert(field.into(), js_truthy(value).into());
+        }
+    }
+    check_choice(
+        input,
+        &mut patch,
+        "language",
+        "language",
+        "language",
+        LANGUAGE_CODES,
+    )?;
+    check_choice(
+        input,
+        &mut patch,
+        "summary_language",
+        "summaryLanguage",
+        "summary language",
+        SUMMARY_LANGUAGE_VALUES,
+    )?;
+
+    if let Some(prompt) = input.get("summaryPrompt") {
+        let value = if prompt.is_null() {
+            Value::Null
+        } else {
+            let prompt = prompt
+                .as_str()
+                .map(js_trim)
+                .filter(|p| !p.is_empty() && p.encode_utf16().count() <= 20_000)
+                .ok_or("Summary prompt must be non-empty text of at most 20,000 characters.")?;
+            prompt.into()
+        };
+        patch.insert("summaryPrompt".into(), value);
+    }
+    Ok(patch)
+}
+
+fn check_choice(
+    input: &Value,
+    patch: &mut Map<String, Value>,
+    field: &str,
+    key: &str,
+    label: &str,
+    values: &[&str],
+) -> Result<(), String> {
+    if let Some(value) = input.get(field) {
+        if !value.as_str().is_some_and(|s| values.contains(&s)) {
+            return Err(format!(
+                "Invalid {label}. Use one of: {}.",
+                values.join(", ")
+            ));
+        }
+        patch.insert(key.into(), value.clone());
+    }
+    Ok(())
+}

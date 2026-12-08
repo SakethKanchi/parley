@@ -21,13 +21,14 @@ use songbird::{
 use tokio::{
     sync::{Mutex as AsyncMutex, mpsc, oneshot},
     task::JoinHandle,
-    time::{MissedTickBehavior, interval, timeout, timeout_at},
+    time::{MissedTickBehavior, interval, sleep, timeout, timeout_at},
 };
 
 use capture::Receiver;
 use heal::HealLimit;
 
 const JOIN_TIMEOUT: Duration = Duration::from_secs(25);
+const JOIN_RETRY_DELAY: Duration = Duration::from_millis(250);
 const WATCH_INTERVAL: Duration = Duration::from_millis(100);
 
 /// Configure the voice manager before registering it with the Discord client.
@@ -276,7 +277,7 @@ impl Connection {
     async fn join(&mut self) -> Result<(), JoinError> {
         let result = timeout(JOIN_TIMEOUT, async {
             let handle = self.voice.get_or_insert(self.lease.guild);
-            let join = {
+            {
                 let mut call = handle.lock().await;
                 if call.current_channel().is_some() {
                     return Err(JoinError::AlreadyConnected);
@@ -295,9 +296,14 @@ impl Connection {
                 ] {
                     call.add_global_event(event.into(), self.receiver.clone());
                 }
-                call.join(self.channel).await?
-            };
-            join.await.map_err(JoinError::from)
+            }
+            let channel = self.channel;
+            retry_dropped_join(|| async {
+                let join = handle.lock().await.join(channel).await?;
+                join.await
+            })
+            .await
+            .map_err(JoinError::from)
         })
         .await;
         result.unwrap_or(Err(JoinError::Timeout))
@@ -367,9 +373,90 @@ impl Connection {
     }
 }
 
+async fn retry_dropped_join<T, F>(mut join: impl FnMut() -> F) -> Result<T, SongbirdJoinError>
+where
+    F: Future<Output = Result<T, SongbirdJoinError>>,
+{
+    for _ in 0..3 {
+        match join().await {
+            // A delayed leave update can clear the pending join on this Call.
+            Err(SongbirdJoinError::Dropped) => sleep(JOIN_RETRY_DELAY).await,
+            result => return result,
+        }
+    }
+    join().await
+}
+
 #[cfg(test)]
 mod tests {
+    use std::num::NonZeroU64;
+
+    use songbird::{
+        id::UserId,
+        shards::{Shard, VoiceUpdate},
+    };
+
     use super::*;
+
+    struct TestShard(mpsc::UnboundedSender<Option<ChannelId>>);
+
+    #[async_trait::async_trait]
+    impl VoiceUpdate for TestShard {
+        async fn update_voice_state(
+            &self,
+            _: GuildId,
+            channel: Option<ChannelId>,
+            _: bool,
+            _: bool,
+        ) -> Result<(), SongbirdJoinError> {
+            self.0.send(channel).unwrap();
+            Ok(())
+        }
+    }
+
+    #[tokio::test]
+    async fn retries_join_cancelled_by_delayed_leave_update() {
+        let channel = ChannelId(NonZeroU64::MIN);
+        let (tx, mut requests) = mpsc::unbounded_channel();
+        let call = AsyncMutex::new(Call::new(
+            GuildId(NonZeroU64::MIN),
+            Shard::Generic(Arc::new(TestShard(tx))),
+            UserId(NonZeroU64::MIN),
+        ));
+        {
+            let mut call = call.lock().await;
+            call.leave().await.unwrap();
+            call.mute(true).await.unwrap();
+            call.deafen(false).await.unwrap();
+        }
+
+        let join = retry_dropped_join(|| async {
+            let join = call.lock().await.join_gateway(channel).await?;
+            join.await
+        });
+        let gateway = async {
+            for _ in 0..3 {
+                assert_eq!(requests.recv().await, Some(None));
+            }
+            for _ in 0..3 {
+                assert_eq!(requests.recv().await, Some(Some(channel)));
+                call.lock()
+                    .await
+                    .update_state::<ChannelId>(String::new(), None);
+            }
+            assert_eq!(requests.recv().await, Some(Some(channel)));
+            let mut call = call.lock().await;
+            call.update_state("joined".into(), Some(channel));
+            call.update_server("voice.invalid".into(), String::new());
+        };
+        let (result, ()) = timeout(Duration::from_secs(5), async {
+            tokio::join!(join, gateway)
+        })
+        .await
+        .unwrap();
+        assert_eq!(result.unwrap().channel_id, channel);
+        assert!(requests.try_recv().is_err());
+    }
 
     #[test]
     fn songbird_config_decodes_mono_16_khz() {

@@ -1,19 +1,10 @@
-use std::path::PathBuf;
-
 use futures_util::{StreamExt, stream};
+use pcm_track::Track;
 use store::{UtteranceContent, config::GuildConfig};
 use stt_client::{SttConfig, TranscribeOptions, Transcriber, resolve_stt_model};
 use tokio::fs;
 
 use crate::{Error, Result, convert_pcm_to_wav, is_js_whitespace, pcm_duration_ms};
-
-#[derive(Debug)]
-pub struct Track {
-    pub user_id: String,
-    pub display_name: String,
-    pub start_ms: i64,
-    pub pcm_path: PathBuf,
-}
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct TrackFailure {
@@ -49,24 +40,24 @@ pub(super) async fn transcribe_with_limit(
 ) -> Transcription {
     let model = resolve_stt_model(&stt_config(cfg), None);
     let language = cfg.language.as_deref();
-    let tasks = tracks.iter().enumerate().map(|(index, track)| async move {
+    let tasks = (0..tracks.len()).map(|index| async move {
         let opts = TranscribeOptions { model, language };
         (
             index,
-            track,
-            transcribe_track(track, transcriber, opts).await,
+            transcribe_track(&tracks[index], transcriber, opts).await,
         )
     });
     let mut tasks = stream::iter(tasks).buffer_unordered(limit.max(1));
 
     let mut result = Transcription::default();
     let mut utterances = Vec::new();
-    while let Some((index, track, outcome)) = tasks.next().await {
+    while let Some((index, outcome)) = tasks.next().await {
+        let track = &tracks[index];
         match outcome {
             Ok(Some(utterance)) => utterances.push((index, utterance)),
             Ok(None) => {}
             Err(error) => result.failures.push(TrackFailure {
-                user_id: track.user_id.clone(),
+                user_id: track.user_id.to_string(),
                 display_name: track.display_name.clone(),
                 error: error.message,
             }),
@@ -96,6 +87,8 @@ async fn transcribe_track(
     if track.pcm_path.extension().is_none_or(|ext| ext != "pcm") {
         return Err(Error::new("Track file must have a .pcm extension."));
     }
+    let start_ms = i64::try_from(track.start_ms)
+        .map_err(|_| Error::new("PCM track start time exceeds SQLite's integer range."))?;
     let wav = track.pcm_path.with_extension("wav");
     let outcome = async {
         convert_pcm_to_wav(&track.pcm_path, &wav).await?;
@@ -118,12 +111,12 @@ async fn transcribe_track(
             } else {
                 floor
             };
-            track.start_ms.saturating_add(rounded as i64)
+            start_ms.saturating_add(rounded as i64)
         });
         Ok(Some(UtteranceContent {
-            user_id: Some(track.user_id.clone()),
+            user_id: Some(track.user_id.to_string()),
             display_name: Some(track.display_name.clone()),
-            start_ms: Some(track.start_ms),
+            start_ms: Some(start_ms),
             end_ms,
             text: Some(text.to_owned()),
         }))

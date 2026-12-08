@@ -1,0 +1,244 @@
+use std::{path::Path, process::Command, sync::Arc};
+
+use axum::Router;
+use serde_json::json;
+use serenity::all::{ChannelId, HttpBuilder};
+use setup::validate_setup;
+use stt_client::SttEnv;
+use summarizers::Env;
+use tokio::{net::TcpListener, task::JoinHandle};
+
+use super::*;
+use crate::meetings::MeetingManager;
+
+pub(super) fn node_golden(name: &str) -> Value {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let output = root.join(format!(
+        "target/discord-bot/goldens-{name}-{}",
+        std::process::id()
+    ));
+    let status = Command::new("node")
+        .arg(root.join("test/fixtures/discord-bot/generate-goldens"))
+        .arg(&output)
+        .env_clear()
+        .envs(std::env::var_os("PATH").map(|path| ("PATH", path)))
+        .env("DATA_DIR", &output)
+        .env("DOTENV_CONFIG_QUIET", "true")
+        .current_dir(root.join("target"))
+        .status()
+        .expect("run Node Discord bot golden generator");
+    assert!(status.success(), "generate {name} golden");
+    serde_json::from_slice(&std::fs::read(output.join(format!("{name}.json"))).unwrap()).unwrap()
+}
+
+pub(crate) struct LocalServer {
+    pub(crate) base_url: String,
+    task: JoinHandle<()>,
+}
+
+impl LocalServer {
+    pub(crate) async fn new(router: Router) -> Self {
+        let listener = TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0))
+            .await
+            .unwrap();
+        let base_url = format!("http://{}", listener.local_addr().unwrap());
+        let task = tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+        Self { base_url, task }
+    }
+
+    pub(crate) fn discord_http(&self) -> Http {
+        HttpBuilder::new("local-fixture")
+            .ratelimiter_disabled(true)
+            .proxy(&self.base_url)
+            .build()
+    }
+}
+
+impl Drop for LocalServer {
+    fn drop(&mut self) {
+        self.task.abort();
+    }
+}
+
+pub(super) fn interaction(
+    kind: u8,
+    name: &str,
+    guild: Option<&str>,
+    options: Value,
+) -> Interaction {
+    serde_json::from_value(json!({
+        "type": kind, "id": "1", "application_id": "2", "channel_id": "20",
+        "guild_id": guild, "token": "local-fixture", "version": 1, "locale": "en-US",
+        "entitlements": [], "attachment_size_limit": 1_000_000,
+        "data": { "id": "3", "name": name, "type": 1, "options": options },
+    }))
+    .unwrap()
+}
+
+#[test]
+fn every_command_and_finalize_reply_matches_node_golden() {
+    let golden = node_golden("replies");
+    let store = Arc::new(Store::open(":memory:").unwrap());
+    let started = "2026-06-04T10:00:00.000Z";
+    let id = store
+        .create_meeting(Some("10"), Some("20"), Some("Ops"), Some(started))
+        .unwrap();
+    store.add_attendee(id, Some("30"), Some("Alice")).unwrap();
+    store
+        .add_utterance(
+            id,
+            &store::UtteranceContent {
+                user_id: Some("30".into()),
+                display_name: Some("Alice".into()),
+                start_ms: Some(1000),
+                end_ms: Some(2000),
+                text: Some("Ship the plan.".into()),
+            },
+        )
+        .unwrap();
+    store.save_summary(id,
+        &json!({"title": "Launch", "tldr": "Ready to ship.", "topics": [], "decisions": ["Ship"], "openQuestions": [], "actionItems": []}),
+        &json!([{"displayName": "Alice", "ms": 1000, "words": 3, "pct": 100}]), Some("synthetic"), Some(started), None,
+    ).unwrap();
+    store.set_meeting_status(id, "done", Some(started)).unwrap();
+    let meeting = store.get_meeting(id).unwrap().unwrap();
+    let summary = store.get_summary(id).unwrap().unwrap();
+    let recent = store.list_recent("10", Some(10)).unwrap();
+    let notes = replies::summary(&meeting, &summary);
+    let manager = MeetingManager::new(Arc::clone(&store), |_, _| unreachable!());
+    manager
+        .start(
+            (GuildId::new(11), ChannelId::new(21)),
+            "Other guild".into(),
+            Vec::new(),
+            |_| Ok(Box::new(|| unreachable!())),
+        )
+        .unwrap();
+    let env = Env::default();
+    let invalid = validate_setup(
+        &json!({"provider": "invalid"}),
+        &env,
+        &SttEnv::default(),
+        None,
+    )
+    .unwrap_err();
+    let patch = validate_setup(
+        &json!({"autoJoin": false, "language": "de"}),
+        &env,
+        &SttEnv::default(),
+        None,
+    )
+    .unwrap();
+    let cfg = set_guild_config(&store, "10", &patch).unwrap();
+    let hits = store.search_utterances("10", "plan").unwrap();
+    let actual = json!({
+        "joinNoVoice": [replies::JOIN_VOICE_FIRST],
+        "joinStarted": [replies::RECORDING_STARTED],
+        "joinActive": [replies::ALREADY_RECORDING],
+        "joinOtherChannel": [replies::OTHER_CHANNEL],
+        "joinConnectMissing": [replies::interaction_error(&replies::voice_permission("Connect"))],
+        "joinSpeakMissing": [replies::interaction_error(&replies::voice_permission("Speak"))],
+        "joinTimeout": [replies::interaction_error(&replies::voice_connection_error(&voice_capture::JoinError::Timeout))],
+        "leaveInactive": [replies::NOT_RECORDING_HERE],
+        "leaveStopped": [replies::STOPPED],
+        "summaryMissing": [replies::NO_SUMMARY],
+        "summary": notes,
+        "postMissing": [replies::NO_SUMMARY],
+        "postThread": [replies::posted(id, Some(ChannelId::new(99)))],
+        "postChannel": [replies::posted(id, None)],
+        "postContents": notes,
+        "statusIdle": [replies::status(&[], &recent)],
+        "statusOtherGuild": [replies::status(&manager.list_active(), &recent)],
+        "statusEmpty": [replies::status(&[], &[])],
+        "history": [replies::history(&recent)],
+        "historyEmpty": [replies::history(&[])],
+        "raw": replies::raw(&store, &meeting).unwrap(),
+        "rawMissing": [replies::NO_MEETING],
+        "search": [replies::search("plan", &hits)],
+        "searchMissing": [replies::search("missing", &[])],
+        "setupInvalid": [replies::setup_invalid(&invalid)],
+        "setupUpdated": [replies::setup_updated(&cfg).unwrap()],
+        "deliveryFailed": [replies::delivery_failed(id, "Missing Permissions")],
+        "meetingFailed": [replies::meeting_failed(id, "STT unavailable")],
+    });
+    assert_eq!(
+        golden["meetingFailedNode"][0]
+            .as_str()
+            .unwrap()
+            .lines()
+            .next(),
+        actual["meetingFailed"][0].as_str().unwrap().lines().next()
+    );
+    assert_ne!(golden["meetingFailedNode"], actual["meetingFailed"]);
+    for (key, value) in actual.as_object().unwrap() {
+        assert_eq!(*value, golden[key], "{key}");
+    }
+    assert_eq!(
+        actual.as_object().unwrap().len() + 1,
+        golden.as_object().unwrap().len()
+    );
+}
+
+#[tokio::test]
+async fn setup_saves_config_and_sends_no_fallback_if_its_reply_fails() {
+    use axum::{Json, http::StatusCode, routing::post};
+    use songbird::Songbird;
+
+    let (sent, mut requests) = tokio::sync::mpsc::unbounded_channel();
+    let router = Router::new().route(
+        "/api/v10/interactions/1/local-fixture/callback",
+        post(move |Json(body): Json<Value>| {
+            let sent = sent.clone();
+            async move {
+                sent.send(body).unwrap();
+                (
+                    StatusCode::BAD_REQUEST,
+                    Json(json!({"code": 50035, "message": "Invalid Form Body"})),
+                )
+            }
+        }),
+    );
+    let server = LocalServer::new(router).await;
+    let store = Arc::new(Store::open(":memory:").unwrap());
+    let bot = Bot::new(
+        Arc::clone(&store),
+        std::path::PathBuf::new(),
+        Arc::new(crate::BotConfig::default()),
+        Songbird::serenity_from_config(voice_capture::songbird_config()),
+        crate::gateway::GatewayConfig {
+            speaker_bots: Arc::default(),
+            debug_voice: false,
+            lifecycle: Arc::new(std::sync::Mutex::new(crate::controller::Lifecycle {
+                state: "stopped",
+                error: None,
+                user: None,
+            })),
+            http: Arc::new(server.discord_http()),
+        },
+    );
+    handle(
+        &bot,
+        &server.discord_http(),
+        interaction(
+            2,
+            "setup",
+            Some("10"),
+            json!([{"name": "autojoin", "type": 5, "value": false}]),
+        ),
+    )
+    .await;
+    assert_eq!(
+        get_guild_config(&store, "10").unwrap().auto_join,
+        Some(false)
+    );
+    let sent = requests.try_recv().unwrap();
+    assert_eq!(sent["type"], 4);
+    assert_eq!(sent["data"]["flags"], 64);
+    assert!(
+        sent["data"]["content"]
+            .as_str()
+            .unwrap()
+            .starts_with("✅ Config updated:")
+    );
+    assert!(requests.try_recv().is_err());
+}

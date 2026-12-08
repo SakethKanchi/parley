@@ -15,7 +15,7 @@ use super::{TestDir, TestServer, fake_cfg, seed, utterance};
 fn save_pcm(dir: &TestDir, id: i64) -> std::path::PathBuf {
     let audio = dir.path().join("audio").join(id.to_string());
     fs::create_dir_all(&audio).unwrap();
-    fs::write(audio.join(pcm_track::pcm_name("u1", 0)), b"x").unwrap();
+    fs::write(audio.join(pcm_track::pcm_name("1", 0)), b"x").unwrap();
     audio
 }
 
@@ -94,6 +94,32 @@ fn retry_plan_retranscribe_when_pcm_exists_but_no_utterances() {
     let plan = retry_plan(&store, id, dir.path()).unwrap();
     assert!(plan.ok);
     assert_eq!(plan.action, RetryAction::Retranscribe);
+}
+
+#[tokio::test]
+async fn retry_rejects_a_noncanonical_pcm_user_id_before_changing_the_meeting() {
+    let dir = TestDir::new();
+    let (store, id) = seed();
+    let audio = save_pcm(&dir, id);
+    let malformed = audio.join("01_0.pcm");
+    fs::rename(audio.join("1_0.pcm"), &malformed).unwrap();
+
+    let error = retry_meeting(
+        &store,
+        id,
+        RetryOptions {
+            data_dir: dir.path(),
+            env: &Env::default(),
+            stt_env: &SttEnv::default(),
+            deliver: None,
+        },
+    )
+    .await
+    .unwrap_err();
+
+    assert_eq!(error.message, "Invalid PCM track user ID: 01_0.pcm");
+    assert_eq!(store.get_meeting(id).unwrap().unwrap().status, "recording");
+    assert!(malformed.exists());
 }
 
 #[test]
@@ -279,8 +305,8 @@ async fn retranscribing_keeps_pcm_on_failure_and_removes_it_after_empty_success(
             "reason": "Transcription failed — the STT sidecar may be down or unreachable. (All 1 track(s) failed transcription)",
         })
     );
-    assert!(audio.join("u1_0.pcm").exists());
-    assert!(!audio.join("u1_0.wav").exists());
+    assert!(audio.join("1_0.pcm").exists());
+    assert!(!audio.join("1_0.wav").exists());
 
     stt_env.openai_api_key = Some(super::SYNTHETIC_AUTH);
     let result = retry_meeting(

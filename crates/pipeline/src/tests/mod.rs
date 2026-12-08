@@ -59,9 +59,9 @@ impl TestDir {
                 let pcm_path = self.path().join(format!("{name}.pcm"));
                 fs::write(&pcm_path, [0; 32]).unwrap();
                 Track {
-                    user_id: format!("u{}", index + 1),
+                    user_id: index as u64 + 1,
                     display_name: (*name).into(),
-                    start_ms: index as i64 * 1000,
+                    start_ms: index as u64 * 1000,
                     pcm_path,
                 }
             })
@@ -80,7 +80,7 @@ fn seed() -> (Store, i64) {
     let id = store
         .create_meeting(Some("g"), Some("c"), Some("general"), Some(STARTED_AT))
         .unwrap();
-    store.add_attendee(id, Some("u1"), Some("Alice")).unwrap();
+    store.add_attendee(id, Some("1"), Some("Alice")).unwrap();
     (store, id)
 }
 

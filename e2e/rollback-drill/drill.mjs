@@ -1,23 +1,29 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import { copyFileSync, existsSync, mkdirSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { openDb } from '../../src/store/db.js';
 import { setGuildConfig } from '../../src/store/config.js';
 import { installUsers } from '../../src/store/users.js';
-import { fixturePassword, seedModern, startedAt } from '../../test/fixtures/store/seed.mjs';
+import { seedModern, startedAt } from '../../test/fixtures/store/seed.mjs';
 
 const guild = 'rollback-drill';
 const username = 'rollback-drill';
 const originalTask = 'do thing';
 const editedTask = 'Check the rollback';
+// Seeding runs in a separate process inside the container, so the password
+// is made once here and passed to it by name through the environment.
+const passwordVar = 'PARLEY_DRILL_PASSWORD';
 
 function seed(dbPath) {
   assert.ok(!existsSync(dbPath), 'Expected a new fixture database');
   seedModern(dbPath);
   const db = openDb(dbPath);
-  installUsers(db).createUser({ username, password: fixturePassword, isAdmin: true });
+  const password = process.env[passwordVar];
+  assert.ok(password, `${passwordVar} is required to seed`);
+  installUsers(db).createUser({ username, password, isAdmin: true });
   db.upsertGuild(guild, 'Rollback Drill');
   setGuildConfig(db, guild, {
     summarizerProvider: 'fake', summarizerModel: 'fixture',
@@ -37,6 +43,7 @@ function seed(dbPath) {
 async function run(rustImage, [docker, ...composeArgs]) {
   assert.ok(process.env.GITHUB_ACTIONS === 'true' && process.env.RUNNER_ENVIRONMENT === 'github-hosted',
     'The drill requires a GitHub-hosted Actions runner');
+  process.env[passwordVar] = randomBytes(24).toString('hex');
   const nodeImage = process.env.PARLEY_DRILL_IMAGE;
   let image = nodeImage;
   let base;
@@ -83,7 +90,7 @@ async function run(rustImage, [docker, ...composeArgs]) {
   }
 
   async function login() {
-    const response = await request('/auth/login', { method: 'POST', body: { username, password: fixturePassword } });
+    const response = await request('/auth/login', { method: 'POST', body: { username, password: process.env[passwordVar] } });
     const result = await response.json();
     assert.equal(result.user?.username, username);
     assert.equal(result.user?.isAdmin, true);
@@ -99,7 +106,7 @@ async function run(rustImage, [docker, ...composeArgs]) {
 
   const worktree = process.cwd();
   const seedOutput = compose([
-    'run', '--rm', '--no-deps', '-T', '--entrypoint', 'node',
+    'run', '--rm', '--no-deps', '-T', '--entrypoint', 'node', '-e', passwordVar,
     '-v', `${resolve(worktree, 'src/store')}:/fixture/src/store:ro`,
     '-v', `${resolve(worktree, 'test/fixtures')}:/fixture/test/fixtures:ro`,
     '-v', `${resolve(worktree, 'e2e/rollback-drill')}:/fixture/e2e/rollback-drill:ro`,

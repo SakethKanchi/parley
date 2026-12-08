@@ -27,6 +27,8 @@ export class TrackRegistry {
 // caller can record latecomers who joined after the meeting started.
 export function attachCapture({ connection, guild, audioDir, registry, now = () => Date.now(), onSpeaker = null }) {
   mkdirSync(audioDir, { recursive: true });
+  // A speaking turn leaves the registry before its PCM file closes.
+  const openOutputs = new Set();
 
   const onStart = (userId) => {
     // The whole body is guarded: this runs inside a Discord voice event
@@ -46,6 +48,8 @@ export function attachCapture({ connection, guild, audioDir, registry, now = () 
       const decoder = new prism.opus.Decoder({ rate: 16000, channels: 1, frameSize: 320 });
       const out = createWriteStream(pcmPath);
       opusStream.pipe(decoder).pipe(out);
+      openOutputs.add(out);
+      out.once('close', () => openOutputs.delete(out));
 
       const end = () => {
         try { out.end(); } catch { /* ignore */ }
@@ -77,13 +81,9 @@ export function attachCapture({ connection, guild, audioDir, registry, now = () 
     // + orphan .pcm + lost audio, since registry.list() was already snapshotted).
     async stopAll() {
       connection.receiver.speaking.off('start', onStart);
-      const actives = [...registry.active.values()];
-      await Promise.all(actives.map((t) => new Promise((resolve) => {
-        if (t.out.writableFinished) { resolve(); return; }
-        t.out.once('finish', resolve);
-        t.out.once('close', resolve);
-        t.end();
-      })));
+      const closing = Array.from(openOutputs, (out) => new Promise((resolve) => out.once('close', resolve)));
+      for (const track of registry.active.values()) track.end();
+      await Promise.all(closing);
     },
   };
 }

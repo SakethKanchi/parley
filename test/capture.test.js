@@ -70,18 +70,26 @@ test('stopAll detaches the speaking listener so post-stop speech is ignored', as
 
 test('onSpeaker fires for a member who first speaks (latecomer attendee capture)', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'parley-cap2-'));
+  let stopAll;
   try {
     const connection = fakeConnection();
     const guild = fakeGuild({ u9: { displayName: 'Latecomer', user: { bot: false } } });
     const { TrackRegistry } = await import('../src/voice/capture.js');
     const registry = new TrackRegistry();
     const seen = [];
-    attachCapture({ connection, guild, audioDir: dir, registry, onSpeaker: (id, name) => seen.push([id, name]) });
+    ({ stopAll } = attachCapture({ connection, guild, audioDir: dir, registry, onSpeaker: (id, name) => seen.push([id, name]) }));
 
     connection.receiver.speaking.emit('start', 'u9');
+    const { out } = registry.active.get('u9');
     await new Promise((r) => setImmediate(r));
     assert.deepEqual(seen, [['u9', 'Latecomer']]);
-  } finally { rmSync(dir, { recursive: true, force: true }); }
+    assert.equal(registry.isActive('u9'), false);
+    await stopAll();
+    assert.equal(out.closed, true);
+  } finally {
+    await stopAll?.();
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 // A throw while starting a track (e.g. the native opus module failing to load

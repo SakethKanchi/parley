@@ -1,4 +1,6 @@
+mod controller;
 mod openai;
+mod sidecar;
 
 use std::{fmt, path::Path};
 
@@ -6,7 +8,9 @@ use async_trait::async_trait;
 use reqwest::StatusCode;
 use serde::{Deserialize, Serialize};
 
+pub use controller::{SidecarController, SidecarLease};
 pub use openai::{OpenAiCompatibleTranscriber, normalize};
+pub use sidecar::{SidecarTranscriber, use_sidecar_lease};
 
 #[derive(Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Transcript {
@@ -175,7 +179,7 @@ pub fn available_stt_providers(env: &SttEnv<'_>) -> Vec<AvailableSttProvider> {
 
 pub fn get_stt(cfg: &SttConfig<'_>, env: &SttEnv<'_>) -> Result<Box<dyn Transcriber>, SttError> {
     match nonempty(cfg.stt_provider).unwrap_or("sidecar") {
-        "sidecar" => Err(SttError::new("The sidecar client is not built yet.")),
+        "sidecar" => Ok(Box::new(SidecarTranscriber::new(env.stt_url)?)),
         "openai" => Ok(Box::new(OpenAiCompatibleTranscriber::new(
             nonempty(env.openai_base_url).unwrap_or("https://api.openai.com/v1"),
             env.openai_api_key,

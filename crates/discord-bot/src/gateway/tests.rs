@@ -1,0 +1,238 @@
+use axum::{
+    Json, Router,
+    extract::Path as RoutePath,
+    http::StatusCode,
+    routing::{get, post},
+};
+use store::config::set_guild_config;
+use summarizers::ProviderConfig;
+use tokio::sync::mpsc;
+
+use super::*;
+use crate::commands::tests::LocalServer;
+
+const ROOM: Room = (GuildId::new(10), ChannelId::new(20));
+
+#[test]
+fn one_recording_per_guild_preserves_same_channel_duplicates() {
+    let bot = Bot::new(
+        Arc::new(Store::open(":memory:").unwrap()),
+        PathBuf::new(),
+        Arc::new(BotConfig::default()),
+        Songbird::serenity_from_config(voice_capture::songbird_config()),
+        GatewayConfig {
+            speaker_bots: Arc::default(),
+            debug_voice: false,
+            lifecycle: Arc::new(Mutex::new(Lifecycle {
+                state: "stopped",
+                error: None,
+                user: None,
+            })),
+            http: discord_http("local-fixture", ApplicationId::new(2)),
+        },
+    );
+    let pending = bot.reserve_join(ROOM).ok().unwrap();
+    assert_eq!(
+        bot.reserve_join(ROOM).err(),
+        Some(JoinOutcome::StartedOrDuplicate)
+    );
+    let other_channel = (ROOM.0, ChannelId::new(21));
+    assert_eq!(
+        bot.reserve_join(other_channel).err(),
+        Some(JoinOutcome::OtherChannel)
+    );
+    assert!(
+        bot.reserve_join((GuildId::new(11), ChannelId::new(22)))
+            .is_ok()
+    );
+    drop(pending);
+    assert!(bot.reserve_join(other_channel).is_ok());
+
+    bot.manager
+        .start(ROOM, "Ops".into(), Vec::new(), |_| {
+            Ok(Box::new(|| unreachable!()))
+        })
+        .unwrap();
+    assert_eq!(
+        bot.reserve_join(other_channel).err(),
+        Some(JoinOutcome::OtherChannel)
+    );
+}
+
+struct Finalized {
+    session: MeetingSession,
+    store: Arc<Store>,
+    pcm: PathBuf,
+    notices: Vec<(String, Value)>,
+}
+
+async fn process_fixture(
+    label: &str,
+    stt_status: StatusCode,
+    stt: Value,
+    notes_channel_missing: bool,
+) -> Finalized {
+    let (sent, mut requests) = mpsc::unbounded_channel();
+    let router = Router::new()
+        .route(
+            "/audio/transcriptions",
+            post(move || async move { (stt_status, Json(stt)) }),
+        )
+        .route(
+            "/api/v10/channels/{id}",
+            get(move |RoutePath(id): RoutePath<String>| async move {
+                let status = if notes_channel_missing && id == "21" {
+                    StatusCode::NOT_FOUND
+                } else {
+                    StatusCode::OK
+                };
+                (
+                    status,
+                    Json(json!({"id": id, "type": 0, "guild_id": "10", "name": "fixture"})),
+                )
+            }),
+        )
+        .route(
+            "/api/v10/channels/{id}/messages",
+            post(
+                move |RoutePath(id): RoutePath<String>, Json(body): Json<Value>| {
+                    let sent = sent.clone();
+                    async move {
+                        sent.send((id, body)).unwrap();
+                        (
+                            StatusCode::FORBIDDEN,
+                            Json(json!({"code": 50013, "message": "Missing Permissions"})),
+                        )
+                    }
+                },
+            ),
+        );
+    let server = LocalServer::new(router).await;
+    let http = Arc::new(server.discord_http());
+    let store = Arc::new(Store::open(":memory:").unwrap());
+    set_guild_config(&store, "10", json!({
+        "sttProvider": "openai", "summarizerProvider": "fake", "notesChannelId": "21", "useThread": false,
+    }).as_object().unwrap()).unwrap();
+    let config = BotConfig {
+        summarizers: summarizers::Env {
+            openai: ProviderConfig {
+                base_url: server.base_url.clone(),
+                api_key: Some("local-fixture".into()),
+            },
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    let manager = MeetingManager::new(Arc::clone(&store), |_, _| unreachable!());
+    let id = manager
+        .start(
+            ROOM,
+            "Ops".into(),
+            vec![(UserId::new(30), "Alice".into())],
+            |_| Ok(Box::new(|| unreachable!())),
+        )
+        .unwrap();
+    let audio_root = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!(
+        "../../target/discord-bot/finalize-{}-{label}",
+        std::process::id(),
+    ));
+    let directory = audio_root.join(id.to_string());
+    tokio::fs::create_dir_all(&directory).await.unwrap();
+    let pcm = directory.join("30_1000.pcm");
+    tokio::fs::write(&pcm, [0; 640]).await.unwrap();
+    let tracks = [Track {
+        user_id: 30,
+        start_ms: 1000,
+        display_name: "Alice".into(),
+        pcm_path: pcm.clone(),
+    }];
+    let session = manager.list_active().remove(0);
+    finalize(
+        &store,
+        &config,
+        &http,
+        &audio_root,
+        session.clone(),
+        &tracks,
+    )
+    .await
+    .unwrap();
+    let notices = std::iter::from_fn(|| requests.try_recv().ok()).collect();
+    Finalized {
+        session,
+        store,
+        pcm,
+        notices,
+    }
+}
+
+#[tokio::test]
+async fn empty_meeting_deletes_its_row_and_audio() {
+    let result = process_fixture("empty", StatusCode::OK, json!({"text": ""}), false).await;
+    assert!(
+        result
+            .store
+            .get_meeting(result.session.meeting_id)
+            .unwrap()
+            .is_none()
+    );
+    assert!(!result.pcm.exists());
+    assert!(result.notices.is_empty());
+}
+
+#[tokio::test]
+async fn transcription_failure_keeps_audio_and_notifies_the_notes_channel() {
+    let result = process_fixture(
+        "stt",
+        StatusCode::SERVICE_UNAVAILABLE,
+        json!({"error": "unavailable"}),
+        false,
+    )
+    .await;
+    let id = result.session.meeting_id;
+    assert_eq!(
+        result.store.get_meeting(id).unwrap().unwrap().status,
+        "transcription_failed"
+    );
+    assert!(result.pcm.exists());
+    let [(channel, notice)] = result.notices.as_slice() else {
+        panic!("expected one notice")
+    };
+    assert_eq!(channel, "21");
+    assert_eq!(
+        notice["content"],
+        replies::meeting_failed(
+            id,
+            "Transcription failed — the STT sidecar may be down or unreachable. (All 1 track(s) failed transcription)"
+        )
+    );
+}
+
+#[tokio::test]
+async fn delivery_failure_keeps_the_summary_and_notifies_the_origin_channel() {
+    let result = process_fixture(
+        "delivery",
+        StatusCode::OK,
+        json!({"text": "Ship it."}),
+        true,
+    )
+    .await;
+    let id = result.session.meeting_id;
+    assert_eq!(
+        result.store.get_meeting(id).unwrap().unwrap().status,
+        "done"
+    );
+    assert!(result.store.get_summary(id).unwrap().is_some());
+    assert!(!result.pcm.exists());
+    let [(channel, notice)] = result.notices.as_slice() else {
+        panic!("expected one notice")
+    };
+    assert_eq!(channel, "20");
+    assert_eq!(
+        notice["content"],
+        replies::delivery_failed(
+            id,
+            "Notes channel 21 is unreachable (deleted or missing access)."
+        )
+    );
+}

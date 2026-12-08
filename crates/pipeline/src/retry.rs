@@ -210,17 +210,23 @@ fn saved_tracks(store: &Store, id: i64, dir: &Path) -> Result<Vec<Track>> {
         let Some(parsed) = parse_pcm_name(name) else {
             return Err(Error::new(format!("Invalid PCM track name: {name}")));
         };
+        let user_id = parsed
+            .user_id
+            .parse::<u64>()
+            .ok()
+            .filter(|id| id.to_string() == parsed.user_id)
+            .ok_or_else(|| Error::new(format!("Invalid PCM track user ID: {name}")))?;
         let display_name = names
             .get(&parsed.user_id)
             .filter(|name| !name.is_empty())
             .cloned()
             .unwrap_or_else(|| parsed.user_id.clone());
-        let start_ms = i64::try_from(parsed.start_ms)
+        i64::try_from(parsed.start_ms)
             .map_err(|_| Error::new(format!("Invalid PCM track start time: {name}")))?;
         tracks.push(Track {
-            user_id: parsed.user_id,
+            user_id,
             display_name,
-            start_ms,
+            start_ms: parsed.start_ms,
             pcm_path,
         });
     }

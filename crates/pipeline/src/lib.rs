@@ -11,12 +11,13 @@ pub use orchestrator::{
     Delivery, ProcessOptions, ProcessResult, SavedSummary, process_meeting,
     summarize_saved_transcript,
 };
+pub use pcm_track::Track;
 pub use retry::{
     RETRYABLE_STATUSES, RetryAction, RetryOptions, RetryPlan, RetryResult, retry_meeting,
     retry_plan,
 };
 pub use summarize::{TalkTime, build_transcript, compute_talk_time, format_ms};
-pub use transcribe::{Track, TrackFailure, Transcription, transcribe_tracks};
+pub use transcribe::{TrackFailure, Transcription, transcribe_tracks};
 
 pub type Result<T> = std::result::Result<T, Error>;
 

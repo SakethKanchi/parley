@@ -87,7 +87,7 @@ async fn check_pcm_duration(model: &str) {
     let [utterance] = result.utterances.as_slice() else {
         panic!("expected one utterance")
     };
-    assert_eq!(utterance.user_id.as_deref(), Some("u1"));
+    assert_eq!(utterance.user_id.as_deref(), Some("1"));
     assert_eq!(utterance.display_name.as_deref(), Some("Alice"));
     assert_eq!(utterance.start_ms, Some(1000));
     assert_eq!(utterance.end_ms, Some(3500));
@@ -120,7 +120,7 @@ async fn transcribe_tracks_preserves_original_track_order_regardless_of_completi
     };
     let result = transcribe_tracks(&tracks, &cfg, &stt).await;
     assert_ne!(stt.finished.lock().unwrap()[0], "Alice");
-    assert_eq!(ids(&result.utterances), ["u1", "u2", "u3", "u4"]);
+    assert_eq!(ids(&result.utterances), ["1", "2", "3", "4"]);
 }
 
 #[tokio::test]
@@ -161,9 +161,9 @@ async fn transcribe_tracks_keeps_successful_tracks_when_some_tracks_fail_partial
     let tracks = dir.tracks(&["Alice", "Bad", "Cara"]);
     let stt = TestStt::replies([("Bad", Err("corrupt pcm"))]);
     let result = transcribe_tracks(&tracks, &GuildConfig::default(), &stt).await;
-    assert_eq!(ids(&result.utterances), ["u1", "u3"]);
+    assert_eq!(ids(&result.utterances), ["1", "3"]);
     assert_eq!(result.failures.len(), 1);
-    assert_eq!(result.failures[0].user_id, "u2");
+    assert_eq!(result.failures[0].user_id, "2");
     assert_eq!(result.failures[0].error, "corrupt pcm");
 }
 

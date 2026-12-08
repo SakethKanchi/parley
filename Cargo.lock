@@ -678,6 +678,29 @@ dependencies = [
 ]
 
 [[package]]
+name = "discord-bot"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "axum",
+ "chrono",
+ "delivery",
+ "futures-util",
+ "pipeline",
+ "serde",
+ "serde_json",
+ "serenity",
+ "setup",
+ "songbird",
+ "store",
+ "stt-client",
+ "summarizers",
+ "tokio",
+ "tracing",
+ "voice-capture",
+]
+
+[[package]]
 name = "discortp"
 version = "0.6.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"

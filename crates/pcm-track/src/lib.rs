@@ -2,12 +2,23 @@
 //! and `pipeline` (reads them). Node uses the same format (`src/voice/audio.js`),
 //! so either runtime can retry a meeting the other one recorded.
 
+use std::path::PathBuf;
+
 /// Tracks are raw PCM: signed 16-bit little-endian, 16 kHz, mono.
 pub const SAMPLE_RATE: u32 = 16_000;
 pub const CHANNELS: u16 = 1;
 pub const BITS_PER_SAMPLE: u16 = 16;
 pub const BLOCK_ALIGN: u16 = CHANNELS * BITS_PER_SAMPLE / 8;
 pub const BYTE_RATE: u32 = SAMPLE_RATE * BLOCK_ALIGN as u32;
+
+/// A finished speaking turn, recorded as raw PCM.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Track {
+    pub user_id: u64,
+    pub display_name: String,
+    pub start_ms: u64,
+    pub pcm_path: PathBuf,
+}
 
 /// A track's file name inside `audio/<meetingId>/`: `<userId>_<startMs>.pcm`.
 pub fn pcm_name(user_id: &str, start_ms: u64) -> String {
@@ -43,7 +54,7 @@ mod tests {
 
     // Port of test/audio.test.js "pcmName + parsePcmName roundtrip".
     #[test]
-    fn name_roundtrip() {
+    fn pcm_name_parse_pcm_name_roundtrip() {
         let name = pcm_name("123", 4567);
         assert_eq!(name, "123_4567.pcm");
         assert_eq!(

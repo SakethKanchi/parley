@@ -12,7 +12,8 @@ npm run e2e:voice -- --scenario fast-rejoin     # one scenario (repeat the flag 
 npm run e2e:voice -- --soak                     # only the 30-minute soak
 npm run e2e:voice -- --soak --soak-minutes 12   # a shorter soak (2 rejoins)
 npm run e2e:voice -- --runtime rust             # Rust recorder (E2E_RUST_BIN or target/release/parley)
-npm run e2e:voice -- --runtime rust-capture     # Rust capture spike; Node transcribes its audio
+npm run e2e:voice -- --runtime rust-capture     # Rust recorder example; Node transcribes its audio
+npm run e2e:voice -- --runtime rust-capture --keep-audio  # copy PCM before transcription
 npm run e2e:voice -- --repeat 3                 # run the chosen scenarios 3 times
 npm run e2e:voice -- --keep                     # keep the temp data dir for debugging
 ```
@@ -27,6 +28,11 @@ A scenario passes when each gated speaker's WER is at most 25% and at most 2% of
 words land on the wrong speaker (`--max-wer`, `--max-misattribution` override
 these). Reports and the recorder log go to `e2e/voice/reports/` (gitignored).
 The exit code is non-zero when any scenario fails.
+
+Build the capture-only recorder with `cargo build --release -p voice-capture
+--example e2e_recorder`. Its report includes PCM seconds and turn counts per
+speaker. With `--keep-audio`, the runner copies each scenario's tracks to
+`e2e/voice/reports/<run>-audio/<scenario>/` before transcription.
 
 ## One-time setup
 

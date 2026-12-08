@@ -2,8 +2,8 @@
 // Voice e2e runner: starts the recorder under test with the e2e bot token and a
 // throwaway DATA_DIR, plays each scenario through the feeder bots, waits for the
 // meeting to finish processing, and scores the transcripts in its database.
-// Usage: npm run e2e:voice -- [--scenario name ...] [--runtime node|rust-capture|rust] [--soak [--soak-minutes N]] [--repeat N]
-// rust-capture runs the capture-only Rust spike and transcribes its audio with
+// Usage: npm run e2e:voice -- [--scenario name ...] [--runtime node|rust-capture|rust] [--soak [--soak-minutes N]] [--repeat N] [--keep-audio]
+// rust-capture runs the Rust recorder example and transcribes its audio with
 // the Node pipeline (e2e/voice/transcribe.mjs), so only capture differs.
 import { spawn } from 'node:child_process';
 import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync, createWriteStream } from 'node:fs';
@@ -18,6 +18,7 @@ import { Feeders } from './feeders.mjs';
 import { SCENARIOS, soakScenario, expectedSpeech } from './scenarios.mjs';
 import { scoreMeeting, passes } from './score.mjs';
 import { sampleGroup, median, isHealLine, parseMemAvailableMb } from './memory.mjs';
+import { capturedAudio } from './captured-audio.mjs';
 
 const ROOT = new URL('../..', import.meta.url).pathname;
 const HERE = new URL('.', import.meta.url).pathname;
@@ -31,6 +32,7 @@ const { values: args } = parseArgs({ options: {
   'max-wer': { type: 'string', default: '0.25' },
   'max-misattribution': { type: 'string', default: '0.02' },
   keep: { type: 'boolean', default: false },
+  'keep-audio': { type: 'boolean', default: false },
   repeat: { type: 'string', default: '1' },
   'idle-seconds': { type: 'string', default: '20' },
   'min-free-mb': { type: 'string', default: '3000' },
@@ -56,7 +58,7 @@ function loadE2eEnv() {
 function recorderCommand(runtime) {
   if (runtime === 'node') return [process.execPath, [join(ROOT, 'src/index.js')]];
   if (runtime === 'rust' || runtime === 'rust-capture') {
-    const bin = process.env.E2E_RUST_BIN || join(ROOT, 'target/release', runtime === 'rust' ? 'parley' : 'capture-spike');
+    const bin = process.env.E2E_RUST_BIN || join(ROOT, 'target/release', runtime === 'rust' ? 'parley' : 'examples/e2e_recorder');
     if (!existsSync(bin)) throw new Error(`Rust recorder not found at ${bin}; build it or set E2E_RUST_BIN.`);
     return [bin, []];
   }
@@ -114,7 +116,7 @@ function transcribeCaptured(meetingId, dataDir) {
   });
 }
 
-async function runScenario(name, scenario, { feeders, dbPath, dataDir, references, recorder, memory }) {
+async function runScenario(name, scenario, { feeders, dbPath, dataDir, references, recorder, memory, keepAudioDir }) {
   const before = latestMeeting(dbPath)?.id ?? 0;
   const healsBefore = recorder.heals;
   memory.scenario = [];
@@ -131,10 +133,12 @@ async function runScenario(name, scenario, { feeders, dbPath, dataDir, reference
   // Wait for the recorder to finish transcribing (CPU transcription can take minutes).
   const deadline = Date.now() + 20 * 60_000;
   let meeting;
+  let audio = new Map();
   for (;;) {
     meeting = latestMeeting(dbPath);
     if (meeting && meeting.id > before && !['recording', 'processing'].includes(meeting.status)) break;
     if (args.runtime === 'rust-capture' && meeting?.id > before && meeting.status === 'processing' && meeting.ended_at) {
+      audio = await capturedAudio(join(dataDir, 'audio', String(meeting.id)), keepAudioDir && join(keepAudioDir, name));
       await transcribeCaptured(meeting.id, dataDir);
       continue;
     }
@@ -151,7 +155,12 @@ async function runScenario(name, scenario, { feeders, dbPath, dataDir, reference
   const peak = (k) => Math.round(Math.max(0, ...memory.scenario.map((s) => s[k])));
   return { name, about: scenario.about, meetingId: meeting.id, status: meeting.status, ok, ...score,
     heals: recorder.heals - healsBefore, peakRecorderMb: peak('recorderMb'), peakSidecarMb: peak('sidecarMb'),
-    perSpeaker: score.perSpeaker.map((p) => ({ ...p, feeder: speakers.find((s) => s.userId === p.userId).f, gated: !unscored.has(p.userId) })) };
+    perSpeaker: score.perSpeaker.map((p) => ({
+      ...p,
+      feeder: speakers.find((s) => s.userId === p.userId).f,
+      gated: !unscored.has(p.userId),
+      ...(args.runtime === 'rust-capture' && (audio.get(p.userId) ?? { pcmSeconds: 0, turns: 0 })),
+    })) };
 }
 
 function printTable(results) {
@@ -159,7 +168,8 @@ function printTable(results) {
     console.log(`\n${r.ok ? 'PASS' : 'FAIL'}  ${r.name}: ${r.about} (meeting ${r.meetingId}, ${r.status})`);
     console.log(`      misattributed words: ${(r.misattributionRate * 100).toFixed(1)}%, heals: ${r.heals}, peak RSS recorder ${r.peakRecorderMb} MB, sidecar ${r.peakSidecarMb} MB`);
     for (const p of r.perSpeaker) {
-      console.log(`      feeder ${p.feeder}: WER ${(p.wer * 100).toFixed(1)}%, ${p.recordedWords}/${p.referenceWords} words${p.gated ? '' : ' (not gated)'}`);
+      const audio = p.pcmSeconds === undefined ? '' : `, ${p.pcmSeconds.toFixed(2)} s PCM in ${p.turns} turns`;
+      console.log(`      feeder ${p.feeder}: WER ${(p.wer * 100).toFixed(1)}%, ${p.recordedWords}/${p.referenceWords} words${audio}${p.gated ? '' : ' (not gated)'}`);
     }
   }
 }
@@ -183,6 +193,7 @@ async function main() {
   const stamp = new Date().toISOString().replace(/[:.]/g, '-');
   const reportsDir = join(HERE, 'reports');
   mkdirSync(reportsDir, { recursive: true });
+  const keepAudioDir = args['keep-audio'] && join(reportsDir, `${stamp}-${args.runtime}-audio`);
   const dataDir = mkdtempSync(join(tmpdir(), 'parley-e2e-'));
   const dbPath = join(dataDir, 'meetings.db');
 
@@ -216,7 +227,7 @@ async function main() {
     phase = 'scenario';
     for (const [name, sc] of scenarios) {
       console.log(`running ${name}...`);
-      results.push(await runScenario(name, sc, { feeders, dbPath, dataDir, references, recorder, memory }));
+      results.push(await runScenario(name, sc, { feeders, dbPath, dataDir, references, recorder, memory, keepAudioDir }));
       await sleep(5000); // let the recorder settle before the next meeting
     }
   } finally {

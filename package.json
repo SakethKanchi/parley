@@ -6,6 +6,7 @@
   "main": "src/index.js",
   "scripts": {
     "start": "node --env-file=.env src/index.js",
+    "pretest": "node test/fixtures/store/golden.mjs --generate",
     "test": "node --env-file-if-exists=.env --test",
     "sidecar": "stt_sidecar/.venv/bin/python stt_sidecar/server.py",
     "e2e:voice": "node e2e/voice/run.mjs",

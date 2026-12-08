@@ -2289,6 +2289,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "parley"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "discord-bot",
+ "pipeline",
+ "regex",
+ "serde_json",
+ "serenity",
+ "setup",
+ "store",
+ "stt-client",
+ "summarizers",
+ "tokio",
+ "tracing-subscriber",
+ "web-api",
+]
+
+[[package]]
 name = "pastey"
 version = "0.2.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"

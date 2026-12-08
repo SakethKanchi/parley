@@ -18,17 +18,8 @@ async fn start_web_server_binds_127_0_0_1_and_serves_api_and_backfills_authed() 
             None,
         )
         .unwrap();
-    let (socket, app) = prepare_server(state, "127.0.0.1", 0, 10).await.unwrap();
-    let address = socket.local_addr().unwrap();
+    let (address, server) = crate::serve(state, "127.0.0.1", 0).await.unwrap();
     assert!(address.ip().is_loopback());
-    let server = tokio::spawn(async move {
-        axum::serve(
-            socket,
-            app.into_make_service_with_connect_info::<SocketAddr>(),
-        )
-        .await
-        .unwrap();
-    });
     let base = format!("http://{address}");
     let http = reqwest::Client::new();
     let login = || {
@@ -83,10 +74,11 @@ async fn start_web_server_binds_127_0_0_1_and_serves_api_and_backfills_authed() 
 async fn start_web_server_falls_back_to_the_next_port_when_preferred_is_in_use() {
     let taken = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
     let port = taken.local_addr().unwrap().port();
-    let (bound, _) = prepare_server(state().await, "127.0.0.1", port, 10)
+    let (address, server) = crate::serve(state().await, "127.0.0.1", port)
         .await
         .unwrap();
-    assert!(bound.local_addr().unwrap().port() > port);
+    assert!(address.port() > port);
+    server.abort();
 }
 
 #[tokio::test]

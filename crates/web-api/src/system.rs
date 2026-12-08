@@ -12,7 +12,7 @@ use setup::{
     validate_setup,
 };
 use store::{
-    config::{get_guild_config, set_guild_config},
+    config::{any_guild_uses_sidecar, get_guild_config, set_guild_config},
     secrets::{
         CONNECTION_SETTINGS, connection_status, is_secret_provider, secret_status, set_connection,
         set_provider_key,
@@ -98,13 +98,10 @@ async fn update_config(
             let result = if provider == "sidecar" {
                 sidecar.start().await
             } else {
-                let used = state.db(|db| Ok(db.with_connection(|conn| {
-                    Ok(conn.query_row(
-                        "SELECT NOT EXISTS (SELECT 1 FROM guild_config)
-                         OR EXISTS (SELECT 1 FROM guild_config WHERE COALESCE(stt_provider, 'sidecar') = 'sidecar')",
-                        [], |r| r.get::<_, bool>(0),
-                    )?)
-                })?)).await.unwrap_or(true);
+                let used = state
+                    .db(|db| Ok(any_guild_uses_sidecar(db)?))
+                    .await
+                    .unwrap_or(true);
                 if used {
                     Ok(Value::Null)
                 } else {

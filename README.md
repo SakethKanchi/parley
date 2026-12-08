@@ -83,7 +83,7 @@ python3 -m venv .venv
 cd ..
 ```
 
-Run `./parley` from the repository root so it can find `web/dist` and the sidecar. Set the same working directory in your process manager. Set `WEB_UI=0` for headless operation. Parley starts the managed sidecar when it needs to transcribe and stops it after 10 idle minutes by default. Idle RSS is TBD at the parity checklist.
+Run `./parley` from the repository root so it can find `web/dist` and the sidecar. Set the same working directory in your process manager. Set `WEB_UI=0` for headless operation. Parley starts the managed sidecar when it needs to transcribe and stops it after 10 idle minutes by default.
 
 To build from source, use Rust 1.89 or newer, a C toolchain, `pkg-config`, and Opus development headers (`libopus-dev` on Debian). Use Node 24 to build the dashboard. On low-memory hosts, set `CARGO_BUILD_JOBS=2`.
 

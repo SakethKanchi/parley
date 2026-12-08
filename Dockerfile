@@ -1,8 +1,4 @@
 # syntax=docker/dockerfile:1
-# ── Parley bot + web dashboard ────────────────────────────────────────────────
-# Multi-stage: build the React UI and compile native deps (@discordjs/opus),
-# then ship a slim runtime. Node 24 LTS ships node:sqlite stable (no flag).
-
 # 1) Build the web dashboard (Vite → web/dist)
 FROM node:24-bookworm-slim AS web
 WORKDIR /app/web
@@ -11,30 +7,31 @@ RUN npm install
 COPY web/ ./
 RUN npm run build
 
-# 2) Install production node_modules (needs build tools for @discordjs/opus)
-FROM node:24-bookworm-slim AS deps
+# 2) Build Parley
+FROM rust:1.89.0-bookworm AS build
 WORKDIR /app
 RUN apt-get update && apt-get install -y --no-install-recommends \
-      python3 make g++ \
+      libopus-dev pkg-config \
     && rm -rf /var/lib/apt/lists/*
-COPY package.json package-lock.json ./
-RUN npm ci --omit=dev
+COPY Cargo.toml Cargo.lock ./
+COPY crates/ ./crates/
+RUN CARGO_BUILD_JOBS=2 cargo build --release --locked -p parley
 
 # 3) Runtime
-FROM node:24-bookworm-slim AS runtime
-ENV NODE_ENV=production
+FROM debian:bookworm-slim AS runtime
 WORKDIR /app
-# WAV headers are written in pure JS (src/voice/audio.js); no ffmpeg needed.
-COPY --from=deps /app/node_modules ./node_modules
-COPY package.json ./
-COPY src ./src
-COPY scripts ./scripts
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      ca-certificates libopus0 \
+    && rm -rf /var/lib/apt/lists/* \
+    && groupadd --gid 1000 parley \
+    && useradd --uid 1000 --gid 1000 parley \
+    && install -d -o parley -g parley /data
+COPY --from=build /app/target/release/parley /usr/local/bin/parley
 COPY --from=web /app/web/dist ./web/dist
 
 # Persistent data (sqlite db + per-meeting audio) lives here.
 ENV DATA_DIR=/data
-RUN mkdir -p /data && chown -R node:node /data /app
-USER node
+USER 1000:1000
 VOLUME ["/data"]
 
 # Web dashboard (enabled by default in the container). Bind localhost by default
@@ -44,4 +41,4 @@ VOLUME ["/data"]
 ENV WEB_UI=1 WEB_UI_PORT=3000 WEB_UI_HOST=127.0.0.1
 EXPOSE 3000
 
-CMD ["node", "src/index.js"]
+CMD ["parley"]

@@ -11,7 +11,7 @@ stt_sidecar/.pytest_cache
 
 # Secrets & local data
 .env
-.env.*.local
+.env.*
 *.db
 *.db-shm
 *.db-wal

@@ -229,9 +229,9 @@ async fn transcription_failure_keeps_audio_and_notifies_the_notes_channel() {
     assert_eq!(channel, "21");
     assert_eq!(
         notice["content"],
-        replies::meeting_failed(
-            id,
-            "Transcription failed — the STT sidecar may be down or unreachable. (All 1 track(s) failed transcription)"
+        format!(
+            "⚠️ Meeting {id} failed: Transcription failed — the STT sidecar may be down or unreachable. (All 1 track(s) failed transcription)\n\
+             An admin can retry it from the dashboard: open meeting #{id} and press Retry."
         )
     );
 }

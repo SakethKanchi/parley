@@ -8,7 +8,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/node-%3E%3D22.5-339933?logo=node.js&logoColor=white" alt="Node >= 22.5" />
+  <img src="https://img.shields.io/badge/rust-1.89%2B-000000?logo=rust&logoColor=white" alt="Rust 1.89+" />
   <img src="https://img.shields.io/badge/python-3.11%2B-3776AB?logo=python&logoColor=white" alt="Python 3.11+" />
   <img src="https://img.shields.io/badge/license-ISC-5865F2" alt="License: ISC" />
 </p>
@@ -48,6 +48,8 @@ Open <http://127.0.0.1:3000>, sign in as `admin` / `admin`, and set a new passwo
 
 Meetings and settings live in the `parley-data` volume. See [Updating](#updating) to get new versions.
 
+Use one Discord bot token per install. Stop the old bot before starting Parley with the same token. Two bots on one token answer every command twice and can disrupt recordings.
+
 **Cloud transcription only?** Skip the local speech-to-text container and its memory. Create `docker-compose.override.yml` with:
 
 ```yaml
@@ -62,31 +64,81 @@ If the sidecar is already running, remove it with `docker compose rm --stop --fo
 
 ## Run without Docker
 
-Requires Node 22.5+ and Python 3.11+.
+The prebuilt release includes the Rust bot and dashboard for x86-64 Linux. On Debian bookworm, install `ca-certificates` and `libopus0`. Clone the matching release tag and download `parley-x86_64-unknown-linux-gnu.tar.gz` from its release page. [GitHub releases](https://github.com/SakethKanchi/parley/releases)
 
 ```bash
-npm install
-npm run web:build                        # build the dashboard once
+git clone --branch v3.0.0 https://github.com/SakethKanchi/parley.git
+cd parley
+tar -xzf /path/to/parley-x86_64-unknown-linux-gnu.tar.gz
+cp .env.example .env
+```
 
+For local transcription, install Python 3.11+ and set up the faster-whisper sidecar from the repository root.
+
+```bash
 cd stt_sidecar
-python -m venv .venv
+python3 -m venv .venv
 .venv/bin/pip install --require-hashes -r requirements.txt
 # NVIDIA GPU: add  -r requirements-gpu.txt  to the line above
 cd ..
-
-cp .env.example .env                     # or fill it in later from the dashboard
-npm start                                # bot + dashboard on :3000
 ```
 
-The bot starts the speech-to-text sidecar when a meeting needs transcribing and stops it after 10 idle minutes, so an idle bot uses about 100 MB. Keep `npm start` running with a process manager (systemd, pm2) in production. Set `WEB_UI=0` to run without the dashboard.
+Run `./parley` from the repository root so it can find `web/dist` and the sidecar. Set the same working directory in your process manager. Set `WEB_UI=0` for headless operation. Parley starts the managed sidecar when it needs to transcribe and stops it after 10 idle minutes by default. Idle RSS is TBD at the parity checklist.
+
+To build from source, use Rust 1.89 or newer, a C toolchain, `pkg-config`, and Opus development headers (`libopus-dev` on Debian). Use Node 24 to build the dashboard. On low-memory hosts, set `CARGO_BUILD_JOBS=2`.
+
+```bash
+cargo build --release --locked -p parley
+npm run web:build
+target/release/parley
+```
 
 ## Updating
 
+For Docker or source installs on a branch tracking `origin/master`, run the updater.
+
 ```bash
-scripts/update.sh        # or: npm run update
+scripts/update.sh
 ```
 
-It pulls the latest version, then rebuilds the Docker containers (stopped ones are rebuilt but not started), or reinstalls dependencies and the dashboard when you run without Docker. Restart Parley afterwards when running without Docker. Your meetings, audio, and `.env` are never touched, because git ignores them. The script stops without changing anything if you edited tracked files or made local commits. It also prints the previous version's commit, so you can go back with `git reset --hard <commit>` and a rebuild if a release breaks. Running the script again moves you forward to the latest version.
+The updater fast-forwards a clean checkout. It recreates running containers and rebuilds stopped images. On the host it builds Parley and the dashboard when Cargo is installed, then refreshes the sidecar virtual environment if present. Stop the old process before starting `target/release/parley`.
+
+For a prebuilt install, stop Parley, fetch tags with `git fetch --tags`, and switch to the new release tag with `git switch --detach <release-tag>`. Extract that release's archive over the checkout, refresh the sidecar virtual environment if you use local transcription, and start `./parley` again. Keep the same data directory and `.env`.
+
+### Upgrading from 2.x (Node)
+
+Parley 3.0 replaces the Node bot with a Rust binary. It reads the same SQLite database, audio, and `.env`, so your meetings and settings carry over. Back up the `parley-data` volume or your `DATA_DIR` first.
+
+For Docker, run these from the same directory as before. Compose then reuses the same project and data volume.
+
+```bash
+git pull
+docker compose up -d --build --remove-orphans
+```
+
+For a host install, `npm start` no longer exists after `git pull`. Stop the Node bot, then build from source or extract the prebuilt release as described in [Run without Docker](#run-without-docker). Start `./parley` or `target/release/parley` from the repository root with the same `DATA_DIR` and `.env`. Only one bot may use a Discord token at a time.
+
+### Rollback
+
+`v2.1.0` is the last Node release. Keep the same `DATA_DIR` or `parley-data` volume for SQLite, settings, and audio. Save any tracked edits before the commands below because `git reset --hard` discards them.
+
+For Docker, Compose stops and replaces the Rust bot in the same service.
+
+```bash
+git reset --hard v2.1.0
+docker compose up -d --build --remove-orphans
+```
+
+For a host install, install Node 24 and stop the Rust process before starting Node.
+
+```bash
+git reset --hard v2.1.0
+npm ci
+npm run web:build
+npm start
+```
+
+`v2.1.0` has no updater. To return to Rust, run `git switch master && git pull`, then follow [Upgrading from 2.x](#upgrading-from-2x-node).
 
 ## Commands
 
@@ -133,18 +185,17 @@ Secrets go in `.env` only (or the dashboard, which writes to `.env`). `/setup` n
 ## Development
 
 ```bash
-npm test                                                        # Node tests
-cd stt_sidecar && .venv/bin/pip install --require-hashes -r requirements.txt -r requirements-dev.txt
-.venv/bin/python -m pytest test_server.py -q                    # sidecar tests
-npm run web & npm run web:dev                                   # API on :3000, Vite with hot reload on :5173
-node scripts/seed-demo-db.mjs && node scripts/web-demo.mjs      # dashboard on fictional demo data
+npm ci                                    # dependencies for Node parity fixtures
+cargo test --workspace --locked
+npm test                                  # Node reference and harness tests
+(cd stt_sidecar && .venv/bin/pip install --require-hashes -r requirements.txt -r requirements-dev.txt && .venv/bin/python -m pytest test_server.py -q)
 ```
 
 The sidecar's `requirements.txt` files are hash-locked. Edit `requirements.in`, `requirements-gpu.in`, or `requirements-dev.in`, then rerun the `uv pip compile` command in the lockfile's header.
 
-`src/` holds the bot: `voice/` captures audio, `pipeline/` transcribes and summarizes, `adapters/` wraps the STT and summarizer providers, `store/` is SQLite with FTS5, `delivery/` posts to Discord, and `web/` is the dashboard API. `web/` is the React dashboard and `stt_sidecar/` the Python transcription service.
+`crates/parley` assembles the runtime. `discord-bot` and `voice-capture` handle Discord and recording. `pipeline`, `stt-client`, and `summarizers` process audio and generate notes. `store` manages SQLite and FTS5, `delivery` posts notes, and `web-api` serves the dashboard. `web/` holds the React dashboard, `stt_sidecar/` holds the Python service, and `src/` is the Node reference for parity tests and harnesses.
 
-Contributions are welcome. Open an issue for bugs, and keep `npm test` and the sidecar tests green in pull requests.
+Contributions are welcome. Open an issue for bugs, and keep the Rust, Node, and sidecar checks green in pull requests.
 
 ## License
 

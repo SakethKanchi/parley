@@ -196,7 +196,7 @@ impl Receiver {
         };
         // Concealment samples without a real packet are not evidence of receive health.
         if frame.has_packet && frame.samples.is_some() {
-            source.speech.received_audio(frame.silent, frame.now);
+            source.speech.received_audio(frame.now);
         }
         if let Some(audio) = &mut state.audio {
             audio.frame(self, source.user_id, frame);
@@ -209,7 +209,7 @@ impl State {
         self.reconnect_deadline
             .get_or_insert(now + DRIVER_RECONNECT_TIMEOUT);
         for source in self.sources.values_mut() {
-            source.speech = Speech::default();
+            source.speech.report(false, now);
         }
     }
 
@@ -225,21 +225,32 @@ impl State {
     }
 
     fn speaking(&mut self, ssrc: u32, user_id: Option<u64>, speaking: bool, now: Instant) {
-        if let Some(user_id) = user_id.filter(|id| *id != 0) {
-            self.sources
-                .retain(|&key, source| key == ssrc || source.user_id != user_id);
-            let source = self.sources.entry(ssrc).or_insert_with(|| Source {
-                user_id,
-                speech: Speech::default(),
-            });
-            if source.user_id != user_id {
-                *source = Source {
-                    user_id,
-                    speech: Speech::default(),
-                };
-            }
+        if let Some(user_id) = user_id.filter(|id| *id != 0)
+            && self
+                .sources
+                .get(&ssrc)
+                .is_none_or(|source| source.user_id != user_id)
+        {
+            let previous_ssrc = self
+                .sources
+                .iter()
+                .find_map(|(&key, source)| (source.user_id == user_id).then_some(key));
+            let speech = previous_ssrc
+                .and_then(|key| self.sources.remove(&key))
+                .map_or_else(Speech::default, |source| source.speech);
+            self.sources.insert(ssrc, Source { user_id, speech });
         }
-        if let Some(source) = self.sources.get_mut(&ssrc) {
+        let source = self.sources.get_mut(&ssrc);
+        tracing::debug!(
+            ssrc,
+            user_id = ?source.as_ref().map(|source| source.user_id),
+            speaking,
+            ms_since_last_decoded_audio = ?source.as_ref()
+                .and_then(|source| source.speech.time_since_decoded_audio(now))
+                .map(|age| age.as_millis()),
+            "voice speaking update"
+        );
+        if let Some(source) = source {
             source.speech.report(speaking, now);
         }
     }

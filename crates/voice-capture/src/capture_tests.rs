@@ -272,6 +272,29 @@ fn counts_missing_packets_and_missing_decodes_without_padding_turns() {
 }
 
 #[test]
+fn a_completed_turn_stays_clear_when_a_new_speaker_never_decodes() {
+    let capture = TestCapture::new();
+    let after = |ms| capture.start + Duration::from_millis(ms);
+    capture.send(ALICE, 0);
+    capture.send(ALICE, 20);
+    capture
+        .receiver
+        .state()
+        .speaking(3, Some(ALICE), true, after(500));
+    capture.frame(&capture.receiver, BOB, 1000, false, Some(&[0]), false);
+
+    assert_eq!(capture.receiver.stalled_speaker(after(5999)), None);
+    assert_eq!(
+        capture.receiver.stalled_speaker(after(6000)),
+        Some((1, BOB))
+    );
+    let tracks = capture.receiver.finish();
+    assert_eq!(tracks.len(), 1);
+    assert_eq!(tracks[0].user_id, ALICE);
+    assert_eq!(fs::read(&tracks[0].pcm_path).unwrap(), [123, 0, 123, 0]);
+}
+
+#[test]
 fn reattaching_keeps_finished_tracks_and_ignores_old_handlers() {
     let capture = TestCapture::new();
     capture.send(ALICE, 0);

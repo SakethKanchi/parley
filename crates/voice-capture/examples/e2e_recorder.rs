@@ -19,6 +19,7 @@ use serenity::{
 };
 use songbird::{SerenityInit, Songbird};
 use tokio::sync::mpsc;
+use tracing_subscriber::{filter::Targets, prelude::*};
 use voice_capture::{CaptureEvent, Recorder, Session, songbird_config};
 
 use db::Db;
@@ -256,12 +257,20 @@ fn parse_speaker_bots(value: &str) -> HashSet<UserId> {
 
 #[tokio::main]
 async fn main() -> Result<()> {
-    tracing_subscriber::fmt()
-        .without_time()
-        .with_level(false)
-        .with_target(false)
-        .with_ansi(false)
-        .with_writer(std::io::stderr)
+    tracing_subscriber::registry()
+        .with(
+            tracing_subscriber::fmt::layer()
+                .without_time()
+                .with_level(false)
+                .with_target(false)
+                .with_ansi(false)
+                .with_writer(std::io::stderr),
+        )
+        .with(
+            Targets::new()
+                .with_default(tracing::Level::INFO)
+                .with_target("voice_capture", tracing::Level::DEBUG),
+        )
         .init();
 
     let token = env::var("DISCORD_TOKEN").context("DISCORD_TOKEN is required")?;

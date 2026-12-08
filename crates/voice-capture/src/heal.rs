@@ -8,27 +8,35 @@ const WINDOW: Duration = Duration::from_secs(5 * 60);
 const MAX_HEALS: usize = 3;
 
 #[derive(Default)]
-pub struct Speech(Option<Instant>);
+pub struct Speech {
+    waiting_since: Option<Instant>,
+    last_decoded_audio: Option<Instant>,
+}
 
 impl Speech {
     pub fn report(&mut self, speaking: bool, now: Instant) {
-        if speaking {
-            self.0.get_or_insert(now);
-        } else {
-            self.0 = None;
+        if !speaking {
+            self.waiting_since = None;
+        } else if self
+            .time_since_decoded_audio(now)
+            .is_none_or(|age| age >= STALL)
+        {
+            self.waiting_since.get_or_insert(now);
         }
     }
 
-    pub fn received_audio(&mut self, silence: bool, now: Instant) {
-        if silence {
-            self.0 = None;
-        } else if let Some(since) = &mut self.0 {
-            *since = now;
-        }
+    pub fn received_audio(&mut self, now: Instant) {
+        self.last_decoded_audio = Some(now);
+        // Speaking updates announce an SSRC and do not reliably mark the end of a turn.
+        self.waiting_since = None;
+    }
+
+    pub fn time_since_decoded_audio(&self, now: Instant) -> Option<Duration> {
+        self.last_decoded_audio.map(|last| now - last)
     }
 
     pub fn stalled(&self, now: Instant) -> bool {
-        self.0.is_some_and(|since| now - since >= STALL)
+        self.waiting_since.is_some_and(|since| now - since >= STALL)
     }
 }
 
@@ -62,7 +70,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn waits_five_seconds_after_report_or_last_audio() {
+    fn waits_five_seconds_for_a_report_without_decoded_audio() {
         let start = Instant::now();
         let after = |ms| start + Duration::from_millis(ms);
         let mut speech = Speech::default();
@@ -73,15 +81,31 @@ mod tests {
         assert!(!speech.stalled(after(4999)));
         assert!(speech.stalled(after(5000)));
 
-        speech.received_audio(false, after(5000));
-        assert!(!speech.stalled(after(9999)));
-        assert!(speech.stalled(after(10000)));
+        speech.report(false, after(5001));
+        assert!(!speech.stalled(after(11000)));
+    }
 
-        speech.report(false, after(10001));
-        assert!(!speech.stalled(after(16000)));
-        speech.report(true, after(17000));
-        speech.received_audio(true, after(18000));
-        assert!(!speech.stalled(after(23000)));
+    #[test]
+    fn decoded_audio_clears_the_stall_and_ignores_a_late_speaking_report() {
+        let start = Instant::now();
+        let after = |ms| start + Duration::from_millis(ms);
+        let mut speech = Speech::default();
+
+        speech.report(true, start);
+        speech.received_audio(after(1000));
+        assert!(!speech.stalled(after(6000)));
+
+        speech.received_audio(after(7000));
+        speech.report(true, after(8000));
+        assert!(!speech.stalled(after(13000)));
+        assert_eq!(
+            speech.time_since_decoded_audio(after(13000)),
+            Some(Duration::from_secs(6))
+        );
+
+        speech.report(true, after(14000));
+        assert!(!speech.stalled(after(18999)));
+        assert!(speech.stalled(after(19000)));
     }
 
     #[test]

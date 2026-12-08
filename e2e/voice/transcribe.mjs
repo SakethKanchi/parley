@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Transcribes a meeting recorded by a capture-only recorder (the Rust spike),
+// Transcribes a meeting recorded by the Rust capture-only recorder,
 // using the Node pipeline's retry path, so both runtimes are scored by the same
 // transcription. The runner spawns it with cwd and DATA_DIR set to the temp data
 // dir and STT_URL set, so no repo .env is ever loaded.

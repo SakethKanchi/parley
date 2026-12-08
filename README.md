@@ -101,9 +101,22 @@ For Docker or source installs on a branch tracking `origin/master`, run the upda
 scripts/update.sh
 ```
 
-The updater fast-forwards a clean checkout. It recreates running containers and rebuilds stopped images. On the host it builds Parley and the dashboard when Cargo is installed, then refreshes the sidecar virtual environment if present. Stop the old process before starting `target/release/parley`. If you skipped `v2.1.0`, run `scripts/update.sh --rebuild` once after updating to `v3.0.0` so the Rust rebuild steps run.
+The updater fast-forwards a clean checkout. It recreates running containers and rebuilds stopped images. On the host it builds Parley and the dashboard when Cargo is installed, then refreshes the sidecar virtual environment if present. Stop the old process before starting `target/release/parley`.
 
 For a prebuilt install, stop Parley, fetch tags with `git fetch --tags`, and switch to the new release tag with `git switch --detach <release-tag>`. Extract that release's archive over the checkout, refresh the sidecar virtual environment if you use local transcription, and start `./parley` again. Keep the same data directory and `.env`.
+
+### Upgrading from 2.x (Node)
+
+Parley 3.0 replaces the Node bot with a Rust binary. It reads the same SQLite database, audio, and `.env`, so your meetings and settings carry over. Back up the `parley-data` volume or your `DATA_DIR` first.
+
+For Docker, run these from the same directory as before. Compose then reuses the same project and data volume.
+
+```bash
+git pull
+docker compose up -d --build --remove-orphans
+```
+
+For a host install, `npm start` no longer exists after `git pull`. Stop the Node bot, then build from source or extract the prebuilt release as described in [Run without Docker](#run-without-docker). Start `./parley` or `target/release/parley` from the repository root with the same `DATA_DIR` and `.env`. Only one bot may use a Discord token at a time.
 
 ### Rollback
 
@@ -125,7 +138,7 @@ npm run web:build
 npm start
 ```
 
-To return to Rust, use the update steps for your install above.
+`v2.1.0` has no updater. To return to Rust, run `git switch master && git pull`, then follow [Upgrading from 2.x](#upgrading-from-2x-node).
 
 ## Commands
 

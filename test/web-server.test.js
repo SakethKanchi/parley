@@ -13,6 +13,19 @@ function occupy(port = 0) {
   });
 }
 
+async function occupyAdjacentPorts() {
+  for (let remaining = 10; ; remaining--) {
+    const upper = await occupy();
+    try {
+      const lower = await occupy(upper.address().port - 1);
+      return [lower, upper];
+    } catch (err) {
+      await new Promise((r) => upper.close(r));
+      if (err.code !== 'EADDRINUSE' || remaining === 1) throw err;
+    }
+  }
+}
+
 // Log in as the seeded default admin and immediately move off the default
 // password (the API is gated until that happens), returning the fresh session
 // cookie so we can hit the now-protected API in these end-to-end checks.
@@ -82,12 +95,10 @@ test('startWebServer falls back to the next port when preferred is in use', asyn
 
 test('startWebServer rejects when every fallback port is taken', async () => {
   const db = openDb(':memory:');
-  const first = await occupy();
-  const taken = first.address().port;
-  const second = await occupy(taken + 1);
+  const [first, second] = await occupyAdjacentPorts();
   try {
     await assert.rejects(
-      () => startWebServer({ db, client: null, port: taken, maxAttempts: 2 }),
+      () => startWebServer({ db, client: null, port: first.address().port, maxAttempts: 2 }),
       (err) => err && err.code === 'EADDRINUSE',
     );
   } finally {

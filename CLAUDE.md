@@ -4,32 +4,38 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Commands
 
-- `npm start` — run the bot (src/index.js). Outside Docker it starts the STT sidecar per transcription and stops it after `STT_IDLE_UNLOAD_SECONDS` idle (src/sidecar-controller.js).
-- `npm test` — run all unit tests (`node --test`).
+- `cargo test --workspace --locked` runs the Rust tests. Install the Node parity fixture dependencies with `npm ci` first.
+- `cargo clippy --workspace --all-targets --locked -- -D warnings` and `cargo fmt --all -- --check` run the Rust CI checks.
+- `cargo build --release --locked -p parley` builds the runtime with Rust 1.89 or newer. Set `CARGO_BUILD_JOBS=2` on low-memory hosts.
+- `npm run web:build` builds the dashboard. Node 24 runs the build and `npm test` runs the Node reference and harness tests.
+- `target/release/parley` runs the bot and dashboard from the repo root. The Linux release archive provides `./parley` and `web/dist` for prebuilt installs.
 - `npm run sidecar` — start the Python faster-whisper STT sidecar (stt_sidecar/server.py).
 - Sidecar tests: `cd stt_sidecar && .venv/bin/python -m pytest test_server.py -q` (a local venv exists). Deps: edit `stt_sidecar/requirements.in` / `requirements-gpu.in` (CUDA libs, GPU only) / `requirements-dev.in`, then regenerate the hash-locked `.txt` files with the `uv pip compile` command in each file's header; never hand-edit the `.txt` locks.
 - Run a single Node test file: `node --test test/<name>.test.js`.
-- Requires Node >= 22.5 (uses the built-in `node:sqlite`).
 
 ## Architecture (big picture)
 
-Two processes: a Node (discord.js, ESM) bot + a persistent Python FastAPI sidecar running faster-whisper with the model loaded once (warm).
+`crates/parley` wires one Rust process for the bot, dashboard API, processing, and SQLite. Local transcription uses a Python FastAPI sidecar running faster-whisper. Compose runs it as a separate service. On a host with a sidecar virtual environment, Parley starts it on demand and stops it after `STT_IDLE_UNLOAD_SECONDS` idle by default. Idle RSS is TBD at the parity checklist.
 
 Per-user Discord audio streams give free speaker attribution (no ML diarization): each speaker's track is transcribed separately and tagged with their display name, then merged by timestamp.
 
-Flow: capture per-speaker PCM → on meeting end, orchestrator (src/pipeline/orchestrator.js) transcribes each track via the sidecar → stores utterances in SQLite → summarizes via a pluggable adapter → saves summary → delivers a structured notes thread to Discord.
+`voice-capture` records each speaker's PCM. At meeting end, `pipeline` uses `stt-client` to transcribe each track through the sidecar or an OpenAI-compatible API. It saves utterances in SQLite, uses `summarizers` to generate notes, and hands them to `delivery` for Discord.
 
-Concurrency: src/voice/meeting-manager.js keys active meetings by guild+channel (multiple channels record at once; no global singleton).
+`discord-bot` manages the gateway, slash commands, and meetings. Active meetings are keyed by guild and channel. Songbird allows one recording per guild. Auto-join requires more than one human. Auto-leave triggers when at most one remains.
 
-Pluggable summarizer (src/adapters/summarizer/): gemini (default), ollama, openai, opencode, openrouter — all return the same StructuredNotes shape. Chosen per-guild via /setup.
+`summarizers` supports Gemini (default), Ollama, OpenAI, OpenCode, and OpenRouter with a common notes shape. Choose the provider per guild with `/setup`. The `setup` crate shares validation between Discord and the dashboard.
 
-Storage: src/store/db.js (node:sqlite, FTS5 for /search). Per-guild runtime config in src/store/config.js.
+`store` manages SQLite, FTS5 search, and guild configuration. `web-api` serves the API and React build from `web/dist`. `src/` remains the Node reference for harnesses and parity fixtures during the rollback window.
 
-Slash commands: /join /leave /summary /history /search /setup (src/commands/). Auto-join when >1 human, auto-leave when ≤1 (src/voice/decisions.js).
+## Updating and rollback
+
+Use one Discord token per install. Stop the Node bot before starting Rust on the same token. `scripts/update.sh` fast-forwards tracking checkouts and rebuilds Compose or, when Cargo is available, the host binary and dashboard. Run it with `--rebuild` once if the update skipped `v2.1.0`. For prebuilt installs, extract the matching Linux release asset over the updated checkout.
+
+The rollback target is `v2.1.0`. Keep the current data volume or directory. Compose replaces the Rust service when you rebuild the Node tag. On a host, stop Rust before rebuilding and starting Node. The README has both command sequences.
 
 ## Key conventions / gotchas
 
-- `DATA_DIR` resolved once in src/config/env.js (`DATA_DIR` env → `/data` if present → cwd). SQLite db + audio/ live under it.
+- `crates/parley/src/environment.rs` resolves `DATA_DIR` from the environment, then `/data` if it exists, then the working directory. SQLite, audio, and `bot.lock` live under it.
 - Secrets (DISCORD_TOKEN, GEMINI_API_KEY, OPENAI_API_KEY, OPENCODE_API_KEY, OPENROUTER_API_KEY, OLLAMA_URL) live in .env ONLY — /setup never accepts API keys (Discord retains message content). /setup picks provider/model/behavior and validates the needed key exists in env.
 - Summarizer adapters return StructuredNotes { tldr, topics[], decisions[], openQuestions[], actionItems[{assignee,task}] }; action items are rendered grouped per person.
 - Bot uses minimal gateway intents [Guilds, GuildVoiceStates] — do NOT add MessageContent (privileged; would fail login).

@@ -46,6 +46,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
+      target: runtime
     image: parley-bot
     restart: unless-stopped
     depends_on:

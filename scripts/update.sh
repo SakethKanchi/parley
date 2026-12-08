@@ -49,13 +49,15 @@ main() {
 rebuild() {
   local prev=$1
   if [ -n "$prev" ]; then
-    echo "update: to go back, run: git reset --hard $prev"
-    echo "        then rebuild: docker compose up -d --build, or npm ci && npm run web:build"
+    echo "update: previous checkout was $prev."
   fi
+  echo "update: to roll back to Node v2.1.0, see Rollback in README.md."
+  echo "        Docker: git reset --hard v2.1.0, then docker compose up -d --build --remove-orphans"
+  echo "        Host: stop Parley, then git reset --hard v2.1.0 and run npm ci && npm run web:build"
 
   if docker compose ps --services --status running 2>/dev/null | grep -q .; then
     echo "update: rebuilding the Docker containers..."
-    docker compose up -d --build
+    docker compose up -d --build --remove-orphans
     echo "update: done."
   elif docker compose ps --all --services 2>/dev/null | grep -q .; then
     # A Docker install that is stopped: rebuild, but leave starting it to the user.
@@ -63,7 +65,12 @@ rebuild() {
     docker compose build
     echo "update: done. Start Parley with: docker compose up -d"
   else
-    npm ci
+    warn_running_node
+    if ! command -v cargo >/dev/null; then
+      echo "update: cargo is unavailable. See Updating in README.md to install the prebuilt Linux release." >&2
+      exit 1
+    fi
+    cargo build --release --locked -p parley
     npm run web:build
     local pip=stt_sidecar/.venv/bin/pip
     if [ -x "$pip" ]; then
@@ -74,8 +81,21 @@ rebuild() {
         "$pip" install --quiet --require-hashes -r stt_sidecar/requirements.txt
       fi
     fi
-    echo "update: done. Restart Parley (npm start, or your process manager) to run the new version."
+    echo "update: done. Restart Parley using target/release/parley from this checkout."
   fi
+}
+
+warn_running_node() {
+  local checkout pid command_line
+  checkout=$(pwd -P)
+  while read -r pid command_line; do
+    if [[ " $command_line " == *" $checkout/src/index.js "* ]] ||
+       { [[ $command_line =~ [[:space:]](\./)?src/index\.js([[:space:]]|$) ]] &&
+         [[ $(readlink "/proc/$pid/cwd" 2>/dev/null) == "$checkout" ]]; }; then
+      echo "update: stop the Node bot before you start Parley. Two bots on one token answer every command twice." >&2
+      break
+    fi
+  done < <(pgrep -a -x node || true)
 }
 
 main "$@"

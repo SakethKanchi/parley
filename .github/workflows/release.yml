@@ -1,0 +1,51 @@
+name: Linux release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  linux:
+    # Build against an older glibc so the asset also runs on Debian bookworm.
+    runs-on: ubuntu-22.04
+    env:
+      CARGO_BUILD_JOBS: '2'
+      RUSTUP_TOOLCHAIN: '1.89.0'
+      RUST_TARGET: x86_64-unknown-linux-gnu
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
+        with:
+          node-version: '24'
+
+      - name: Build Parley
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libopus-dev pkg-config
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target "$RUST_TARGET"
+          cargo build --release --locked -p parley --target "$RUST_TARGET"
+
+      - name: Build the dashboard and package the release
+        run: |
+          npm ci --prefix web
+          npm --prefix web run build
+          mkdir -p release/web
+          install -m 755 "target/$RUST_TARGET/release/parley" release/parley
+          cp -r web/dist release/web/
+          tar -czf "parley-$RUST_TARGET.tar.gz" -C release parley web/dist
+
+      - name: Publish the release asset
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          args=(--verify-tag --generate-notes)
+          if [[ "$GITHUB_REF_NAME" == v3.0.0 ]]; then
+            args+=(--notes 'If you skipped `v2.1.0`, run `scripts/update.sh --rebuild` once after updating so the Rust rebuild steps run.')
+          fi
+          gh release create "$GITHUB_REF_NAME" "parley-$RUST_TARGET.tar.gz" "${args[@]}"

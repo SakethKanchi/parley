@@ -2,9 +2,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, copyFileSync, writeFileSync, readFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, copyFileSync, writeFileSync, readFileSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { delimiter, join } from 'node:path';
+import { join } from 'node:path';
 
 const SCRIPT = new URL('../scripts/update.sh', import.meta.url).pathname;
 // Throwaway fixture repos: ignore the developer's global/system git config
@@ -12,7 +12,7 @@ const SCRIPT = new URL('../scripts/update.sh', import.meta.url).pathname;
 const ENV = { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' };
 const git = (cwd, ...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd, env: ENV, encoding: 'utf8' });
 
-function setup() {
+function setup({ docker = 'none', cargo = true, node = 'none' } = {}) {
   const root = mkdtempSync(join(tmpdir(), 'parley-update-'));
   const origin = join(root, 'origin.git');
   const seed = join(root, 'seed');
@@ -21,11 +21,23 @@ function setup() {
   const log = join(root, 'calls');
   mkdirSync(bin);
   writeFileSync(log, '');
-  for (const command of ['docker', 'npm', 'cargo']) {
-    writeFileSync(join(bin, command), `#!/bin/sh
-printf '%s %s\\n' '${command}' "$*" >> "$PARLEY_UPDATE_TEST_LOG"
-`, { mode: 0o755 });
+  for (const command of ['bash', 'dirname', 'git', 'grep']) {
+    const path = execFileSync('sh', ['-c', 'command -v "$1"', 'sh', command], { encoding: 'utf8' }).trim();
+    symlinkSync(path, join(bin, command));
   }
+  function stub(command, body = '') {
+    writeFileSync(join(bin, command), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
+  }
+  for (const command of ['docker', 'npm', ...(cargo ? ['cargo'] : [])]) {
+    const record = `printf '%s %s\\n' '${command}' "$*" >> "$PARLEY_UPDATE_TEST_LOG"`;
+    stub(command, command === 'docker' ? `${record}
+case "$*" in
+  'compose ps --services --status running') [ '${docker}' = running ] && echo bot ;;
+  'compose ps --all --services') [ '${docker}' != none ] && echo bot ;;
+esac` : record);
+  }
+  stub('pgrep', node === 'none' ? 'exit 1' : 'echo "123 node --env-file=.env src/index.js"');
+  stub('readlink', `[ "$1" = /proc/123/cwd ] && printf '%s\\n' "$PARLEY_UPDATE_TEST_NODE_CWD"`);
   git(root, 'init', '-q', '--bare', '-b', 'master', origin);
   git(root, 'clone', '-q', origin, seed);
   mkdirSync(join(seed, 'scripts'));
@@ -39,7 +51,12 @@ printf '%s %s\\n' '${command}' "$*" >> "$PARLEY_UPDATE_TEST_LOG"
   function run(...args) {
     const result = spawnSync('bash', ['scripts/update.sh', ...args], {
       cwd: user,
-      env: { ...ENV, PATH: `${bin}${delimiter}${ENV.PATH}`, PARLEY_UPDATE_TEST_LOG: log },
+      env: {
+        ...ENV,
+        PATH: bin,
+        PARLEY_UPDATE_TEST_LOG: log,
+        PARLEY_UPDATE_TEST_NODE_CWD: node === 'here' ? user : seed,
+      },
       encoding: 'utf8',
     });
     const calls = readFileSync(log, 'utf8').trimEnd();
@@ -71,9 +88,55 @@ test('update.sh --rebuild rebuilds an up-to-date checkout', () => {
   assert.deepEqual(r.calls, [
     'docker compose ps --services --status running',
     'docker compose ps --all --services',
-    'npm ci',
+    'cargo build --release --locked -p parley',
     'npm run web:build',
   ]);
+});
+
+test('update.sh replaces running Docker containers and removes orphans', () => {
+  const { run } = setup({ docker: 'running' });
+  const r = run('--rebuild');
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(r.calls, [
+    'docker compose ps --services --status running',
+    'docker compose up -d --build --remove-orphans',
+  ]);
+});
+
+test('update.sh rebuilds stopped Docker containers without starting them', () => {
+  const { run } = setup({ docker: 'stopped' });
+  const r = run('--rebuild');
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(r.calls, [
+    'docker compose ps --services --status running',
+    'docker compose ps --all --services',
+    'docker compose build',
+  ]);
+});
+
+test('update.sh points to the prebuilt release when cargo is unavailable', () => {
+  const { run } = setup({ cargo: false });
+  const r = run('--rebuild');
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /cargo is unavailable.*README\.md/);
+  assert.deepEqual(r.calls, [
+    'docker compose ps --services --status running',
+    'docker compose ps --all --services',
+  ]);
+});
+
+test('update.sh warns when Node is still running src/index.js from this checkout', () => {
+  const { run } = setup({ node: 'here' });
+  const r = run('--rebuild');
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stderr, /stop the Node bot before you start Parley/);
+});
+
+test('update.sh ignores a relative Node bot command from another checkout', () => {
+  const { run } = setup({ node: 'elsewhere' });
+  const r = run('--rebuild');
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.stderr, '');
 });
 
 test('update.sh fast-forwards to the new version and prints how to roll back', () => {
@@ -83,7 +146,8 @@ test('update.sh fast-forwards to the new version and prints how to roll back', (
   const r = run();
   assert.equal(r.status, 0, r.stderr);
   assert.equal(readFileSync(join(user, 'app.js'), 'utf8'), 'v2\n');
-  assert.match(r.stdout, new RegExp(`git reset --hard ${prev}`));
+  assert.match(r.stdout, new RegExp(`previous checkout was ${prev}`));
+  assert.match(r.stdout, /git reset --hard v2\.1\.0/);
 });
 
 test('update.sh hands off the rebuild to the merged script', () => {

@@ -247,10 +247,11 @@ async fn the_default_password_admin_is_blocked_from_the_api_until_it_changes() {
     let gated = admin.get(PROTECTED).await;
     assert_eq!(gated.status, 403);
     assert_eq!(gated.json()["code"], "PASSWORD_CHANGE_REQUIRED");
+    // The gate answers before the handler reads the body, so no password is needed.
     let create = admin
         .post(
             "/api/users",
-            json!({"username":"second-admin","password":PASSWORD.as_str(),"isAdmin":true}),
+            json!({"username":"second-admin","isAdmin":true}),
         )
         .await;
     assert_eq!(create.status, gated.status);

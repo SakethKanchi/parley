@@ -1,14 +1,13 @@
 {
-  "name": "parley",
-  "version": "2.0.0",
-  "description": "Self-hosted Discord bot: records meetings, transcribes per-speaker, posts AI meeting notes.",
+  "name": "parley-tooling",
+  "private": true,
+  "description": "Test harnesses and dev scripts for Parley. The bot itself is the Rust parley binary.",
   "type": "module",
   "scripts": {
     "test": "node --test test/*.test.js",
     "sidecar": "stt_sidecar/.venv/bin/python stt_sidecar/server.py",
     "e2e:voice": "node e2e/voice/run.mjs",
     "e2e:voice:invite": "node e2e/voice/invite.mjs",
-    "make:art": "node scripts/make-brand-art.mjs",
     "web:dev": "npm --prefix web run dev",
     "web:build": "npm --prefix web install && npm --prefix web run build",
     "update": "bash scripts/update.sh"
@@ -20,7 +19,6 @@
   "devDependencies": {
     "@discordjs/voice": "^0.19.2",
     "discord.js": "^14.22.1",
-    "libsodium-wrappers": "^0.7.15",
-    "sharp": "^0.34.5"
+    "libsodium-wrappers": "^0.7.15"
   }
 }

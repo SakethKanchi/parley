@@ -11,7 +11,7 @@ Guidance for coding agents working in this repository. `CLAUDE.md` only points h
 | `stt_sidecar/` | Python faster-whisper STT service, its Dockerfile and hash-locked requirements |
 | `test/` | Tooling and voice harness tests, plus the shared PCM fixture |
 | `e2e/` | Voice end-to-end suite (`e2e/voice/README.md`) and the Node ↔ Rust rollback drill |
-| `scripts/` | Updater, rollback drill, demo and screenshot tools |
+| `scripts/` | Updater, rollback drill, demo database seeder |
 | `assets/` | README art and screenshots |
 | `PRODUCT.md` | Product users, purpose and design register |
 

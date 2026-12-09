@@ -47,14 +47,12 @@ env/
 logs/
 *.log
 
-# v2
+# Runtime data
 data/
 audio/
 *.db
 *.db-shm
 *.db-wal
-__pycache__/
-.venv/
 
 # Personal files: deploy config, demo data, notes, and meeting data never go
 # into git. Meeting data is covered above (data/, audio/, *.db, *.pcm, *.wav).

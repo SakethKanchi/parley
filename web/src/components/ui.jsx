@@ -44,8 +44,8 @@ export const Icon = {
 
 /* ── Brand mark (the real Parley waveform → note logo) ──────────────────── */
 export function Logo({ size = 32, rounded = true, className = '' }) {
-  // Waveform bars (brand blue) condensing into a single note dash (brand green),
-  // matching assets/logo.svg. viewBox is the 512 brand canvas.
+  // Waveform bars (brand blue) condensing into a single note dash (brand green).
+  // viewBox is the 512 brand canvas.
   return (
     <svg width={size} height={size} viewBox="0 0 512 512" className={className} role="img" aria-label="Parley">
       {rounded && <rect x="6" y="6" width="500" height="500" rx="110" fill="#0A0B0F" />}

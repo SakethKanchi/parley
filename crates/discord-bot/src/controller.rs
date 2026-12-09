@@ -343,7 +343,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn start_without_credentials_returns_node_status() {
+    async fn start_without_credentials_reports_stopped() {
         let bot = BotController::new(
             Arc::new(Store::open(":memory:").unwrap()),
             PathBuf::new(),

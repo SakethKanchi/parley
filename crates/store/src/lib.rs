@@ -27,6 +27,7 @@ pub enum Error {
     Invalid(&'static str),
     Duplicate(&'static str),
     NotFound(&'static str),
+    MeetingBusy,
     Poisoned,
 }
 
@@ -48,6 +49,7 @@ impl fmt::Display for Error {
             Self::Json(e) => e.fmt(f),
             Self::Io(e) => e.fmt(f),
             Self::Invalid(e) | Self::Duplicate(e) | Self::NotFound(e) => f.write_str(e),
+            Self::MeetingBusy => f.write_str("This meeting is still being recorded or processed."),
             Self::Poisoned => f.write_str("Store connection lock is poisoned."),
         }
     }

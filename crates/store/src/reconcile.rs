@@ -28,14 +28,16 @@ pub fn reconcile_on_boot(store: &Store, audio_root: &Path) -> Result<ReconcileRe
         }
         let name = entry.file_name();
         let Some(name) = name.to_str() else { continue };
-        let Some(id) = directory_id(name) else {
+        let Ok(id) = name.parse::<i64>() else {
             continue;
         };
         let keep = store.get_meeting(id)?.is_some_and(|meeting| {
-            matches!(
-                meeting.status.as_str(),
-                "recording" | "processing" | "transcription_failed" | "summary_failed"
-            )
+            meeting.is_active()
+                || matches!(
+                    meeting.status.as_str(),
+                    "transcription_failed" | "summary_failed"
+                )
+                || (meeting.status == "done" && meeting.transcription_complete == Some(0))
         });
         if !keep {
             let path = entry.path();
@@ -52,18 +54,4 @@ pub fn reconcile_on_boot(store: &Store, audio_root: &Path) -> Result<ReconcileRe
         );
     }
     Ok(result)
-}
-
-fn directory_id(name: &str) -> Option<i64> {
-    let name = crate::js_trim(name);
-    if name.is_empty() {
-        return Some(0);
-    }
-    for (prefix, radix) in [("0x", 16), ("0b", 2), ("0o", 8)] {
-        if let Some(digits) = name.to_ascii_lowercase().strip_prefix(prefix) {
-            return i64::from_str_radix(digits, radix).ok();
-        }
-    }
-    let number: f64 = name.parse().ok()?;
-    (number.is_finite() && number.fract() == 0.0).then_some(number as i64)
 }

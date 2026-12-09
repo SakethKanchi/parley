@@ -32,7 +32,7 @@ def test_transcribe_returns_text(monkeypatch):
     assert body["words"][0]["word"] == "hello"
 
 def reset_state():
-    _state.update(model=None, model_name=None, device=None, compute=None)
+    _state.update(model=None, model_name=None, device=None, compute=None, batched=None)
 
 def test_auto_falls_back_to_cpu_when_cuda_fails(monkeypatch):
     reset_state()
@@ -130,7 +130,7 @@ def test_batch_size_disabled_uses_sequential(monkeypatch):
     _state["model"] = FakeModel()
     _state["model_name"] = "small"
     import server
-    assert server.get_batched() is None  # disabled
+    assert server.get_batched(_state["model"]) is None  # disabled
     r = TestClient(app).post("/transcribe",
                              files={"file": ("a.wav", make_silent_wav(), "audio/wav")})
     assert r.json()["text"] == "hello world"
@@ -143,7 +143,42 @@ def test_fake_model_falls_back_to_sequential(monkeypatch):
     monkeypatch.setattr("server.STT_BATCH_SIZE", None)  # per-device default (>0)
     _state.update(model=FakeModel(), model_name="small", device="cpu", compute="int8")
     import server
-    assert server.get_batched() is None
+    assert server.get_batched(_state["model"]) is None
+
+
+def test_batched_transcription_uses_the_requests_model_after_a_model_switch(monkeypatch):
+    import server
+    reset_state()
+    monkeypatch.setattr("server.STT_BATCH_SIZE", 4)
+    small, medium = FakeModel(), FakeModel()
+    small.feature_extractor = medium.feature_extractor = object()
+    models = {"small": small, "medium": medium}
+    monkeypatch.setattr("server.WhisperModel", lambda name, **kwargs: models[name])
+
+    get_model = server.get_model
+
+    def load_then_switch(name):
+        model = get_model(name)
+        get_model("medium")
+        return model
+
+    batched_models = []
+
+    def transcribe_batch(pipeline, path, **kwargs):
+        batched_models.append(pipeline.model)
+        return pipeline.model.transcribe(path, **kwargs)
+
+    monkeypatch.setattr("server.get_model", load_then_switch)
+    monkeypatch.setattr(server.BatchedInferencePipeline, "transcribe", transcribe_batch)
+    response = TestClient(app).post(
+        "/transcribe", files={"file": ("a.wav", make_silent_wav(), "audio/wav")}
+    )
+    assert response.status_code == 200
+    assert batched_models == [small]
+    medium_pipeline = server.get_batched(medium)
+    assert medium_pipeline.model is medium
+    assert server.get_batched(small).model is small
+    assert server.get_batched(medium) is medium_pipeline
 
 
 # --- idle unload: free the model's RAM/VRAM between meetings ---

@@ -16,11 +16,19 @@ async fn main() -> Result<()> {
     let data_dir = PathBuf::from(env::var_os("DATA_DIR").context("DATA_DIR is required")?);
     let stt_url = env::var("STT_URL").context("STT_URL is required")?;
     let store = Store::open(data_dir.join("meetings.db"))?;
-    ensure!(store.get_meeting(id)?.is_some(), "unknown meeting {id}");
+    let meeting = store
+        .get_meeting(id)?
+        .with_context(|| format!("unknown meeting {id}"))?;
+    ensure!(
+        meeting.status == "processing" && meeting.ended_at.is_some(),
+        "meeting {id} has not finished capture"
+    );
     let sidecar = Arc::new(
         SidecarController::new(&env::current_dir()?, Some(&stt_url)).map_err(anyhow::Error::msg)?,
     );
     use_sidecar_lease(Some(&sidecar));
+    // The capture-only recorder left the meeting in processing without running the pipeline.
+    store.set_meeting_status(id, "transcription_failed", None)?;
     let result = retry_meeting(
         &store,
         id,

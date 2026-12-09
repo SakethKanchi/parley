@@ -13,18 +13,17 @@ use summarizers::{Env, describe_summarizer_error};
 
 use crate::{
     Delivery, Error, ProcessOptions, Result, Track,
-    orchestrator::{create_summarizer, mark_done, process_meeting, summarize_with},
+    orchestrator::{
+        create_summarizer, mark_done, process_claimed_meeting, restore_retry_status, summarize_with,
+    },
     transcribe::stt_config,
 };
 
-pub const RETRYABLE_STATUSES: &[&str] = &[
-    "transcription_failed",
-    "summary_failed",
-    "processing",
-    "recording",
-];
+pub const RETRYABLE_STATUSES: &[&str] = &["transcription_failed", "summary_failed"];
 
 const MISSING_MEETING: &str = "Meeting not found.";
+const MEETING_BUSY: &str = "This meeting is still being recorded or processed.";
+const NOT_RETRYABLE: &str = "This meeting cannot be retried in its current state.";
 const NO_TRANSCRIPT_OR_AUDIO: &str =
     "No transcript and no saved audio remain for this meeting, so it cannot be retried.";
 
@@ -72,8 +71,22 @@ pub fn retry_plan(store: &Store, id: i64, data_dir: &Path) -> Result<RetryPlan> 
             reason: Some(MISSING_MEETING),
         });
     };
-    let has_utterances = !store.list_utterances(id)?.is_empty();
     let has_pcm = pcm_paths(&audio_dir(data_dir, id)).is_ok_and(|paths| !paths.is_empty());
+    let partial_done = meeting.status == "done" && meeting.transcription_complete == Some(0);
+    if !(RETRYABLE_STATUSES.contains(&meeting.status.as_str()) || (partial_done && has_pcm)) {
+        let reason = if meeting.is_active() {
+            MEETING_BUSY
+        } else {
+            NOT_RETRYABLE
+        };
+        return Ok(RetryPlan {
+            ok: false,
+            action: RetryAction::None,
+            meeting: Some(meeting),
+            reason: Some(reason),
+        });
+    }
+    let has_utterances = !store.list_utterances(id)?.is_empty();
     let action = if has_pcm && meeting.transcription_complete != Some(1) {
         RetryAction::Retranscribe
     } else if has_utterances {
@@ -104,55 +117,76 @@ pub async fn retry_meeting(store: &Store, id: i64, opts: RetryOptions<'_>) -> Re
     let Some(meeting) = plan.meeting else {
         return Ok(result);
     };
-    let load_cfg = || match meeting.guild_id.as_deref() {
-        Some(guild_id) => get_guild_config(store, guild_id),
-        None => Ok(Default::default()),
+    if !plan.ok {
+        result.status = Some(meeting.status);
+        return Ok(result);
+    }
+    let cfg = match meeting.guild_id.as_deref() {
+        Some(guild_id) => get_guild_config(store, guild_id)?,
+        None => Default::default(),
     };
-
-    match plan.action {
-        RetryAction::None => result.status = Some(meeting.status),
-        RetryAction::Resummarize => {
-            let cfg = load_cfg()?;
-            let summarizer = match create_summarizer(&cfg, opts.env) {
-                Ok(summarizer) => summarizer,
-                Err(error) => {
-                    result.ok = false;
-                    result.status = Some(meeting.status);
-                    result.reason = Some(error.message);
-                    return Ok(result);
-                }
-            };
-            store.set_meeting_status(id, "processing", None)?;
-            match summarize_with(store, &meeting, &cfg, summarizer.as_ref()).await {
-                Ok(summary) => {
-                    mark_done(store, id)?;
-                    if let Some(deliver) = opts.deliver
-                        && let Err(error) =
-                            deliver(&summary.notes, &summary.talktime, &summary.meta).await
-                    {
-                        log_delivery_error(id, &error.message);
-                    }
-                    result.status = Some("done".into());
-                }
-                Err(error) => {
-                    store.set_meeting_status(id, "summary_failed", None)?;
-                    let Some(reason) = error.user_message else {
-                        return Err(error);
-                    };
-                    result.ok = false;
-                    result.status = Some("summary_failed".into());
-                    result.reason = Some(reason);
-                }
-            }
+    let dir = audio_dir(opts.data_dir, id);
+    let retranscribe = if plan.action == RetryAction::Retranscribe {
+        let tracks = saved_tracks(store, id, &dir)?;
+        let transcriber = stt_client::get_stt(&stt_config(&cfg), opts.stt_env);
+        Some((tracks, transcriber))
+    } else {
+        None
+    };
+    let summarizer = match create_summarizer(&cfg, opts.env) {
+        Ok(summarizer) => summarizer,
+        Err(error) => {
+            result.ok = false;
+            result.status = Some(meeting.status);
+            result.reason = Some(error.message);
+            return Ok(result);
         }
-        RetryAction::Retranscribe => {
-            let cfg = load_cfg()?;
-            let dir = audio_dir(opts.data_dir, id);
-            let tracks = saved_tracks(store, id, &dir)?;
-            let transcriber = stt_client::get_stt(&stt_config(&cfg), opts.stt_env);
-            match process_meeting(
+    };
+    if !store.claim_meeting_retry(&meeting)? {
+        let current = store.get_meeting(id)?;
+        result.ok = false;
+        result.action = RetryAction::None;
+        result.reason = Some(
+            match &current {
+                Some(meeting) if meeting.is_active() => MEETING_BUSY,
+                Some(_) => "This meeting changed. Reload it before retrying.",
+                None => MISSING_MEETING,
+            }
+            .into(),
+        );
+        result.status = current.map(|meeting| meeting.status);
+        return Ok(result);
+    }
+    let restore = |error| restore_retry_status(store, &meeting, error);
+
+    match retranscribe {
+        None => match summarize_with(store, &meeting, &cfg, summarizer.as_ref()).await {
+            Ok(summary) => {
+                mark_done(store, id).map_err(restore)?;
+                if let Some(deliver) = opts.deliver
+                    && let Err(error) =
+                        deliver(&summary.notes, &summary.talktime, &summary.meta).await
+                {
+                    log_delivery_error(id, &error.message);
+                }
+                result.status = Some("done".into());
+            }
+            Err(error) => {
+                let Some(reason) = error.user_message else {
+                    return Err(restore(error));
+                };
+                store
+                    .set_meeting_status(id, "summary_failed", None)
+                    .map_err(|error| restore(error.into()))?;
+                result.ok = false;
+                result.status = Some("summary_failed".into());
+                result.reason = Some(reason);
+            }
+        },
+        Some((tracks, transcriber)) => {
+            match process_claimed_meeting(
                 store,
-                id,
+                &meeting,
                 ProcessOptions {
                     tracks: &tracks,
                     cfg: &cfg,
@@ -161,11 +195,14 @@ pub async fn retry_meeting(store: &Store, id: i64, opts: RetryOptions<'_>) -> Re
                     summarizer: None,
                     deliver: opts.deliver,
                 },
+                summarizer.as_ref(),
             )
             .await
             {
                 Ok(processed) => {
-                    let _ = tokio::fs::remove_dir_all(&dir).await;
+                    if processed.complete {
+                        let _ = tokio::fs::remove_dir_all(&dir).await;
+                    }
                     result.empty = Some(processed.empty);
                     if let Some(error) = processed.delivery_error {
                         log_delivery_error(id, &error);
@@ -205,7 +242,7 @@ fn pcm_paths(dir: &Path) -> io::Result<Vec<PathBuf>> {
     let mut paths = Vec::new();
     for entry in fs::read_dir(dir)? {
         let path = entry?.path();
-        if path.extension() == Some(OsStr::new("pcm")) {
+        if path.extension() == Some(OsStr::new("pcm")) && path.is_file() {
             paths.push(path);
         }
     }

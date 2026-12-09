@@ -12,6 +12,8 @@ use crate::{
 
 static CLIENT: LazyLock<Result<Client>> = LazyLock::new(|| {
     Client::builder()
+        .connect_timeout(Duration::from_secs(10))
+        .timeout(Duration::from_secs(300))
         // Reqwest strips Bearer auth on cross-host redirects, but preserves custom headers.
         .redirect(Policy::custom(|attempt| {
             if attempt.previous().len() >= 10 {

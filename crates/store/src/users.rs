@@ -1,3 +1,5 @@
+use std::sync::LazyLock;
+
 use crate::{Error, Result, Store, all, js_trim, one, timestamp, transaction};
 use chrono::{DateTime, SecondsFormat, TimeDelta, Utc};
 use rand::RngCore;
@@ -8,6 +10,7 @@ use subtle::ConstantTimeEq;
 
 const SESSION_TTL_MS: i64 = 30 * 24 * 60 * 60 * 1000;
 const PUBLIC_COLS: &str = "id, username, email, is_admin AS isAdmin, must_change_password AS mustChangePassword, created_at AS createdAt";
+static DUMMY_PASSWORD_HASH: LazyLock<String> = LazyLock::new(|| hash_password(&random_hex::<32>()));
 
 fn random_hex<const N: usize>() -> String {
     let mut bytes = [0; N];
@@ -317,17 +320,21 @@ impl Store {
     }
 
     pub fn authenticate(&self, username: &str, password: &str) -> Result<Option<PublicUser>> {
-        Ok(self
-            .get_user_by_username(username)?
-            .filter(|user| verify_password(password, &user.password_hash))
-            .map(|user| PublicUser {
-                id: user.id,
-                username: user.username,
-                email: user.email,
-                is_admin: user.is_admin != 0,
-                must_change_password: user.must_change_password != 0,
-                created_at: user.created_at,
-            }))
+        let user = self.get_user_by_username(username)?;
+        let hash = user.as_ref().map_or(DUMMY_PASSWORD_HASH.as_str(), |user| {
+            user.password_hash.as_str()
+        });
+        if !verify_password(password, hash) {
+            return Ok(None);
+        }
+        Ok(user.map(|user| PublicUser {
+            id: user.id,
+            username: user.username,
+            email: user.email,
+            is_admin: user.is_admin != 0,
+            must_change_password: user.must_change_password != 0,
+            created_at: user.created_at,
+        }))
     }
 
     pub fn create_session(&self, user_id: i64, ttl_ms: Option<i64>) -> Result<Session> {

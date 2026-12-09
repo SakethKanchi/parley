@@ -4,6 +4,24 @@ use tokio::net::TcpListener;
 use crate::prepare_server;
 
 #[tokio::test]
+async fn prepare_server_purges_expired_sessions() {
+    let state = state().await;
+    let store = state.store.clone();
+    store.create_session(1, Some(-1000)).unwrap();
+    let live = store.create_session(1, None).unwrap();
+
+    let (_listener, _app) = prepare_server(state, "127.0.0.1", 0, 1).await.unwrap();
+
+    let count = store
+        .with_connection(|db| {
+            Ok(db.query_row("SELECT COUNT(*) FROM sessions", [], |r| r.get::<_, i64>(0))?)
+        })
+        .unwrap();
+    assert_eq!(count, 1);
+    assert!(store.get_session_user(&live.token).unwrap().is_some());
+}
+
+#[tokio::test]
 async fn start_web_server_binds_127_0_0_1_and_serves_api_and_backfills_authed() {
     let state = state().await;
     let id = meeting(&state, "g1", "c", "g");

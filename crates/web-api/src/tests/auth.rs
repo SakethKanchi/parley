@@ -107,6 +107,18 @@ async fn the_last_admin_cannot_be_demoted_or_deleted() {
 }
 
 #[tokio::test]
+async fn the_last_admin_cannot_be_demoted_with_numeric_false() {
+    let client = Client::new(&state().await);
+    let admin = default_admin(&client).await;
+    let demote = admin
+        .send("PATCH", "/api/users/1", Some(json!({"isAdmin":0})))
+        .await;
+    assert_eq!(demote.status, 400);
+    assert_eq!(demote.json()["error"], "Cannot remove the last admin.");
+    assert_eq!(admin.get(ME).await.json()["user"]["isAdmin"], true);
+}
+
+#[tokio::test]
 async fn admin_password_reset_for_another_user_revokes_their_sessions() {
     let state = state().await;
     let jane_id = member(&state, "jane", PASSWORD.as_str(), false);

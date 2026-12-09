@@ -21,9 +21,15 @@ fn save_pcm(dir: &TestDir, id: i64) -> std::path::PathBuf {
 
 fn save_transcript(store: &Store, id: i64, complete: Option<bool>, text: &str) {
     store
-        .add_utterance(id, &utterance("Alice", 0, 5, text))
+        .replace_utterances(
+            id,
+            &[utterance("Alice", 0, 5, text)],
+            complete.unwrap_or_default(),
+        )
         .unwrap();
-    store.set_transcription_complete(id, complete).unwrap();
+    if complete.is_none() {
+        store.set_transcription_complete(id, None).unwrap();
+    }
     store
         .set_meeting_status(id, "summary_failed", None)
         .unwrap();
@@ -100,6 +106,9 @@ fn retry_plan_retranscribe_when_pcm_exists_but_no_utterances() {
 async fn retry_rejects_a_noncanonical_pcm_user_id_before_changing_the_meeting() {
     let dir = TestDir::new();
     let (store, id) = seed();
+    store
+        .set_meeting_status(id, "transcription_failed", None)
+        .unwrap();
     let audio = save_pcm(&dir, id);
     let malformed = audio.join("01_0.pcm");
     fs::rename(audio.join("1_0.pcm"), &malformed).unwrap();
@@ -118,7 +127,10 @@ async fn retry_rejects_a_noncanonical_pcm_user_id_before_changing_the_meeting() 
     .unwrap_err();
 
     assert_eq!(error.message, "Invalid PCM track user ID: 01_0.pcm");
-    assert_eq!(store.get_meeting(id).unwrap().unwrap().status, "recording");
+    assert_eq!(
+        store.get_meeting(id).unwrap().unwrap().status,
+        "transcription_failed"
+    );
     assert!(malformed.exists());
 }
 
@@ -188,12 +200,7 @@ async fn retry_resummarizes_and_logs_delivery_failure() {
 fn retryable_statuses_covers_the_failure_states() {
     assert_eq!(
         RETRYABLE_STATUSES,
-        [
-            "transcription_failed",
-            "summary_failed",
-            "processing",
-            "recording"
-        ]
+        ["transcription_failed", "summary_failed"]
     );
     assert!(!RETRYABLE_STATUSES.contains(&"done"));
 }
@@ -289,6 +296,9 @@ async fn retry_preserves_the_previous_summary_if_the_insert_fails() {
     let dir = TestDir::new();
     let (store, id) = seed();
     save_transcript(&store, id, Some(true), "already stored");
+    store
+        .set_meeting_status(id, "transcription_failed", None)
+        .unwrap();
     set_guild_config(
         &store,
         "g",
@@ -324,7 +334,7 @@ async fn retry_preserves_the_previous_summary_if_the_insert_fails() {
     assert_eq!(store.get_summary(id).unwrap().unwrap().notes["tldr"], "old");
     assert_eq!(
         store.get_meeting(id).unwrap().unwrap().status,
-        "summary_failed"
+        "transcription_failed"
     );
 }
 
@@ -332,6 +342,9 @@ async fn retry_preserves_the_previous_summary_if_the_insert_fails() {
 async fn retranscribing_keeps_pcm_on_failure_and_removes_it_after_empty_success() {
     let dir = TestDir::new();
     let (store, id) = seed();
+    store
+        .set_meeting_status(id, "transcription_failed", None)
+        .unwrap();
     let audio = save_pcm(&dir, id);
     set_guild_config(
         &store,
@@ -400,4 +413,102 @@ async fn retranscribing_keeps_pcm_on_failure_and_removes_it_after_empty_success(
         Some(1)
     );
     assert!(store.get_summary(id).unwrap().is_none());
+}
+
+#[tokio::test]
+async fn retry_refuses_a_recording_and_a_claimed_meeting() {
+    let dir = TestDir::new();
+    let (store, id) = seed();
+    let audio = save_pcm(&dir, id);
+    for status in ["recording", "processing"] {
+        if status == "processing" {
+            store
+                .set_meeting_status(id, "transcription_failed", None)
+                .unwrap();
+            let meeting = store.get_meeting(id).unwrap().unwrap();
+            assert!(store.claim_meeting_retry(&meeting).unwrap());
+            assert!(!store.claim_meeting_retry(&meeting).unwrap());
+        }
+        let result = retry_meeting(
+            &store,
+            id,
+            RetryOptions {
+                data_dir: dir.path(),
+                env: &Env::default(),
+                stt_env: &SttEnv::default(),
+                deliver: None,
+            },
+        )
+        .await
+        .unwrap();
+        assert!(!result.ok);
+        assert_eq!(result.action, RetryAction::None);
+        assert_eq!(
+            result.reason.as_deref(),
+            Some("This meeting is still being recorded or processed.")
+        );
+        assert_eq!(store.get_meeting(id).unwrap().unwrap().status, status);
+        assert_eq!(fs::read(audio.join("1_0.pcm")).unwrap(), b"x");
+    }
+}
+
+#[tokio::test]
+async fn partial_retry_keeps_pcm_until_a_complete_retry() {
+    let dir = TestDir::new();
+    let (store, id) = seed();
+    let audio = save_pcm(&dir, id);
+    let second = audio.join("2_1000.pcm");
+    fs::write(&second, [0; 32]).unwrap();
+    let blocked_wav = second.with_extension("wav");
+    fs::create_dir(&blocked_wav).unwrap();
+    store
+        .set_meeting_status(id, "transcription_failed", None)
+        .unwrap();
+    set_guild_config(
+        &store,
+        "g",
+        json!({"summarizerProvider": "fake", "sttProvider": "openai"})
+            .as_object()
+            .unwrap(),
+    )
+    .unwrap();
+    let server = TestServer::transcriptions(json!({"text":"fixture speech"})).await;
+    let key = dir.path().file_name().unwrap().to_str().unwrap();
+    let env = Env::default();
+    let stt_env = SttEnv {
+        openai_base_url: Some(&server.base_url),
+        openai_api_key: Some(key),
+        ..SttEnv::default()
+    };
+    let options = || RetryOptions {
+        data_dir: dir.path(),
+        env: &env,
+        stt_env: &stt_env,
+        deliver: None,
+    };
+
+    assert!(retry_meeting(&store, id, options()).await.unwrap().ok);
+    let plan = retry_plan(&store, id, dir.path()).unwrap();
+    assert!(plan.ok);
+    assert_eq!(plan.action, RetryAction::Retranscribe);
+    let meeting = plan.meeting.unwrap();
+    assert_eq!(meeting.status, "done");
+    assert_eq!(meeting.transcription_complete, Some(0));
+    assert_eq!(store.list_utterances(id).unwrap().len(), 1);
+    assert!(audio.join("1_0.pcm").is_file());
+    assert!(second.is_file());
+
+    fs::remove_dir(blocked_wav).unwrap();
+    assert!(retry_meeting(&store, id, options()).await.unwrap().ok);
+    assert_eq!(store.list_utterances(id).unwrap().len(), 2);
+    assert_eq!(
+        store
+            .get_meeting(id)
+            .unwrap()
+            .unwrap()
+            .transcription_complete,
+        Some(1)
+    );
+    assert!(!audio.exists());
+    assert!(!retry_plan(&store, id, dir.path()).unwrap().ok);
 }

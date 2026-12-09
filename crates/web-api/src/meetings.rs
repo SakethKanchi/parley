@@ -181,21 +181,23 @@ fn get_meeting(db: &Store, id: i64) -> Result<Meeting> {
 async fn detail(State(state): State<AppState>, Path(id): Path<String>) -> Reply {
     let id = meeting_id(&id)?;
     let data_dir = state.data_dir.clone();
-    state.db(move |db| {
-        let meeting = get_meeting(db, id)?;
-        let plan = pipeline::retry_plan(db, id, &data_dir).map_err(|_| Error::internal())?;
-        Ok(Json(json!({
-            "meeting": meeting,
-            "summary": db.get_summary(id)?,
-            "attendees": db.list_attendees(id)?,
-            "utterances": db.list_utterances(id)?,
-            "retry": {
-                "eligible": pipeline::RETRYABLE_STATUSES.contains(&meeting.status.as_str()) && plan.ok,
-                "action": plan.action,
-                "reason": plan.reason,
-            },
-        })))
-    }).await
+    state
+        .db(move |db| {
+            let plan = pipeline::retry_plan(db, id, &data_dir).map_err(|_| Error::internal())?;
+            let meeting = plan.meeting.ok_or_else(missing)?;
+            Ok(Json(json!({
+                "meeting": meeting,
+                "summary": db.get_summary(id)?,
+                "attendees": db.list_attendees(id)?,
+                "utterances": db.list_utterances(id)?,
+                "retry": {
+                    "eligible": plan.ok,
+                    "action": plan.action,
+                    "reason": plan.reason,
+                },
+            })))
+        })
+        .await
 }
 
 async fn export(

@@ -355,7 +355,10 @@ async fn todos_assignee_filter_and_assignees_endpoint() {
 async fn get_api_meetings_id_returns_bundle() {
     let state = state().await;
     let id = meeting(&state, "g1", "c", "gen");
-    utterance(&state, id, "hello", 0);
+    state
+        .store
+        .replace_utterances(id, &[utterance("hello", 0)], true)
+        .unwrap();
     state
         .store
         .save_summary(
@@ -377,10 +380,84 @@ async fn get_api_meetings_id_returns_bundle() {
 }
 
 #[tokio::test]
+async fn delete_and_merge_refuse_active_meetings() {
+    let state = state().await;
+    let active = meeting(&state, "g1", "c", "live");
+    let done = meeting(&state, "g1", "c", "done");
+    state.store.set_meeting_status(done, "done", None).unwrap();
+    let audio = crate::audio_dir(&state.data_dir, active);
+    fs::create_dir_all(&audio).unwrap();
+    fs::write(audio.join("1_0.pcm"), [0; 32]).unwrap();
+    let client = Client::changed_admin(&state);
+    let live_path = format!("/api/meetings/{active}");
+    let done_path = format!("/api/meetings/{done}");
+    for status in ["recording", "processing"] {
+        state
+            .store
+            .set_meeting_status(active, status, None)
+            .unwrap();
+        for response in [
+            client.send("DELETE", &live_path, None).await,
+            client
+                .post(&format!("{live_path}/merge"), json!({"sourceIds":[done]}))
+                .await,
+            client
+                .post(&format!("{done_path}/merge"), json!({"sourceIds":[active]}))
+                .await,
+        ] {
+            assert_eq!(response.status, 409);
+            assert_eq!(
+                response.json(),
+                json!({"error":"This meeting is still being recorded or processed."})
+            );
+        }
+        assert_eq!(
+            state.store.get_meeting(active).unwrap().unwrap().status,
+            status
+        );
+        assert_eq!(
+            state.store.get_meeting(done).unwrap().unwrap().status,
+            "done"
+        );
+        assert!(audio.join("1_0.pcm").is_file());
+    }
+}
+
+#[tokio::test]
+async fn meeting_detail_offers_retry_for_partial_done_audio() {
+    let state = state().await;
+    let id = meeting(&state, "g1", "c", "gen");
+    state
+        .store
+        .replace_utterances(
+            id,
+            &[store::UtteranceContent {
+                text: Some("partial".into()),
+                ..Default::default()
+            }],
+            false,
+        )
+        .unwrap();
+    state.store.set_meeting_status(id, "done", None).unwrap();
+    let client = Client::changed_admin(&state);
+    let path = format!("/api/meetings/{id}");
+    assert_eq!(client.get(&path).await.json()["retry"]["eligible"], false);
+    let audio = crate::audio_dir(&state.data_dir, id);
+    fs::create_dir_all(&audio).unwrap();
+    fs::write(audio.join("1_0.pcm"), [0; 32]).unwrap();
+    let retry = &client.get(&path).await.json()["retry"];
+    assert_eq!(retry["eligible"], true);
+    assert_eq!(retry["action"], "retranscribe");
+}
+
+#[tokio::test]
 async fn post_ask_returns_an_answer_using_the_guild_provider() {
     let state = state().await;
     let id = meeting(&state, "g1", "c", "gen");
-    utterance(&state, id, "ship friday", 0);
+    state
+        .store
+        .replace_utterances(id, &[utterance("ship friday", 0)], true)
+        .unwrap();
     provider(&state, "g1", "fake");
     let client = Client::changed_admin(&state);
     let path = format!("/api/guilds/g1/meetings/{id}/ask");
@@ -499,9 +576,13 @@ async fn get_api_meetings_id_export_returns_full_json_with_all_utterances() {
         .store
         .add_attendee(id, Some("u1"), Some("Alice"))
         .unwrap();
-    for i in 0..40 {
-        utterance(&state, id, &format!("line {i}"), i * 1000);
-    }
+    let utterances: Vec<_> = (0..40)
+        .map(|i| utterance(&format!("line {i}"), i * 1000))
+        .collect();
+    state
+        .store
+        .replace_utterances(id, &utterances, true)
+        .unwrap();
     state
         .store
         .save_summary(
@@ -531,7 +612,10 @@ async fn get_api_meetings_id_export_returns_full_json_with_all_utterances() {
 async fn get_api_meetings_id_export_format_md_returns_a_markdown_download() {
     let state = state().await;
     let id = meeting(&state, "g1", "c", "planning");
-    utterance(&state, id, "hello world", 65_000);
+    state
+        .store
+        .replace_utterances(id, &[utterance("hello world", 65_000)], true)
+        .unwrap();
     state
         .store
         .save_summary(
@@ -694,7 +778,11 @@ async fn phase_passes_through_processing_entries_skip_the_live_roster_override()
 async fn post_api_meetings_id_retry_re_summarizes_and_returns_done() {
     let state = state().await;
     let id = meeting(&state, "g1", "c", "gen");
-    utterance(&state, id, "ship on friday", 0);
+    state
+        .store
+        .replace_utterances(id, &[utterance("ship on friday", 0)], true)
+        .unwrap();
+    state.store.set_transcription_complete(id, None).unwrap();
     state
         .store
         .set_meeting_status(id, "summary_failed", None)

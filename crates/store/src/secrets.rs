@@ -1,6 +1,14 @@
 use crate::{Error, Result, js_trim};
 use serde::Serialize;
-use std::{fs, io::ErrorKind, net::Ipv6Addr, path::Path};
+#[cfg(unix)]
+use std::os::unix::fs::OpenOptionsExt;
+use std::{
+    fs,
+    io::{ErrorKind, Write},
+    net::{Ipv4Addr, Ipv6Addr},
+    path::Path,
+};
+use url::{Host, Url};
 
 pub const PROVIDER_SECRETS: [(&str, &str); 4] = [
     ("gemini", "GEMINI_API_KEY"),
@@ -147,12 +155,41 @@ fn assert_env_safe(value: &str) -> Result<()> {
 }
 
 fn persist_env(key: &str, value: &str, path: &Path) -> Result<()> {
-    let existing = match fs::read_to_string(path) {
+    let path = match fs::canonicalize(path) {
+        Ok(path) => path,
+        Err(err) if err.kind() == ErrorKind::NotFound => path.to_owned(),
+        Err(err) => return Err(err.into()),
+    };
+    let existing = match fs::read_to_string(&path) {
         Ok(text) => text,
         Err(err) if err.kind() == ErrorKind::NotFound => String::new(),
         Err(err) => return Err(err.into()),
     };
-    fs::write(path, upsert_env_line(&existing, key, value))?;
+    let text = upsert_env_line(&existing, key, value);
+    let temp = path.with_file_name(format!(".env-{:032x}.tmp", rand::random::<u128>()));
+    let mut options = fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    options.mode(0o600);
+    let mut file = options.open(&temp)?;
+    let written = file
+        .write_all(text.as_bytes())
+        .and_then(|()| file.sync_all());
+    drop(file);
+    if let Err(err) = written {
+        let _ = fs::remove_file(&temp);
+        return Err(err.into());
+    }
+    if fs::rename(&temp, &path).is_err() {
+        fs::remove_file(&temp)?;
+        // A single-file bind mount cannot be replaced by rename.
+        options
+            .create_new(false)
+            .create(true)
+            .truncate(true)
+            .open(path)?
+            .write_all(text.as_bytes())?;
+    }
     Ok(())
 }
 
@@ -208,48 +245,24 @@ pub fn set_connection(
     Ok(connection_status(env))
 }
 
-fn url_error() -> Error {
-    Error::Invalid("STT URL is not a valid URL.")
-}
-
 fn assert_stt_url_safe(value: &str, allow_remote_stt: bool) -> Result<()> {
     if value.is_empty() {
         return Ok(());
     }
-    let (scheme, body) = value.split_once(':').ok_or_else(url_error)?;
-    if !scheme.starts_with(|c: char| c.is_ascii_alphabetic())
-        || !scheme
-            .bytes()
-            .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'+' | b'.' | b'-'))
-    {
-        return Err(url_error());
-    }
-    if !(scheme.eq_ignore_ascii_case("http") || scheme.eq_ignore_ascii_case("https")) {
+    let url = Url::parse(value).map_err(|_| Error::Invalid("STT URL is not a valid URL."))?;
+    if !matches!(url.scheme(), "http" | "https") {
         return Err(Error::Invalid("STT URL must use http or https."));
     }
-    let authority = body
-        .trim_start_matches(['/', '\\'])
-        .split(['/', '\\', '?', '#'])
-        .next()
-        .unwrap_or_default();
-    let host_and_port = authority.rsplit('@').next().unwrap_or_default();
-    let blocked = if let Some(rest) = host_and_port.strip_prefix('[') {
-        let (address, suffix) = rest.split_once(']').ok_or_else(url_error)?;
-        if !suffix.is_empty() {
-            validate_port(suffix.strip_prefix(':').ok_or_else(url_error)?)?;
+    let blocked = match url.host() {
+        Some(Host::Ipv4(address)) => blocked_stt_ipv4(address),
+        Some(Host::Ipv6(address)) => {
+            address.is_unspecified()
+                || address.is_unicast_link_local()
+                || address == Ipv6Addr::new(0xfd00, 0x0ec2, 0, 0, 0, 0, 0, 0x254)
+                || address.to_ipv4_mapped().is_some_and(blocked_stt_ipv4)
         }
-        let address: Ipv6Addr = address.parse().map_err(|_| url_error())?;
-        address.is_unspecified()
-            || address.is_unicast_link_local()
-            || address == Ipv6Addr::new(0xfd00, 0x0ec2, 0, 0, 0, 0, 0, 0x254)
-            || address
-                .to_ipv4_mapped()
-                .is_some_and(|address| blocked_stt_host(&address.to_string()))
-    } else {
-        let (host, port) = host_and_port.split_once(':').unwrap_or((host_and_port, ""));
-        validate_port(port)?;
-        let host = decode_host(host)?;
-        blocked_stt_host(&ipv4_host(&host)?.unwrap_or(host))
+        Some(Host::Domain(host)) => host == "metadata.google.internal",
+        None => return Err(Error::Invalid("STT URL is not a valid URL.")),
     };
     if blocked && !allow_remote_stt {
         return Err(Error::Invalid(
@@ -259,104 +272,20 @@ fn assert_stt_url_safe(value: &str, allow_remote_stt: bool) -> Result<()> {
     Ok(())
 }
 
-fn blocked_stt_host(host: &str) -> bool {
-    matches!(
-        host,
-        "metadata.google.internal" | "100.100.100.200" | "0.0.0.0"
-    ) || host.starts_with("169.254.")
-}
-
-fn validate_port(port: &str) -> Result<()> {
-    if !port.is_empty()
-        && (!port.bytes().all(|byte| byte.is_ascii_digit()) || port.parse::<u16>().is_err())
-    {
-        return Err(url_error());
-    }
-    Ok(())
-}
-
-fn decode_host(host: &str) -> Result<String> {
-    let mut bytes = host.bytes();
-    let mut decoded = Vec::new();
-    while let Some(byte) = bytes.next() {
-        if byte == b'%' {
-            let mut digit = || {
-                (bytes.next().ok_or_else(url_error)? as char)
-                    .to_digit(16)
-                    .ok_or_else(url_error)
-            };
-            decoded.push((digit()? * 16 + digit()?) as u8);
-        } else {
-            decoded.push(byte);
-        }
-    }
-    let host = String::from_utf8(decoded).map_err(|_| url_error())?;
-    let host: String = host
-        .chars()
-        .map(|c| match c {
-            '\u{3002}' | '\u{ff0e}' | '\u{ff61}' => '.',
-            '\u{ff01}'..='\u{ff5e}' => char::from_u32(c as u32 - 0xfee0).unwrap(),
-            c => c,
-        })
-        .collect::<String>()
-        .to_ascii_lowercase();
-    // shortcut: use a WHATWG parser when approved to support internationalized domains.
-    if host.is_empty()
-        || !host.is_ascii()
-        || host
-            .bytes()
-            .any(|c| c <= b' ' || b"\x7f#%/:<>?@[\\]^|".contains(&c))
-    {
-        return Err(url_error());
-    }
-    Ok(host)
-}
-
-// WHATWG parses short, octal, and hexadecimal IPv4 spellings before checking hosts.
-fn ipv4_host(host: &str) -> Result<Option<String>> {
-    fn number(part: &str) -> Option<u64> {
-        let (digits, radix) = if let Some(hex) = part.strip_prefix("0x") {
-            (hex, 16)
-        } else if part.len() > 1 && part.starts_with('0') {
-            (&part[1..], 8)
-        } else {
-            (part, 10)
-        };
-        if digits.is_empty() {
-            return (radix != 10).then_some(0);
-        }
-        if !digits.bytes().all(|c| (c as char).is_digit(radix)) {
-            return None;
-        }
-        u64::from_str_radix(digits, radix).ok()
-    }
-
-    let mut parts: Vec<_> = host.strip_suffix('.').unwrap_or(host).split('.').collect();
-    let last = parts.pop().unwrap_or_default();
-    if number(last).is_none()
-        && !last.starts_with("0x")
-        && !last.bytes().all(|c| c.is_ascii_digit())
-    {
-        return Ok(None);
-    }
-    if parts.len() > 3 {
-        return Err(url_error());
-    }
-    let max_last = 1_u64 << (8 * (4 - parts.len()));
-    let last = number(last)
-        .filter(|n| *n < max_last)
-        .ok_or_else(url_error)?;
-    let mut address = last as u32;
-    for (index, part) in parts.into_iter().enumerate() {
-        let part = number(part).filter(|n| *n <= 255).ok_or_else(url_error)?;
-        address |= (part as u32) << (24 - 8 * index);
-    }
-    Ok(Some(std::net::Ipv4Addr::from(address).to_string()))
+fn blocked_stt_ipv4(address: Ipv4Addr) -> bool {
+    address.is_link_local()
+        || address == Ipv4Addr::new(100, 100, 100, 200)
+        || address.is_unspecified()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn accepts_an_internationalized_stt_domain() {
+        assert_stt_url_safe("https://münchen.example.invalid/stt", false).unwrap();
+    }
 
     #[test]
     fn rejects_stt_link_local_and_metadata_addresses() {

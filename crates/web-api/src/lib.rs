@@ -202,6 +202,7 @@ async fn prepare_server(
         let store = state.store.clone();
         move || {
             store.backfill_todos().map_err(io::Error::other)?;
+            store.purge_expired_sessions().map_err(io::Error::other)?;
             store.default_password_active().map_err(io::Error::other)
         }
     })
@@ -284,8 +285,11 @@ impl IntoResponse for Error {
 }
 
 impl From<store::Error> for Error {
-    fn from(_: store::Error) -> Self {
-        Self::internal()
+    fn from(error: store::Error) -> Self {
+        match error {
+            store::Error::MeetingBusy => Self::new(StatusCode::CONFLICT, error.to_string()),
+            _ => Self::internal(),
+        }
     }
 }
 

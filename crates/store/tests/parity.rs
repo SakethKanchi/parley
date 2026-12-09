@@ -335,13 +335,13 @@ fn frozen_node_reads_migrations_and_rust_writes() {
         text: Some(text.into()),
         ..UtteranceContent::default()
     };
-    rust.add_utterance(first, &say("discarded transcript", 0))
+    rust.replace_utterances(first, &[say("discarded transcript", 0)], false)
         .unwrap();
     rust.replace_utterances(first, &[say("rust launch", 0)], true)
         .unwrap();
-    rust.add_utterance(source, &say("merged launch", 1))
+    rust.replace_utterances(source, &[say("merged launch", 1)], true)
         .unwrap();
-    rust.add_utterance(removed, &say("discarded meeting", 2))
+    rust.replace_utterances(removed, &[say("discarded meeting", 2)], true)
         .unwrap();
     rust.set_meeting_status(first, "processing", Some(ENDED))
         .unwrap();
@@ -388,6 +388,8 @@ fn frozen_node_reads_migrations_and_rust_writes() {
     .unwrap();
     rust.delete_todo(rows.iter().find(|row| row.task == "hide me").unwrap().id)
         .unwrap();
+    rust.set_meeting_status(source, "done", None).unwrap();
+    rust.set_meeting_status(removed, "done", None).unwrap();
     rust.merge_meetings(first, &[source]).unwrap();
     rust.delete_meeting(removed).unwrap();
     set_guild_config(

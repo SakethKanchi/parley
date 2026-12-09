@@ -2,6 +2,7 @@
 
 mod aggregates;
 pub mod config;
+pub mod javascript;
 mod meetings;
 pub mod people;
 pub mod reconcile;
@@ -15,6 +16,7 @@ pub use todos::*;
 pub use users::{NewUser, PublicUser, Session, User, UserPatch};
 
 use chrono::{SecondsFormat, Utc};
+use javascript::{is_js_whitespace, js_trim};
 use rusqlite::{Connection, OptionalExtension, Params, Row};
 use serde_json::Value;
 use std::{fmt, path::Path, sync::Mutex};
@@ -177,17 +179,9 @@ fn sql_json(value: rusqlite::types::ValueRef<'_>) -> Value {
     }
 }
 
-fn js_trim(value: &str) -> &str {
-    value.trim_matches(js_space)
-}
-
-fn js_space(c: char) -> bool {
-    c == '\u{feff}' || (c.is_whitespace() && c != '\u{85}')
-}
-
 fn normalized_text(value: &str) -> String {
     value
-        .split(js_space)
+        .split(is_js_whitespace)
         .filter(|part| !part.is_empty())
         .collect::<Vec<_>>()
         .join(" ")

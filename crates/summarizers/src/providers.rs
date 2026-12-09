@@ -154,7 +154,7 @@ impl Chat {
         } else {
             "chat/completions"
         };
-        let url = format!("{base_url}/{route}");
+        let url = format!("{}/{route}", base_url.trim_end_matches('/'));
         let response = with_retry(|| async {
             let mut request = client()?.post(&url).json(&body);
             if let Some(key) = key {

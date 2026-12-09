@@ -76,6 +76,27 @@ pub(super) fn interaction(
 }
 
 #[test]
+fn selected_meetings_and_status_are_scoped_to_the_guild() {
+    let store = Arc::new(Store::open(":memory:").unwrap());
+    let manager = MeetingManager::new(Arc::clone(&store), |_, _| unreachable!());
+    let guild = GuildId::new(10);
+    let start = |guild, channel| {
+        manager
+            .start((guild, channel), "Voice".into(), Vec::new(), |_| {
+                Ok(Box::new(|| unreachable!()))
+            })
+            .unwrap()
+    };
+    let own = start(guild, ChannelId::new(20));
+    let other = start(GuildId::new(11), ChannelId::new(21));
+    assert_eq!(meeting_id(&store, "10", Some(own)).unwrap(), Some(own));
+    assert_eq!(meeting_id(&store, "10", Some(other)).unwrap(), None);
+    let active = status_recordings(&manager, guild);
+    assert_eq!(active.len(), 1);
+    assert_eq!(active[0].meeting_id, own);
+}
+
+#[test]
 fn every_command_and_finalize_reply_matches_node_golden() {
     let golden = node_golden("replies");
     let store = Arc::new(Store::open(":memory:").unwrap());
@@ -117,18 +138,12 @@ fn every_command_and_finalize_reply_matches_node_golden() {
         )
         .unwrap();
     let env = Env::default();
-    let invalid = validate_setup(
-        &json!({"provider": "invalid"}),
-        &env,
-        &SttEnv::default(),
-        None,
-    )
-    .unwrap_err();
+    let invalid =
+        validate_setup(&json!({"provider": "invalid"}), &env, &SttEnv::default()).unwrap_err();
     let patch = validate_setup(
         &json!({"autoJoin": false, "language": "de"}),
         &env,
         &SttEnv::default(),
-        None,
     )
     .unwrap();
     let cfg = set_guild_config(&store, "10", &patch).unwrap();

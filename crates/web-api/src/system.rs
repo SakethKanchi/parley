@@ -3,7 +3,7 @@ use axum::{
     extract::{Path, RawQuery, State},
     http::StatusCode,
     middleware,
-    routing::{get, post, put},
+    routing::{get, patch, post, put},
 };
 use serde_json::{Value, json};
 use setup::{
@@ -31,8 +31,9 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/system/connection", put(connection))
         .route("/system/bot/{action}", post(bot_action))
         .route("/system/sidecar/{action}", post(sidecar_action))
+        .route("/guilds/{guild}/config", patch(update_config))
         .route_layer(middleware::from_fn(require_admin))
-        .route("/guilds/{guild}/config", get(config).patch(update_config))
+        .route("/guilds/{guild}/config", get(config))
         .route("/providers/{provider}/models", get(provider_models))
         .route(
             "/commands",
@@ -61,21 +62,29 @@ async fn config(State(state): State<AppState>, Path(guild): Path<String>) -> Rep
 async fn update_config(
     State(state): State<AppState>,
     Path(guild): Path<String>,
-    Extension(body): Extension<Value>,
+    Extension(mut body): Extension<Value>,
 ) -> Reply {
     if body.is_null() {
         return Err(Error::internal());
     }
-    let patch = {
-        let env = state.env.read().map_err(|_| Error::internal())?;
-        validate_setup(&body, &env.summarizers, &env.stt(), None).map_err(Error::bad)?
-    };
-    let new_provider = patch
-        .get("sttProvider")
-        .and_then(Value::as_str)
-        .map(str::to_owned);
-    let cfg = state
+    let env = state.env.clone();
+    let (cfg, new_provider) = state
         .db(move |db| {
+            if let Some(input) = body.as_object_mut()
+                && !input.contains_key("currentSttProvider")
+                && input.contains_key("sttModel")
+                && let Some(provider) = get_guild_config(db, &guild)?.stt_provider
+            {
+                input.insert("currentSttProvider".into(), provider.into());
+            }
+            let patch = {
+                let env = env.read().map_err(|_| Error::internal())?;
+                validate_setup(&body, &env.summarizers, &env.stt()).map_err(Error::bad)?
+            };
+            let new_provider = patch
+                .get("sttProvider")
+                .and_then(Value::as_str)
+                .map(str::to_owned);
             // node:sqlite binds JavaScript numbers as REAL even when they are whole numbers.
             let sql_patch = patch
                 .iter()
@@ -88,7 +97,7 @@ async fn update_config(
                 .collect();
             let mut config = set_guild_config(db, &guild, &sql_patch)?;
             config.as_object_mut().unwrap().extend(patch);
-            Ok(config)
+            Ok((config, new_provider))
         })
         .await?;
     let mut sidecar_status = Value::Null;
@@ -159,18 +168,16 @@ async fn provider_key(
     pipeline_task(move || {
         let mut env = state.env.write().map_err(|_| Error::internal())?;
         let key = js_trim(body["key"].as_str().unwrap_or_default());
-        let result = set_provider_key(&mut env.settings, &state.env_file, &provider, key);
-        if !matches!(result, Err(store::Error::Invalid(_))) {
-            let config = match provider.as_str() {
-                "gemini" => &mut env.summarizers.gemini,
-                "openai" => &mut env.summarizers.openai,
-                "opencode" => &mut env.summarizers.opencode,
-                "openrouter" => &mut env.summarizers.openrouter,
-                _ => unreachable!(),
-            };
-            config.api_key = (!key.is_empty()).then(|| key.to_owned());
-        }
-        let secrets = result.map_err(settings_error)?;
+        let secrets = set_provider_key(&mut env.settings, &state.env_file, &provider, key)
+            .map_err(settings_error)?;
+        let config = match provider.as_str() {
+            "gemini" => &mut env.summarizers.gemini,
+            "openai" => &mut env.summarizers.openai,
+            "opencode" => &mut env.summarizers.opencode,
+            "openrouter" => &mut env.summarizers.openrouter,
+            _ => unreachable!(),
+        };
+        config.api_key = (!key.is_empty()).then(|| key.to_owned());
         clear_model_cache(Some(&provider));
         Ok(Json(
             json!({"ok":true,"secrets":secrets,"providers":available_providers(&env.summarizers)}),
@@ -217,6 +224,7 @@ async fn status(State(state): State<AppState>) -> Reply {
 async fn connection(State(state): State<AppState>, Extension(body): Extension<Value>) -> Reply {
     let restart = body["discordToken"].is_string() || body["discordClientId"].is_string();
     let bot = state.bot.clone();
+    let runtime = tokio::runtime::Handle::current();
     let connection = pipeline_task(move || {
         let patch: Vec<_> = CONNECTION_SETTINGS
             .iter()
@@ -226,7 +234,16 @@ async fn connection(State(state): State<AppState>, Extension(body): Extension<Va
             return Err(Error::bad("No recognized settings to update."));
         }
         let mut env = state.env.write().map_err(|_| Error::internal())?;
-        set_connection(&mut env.settings, &state.env_file, &patch).map_err(settings_error)
+        let connection =
+            set_connection(&mut env.settings, &state.env_file, &patch).map_err(settings_error)?;
+        if body["sttUrl"].is_string()
+            && let Some(sidecar) = state.sidecar.as_ref()
+        {
+            runtime
+                .block_on(sidecar.set_url(&connection.stt_url.value))
+                .map_err(Error::failed)?;
+        }
+        Ok(connection)
     })
     .await?;
     let mut bot_result = Value::Null;

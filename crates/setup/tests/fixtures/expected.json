@@ -139,7 +139,9 @@
       },
       "result": {
         "ok": true,
-        "patch": {}
+        "patch": {
+          "summarizerModel": "unused"
+        }
       }
     },
     {

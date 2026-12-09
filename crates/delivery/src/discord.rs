@@ -6,11 +6,9 @@ use serenity::{
     model::{channel::ChannelType, id::ChannelId},
 };
 
-use crate::{
-    DEFAULT_CHUNK_LIMIT, RenderMeta, chunk,
-    notes::{js_string, js_truthy, utf16_prefix},
-    render_notes,
-};
+use store::javascript::{js_string, js_truthy};
+
+use crate::{DEFAULT_CHUNK_LIMIT, RenderMeta, chunk, notes::utf16_prefix, render_notes};
 
 pub struct Meeting<'a> {
     pub channel_id: ChannelId,

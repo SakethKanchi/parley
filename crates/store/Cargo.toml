@@ -8,6 +8,7 @@ publish = false
 chrono = "0.4"
 rand = "0.9"
 rusqlite = { version = "0.43", features = ["bundled"] }
+ryu-js = "1"
 scrypt = { version = "0.11", default-features = false }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

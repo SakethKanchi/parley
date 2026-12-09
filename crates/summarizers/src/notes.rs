@@ -3,6 +3,7 @@ use std::sync::LazyLock;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+pub(crate) use store::javascript::js_trim as trim_js;
 
 #[derive(Clone, Debug, Default)]
 pub struct Meta {
@@ -64,14 +65,6 @@ pub fn parse_gemini_notes(raw: &str) -> Notes {
             ..empty_notes()
         },
     }
-}
-
-pub(crate) fn trim_js(value: &str) -> &str {
-    value.trim_matches(is_js_whitespace)
-}
-
-pub(crate) fn is_js_whitespace(ch: char) -> bool {
-    (ch.is_whitespace() && ch != '\u{0085}') || ch == '\u{feff}'
 }
 
 pub const SUMMARY_PROMPT: &str = r#"You are a meeting-notes assistant. Read the speaker-labeled transcript and return ONLY a JSON object (no prose, no markdown fences) with this exact shape:

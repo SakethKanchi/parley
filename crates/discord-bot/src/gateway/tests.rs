@@ -13,6 +13,23 @@ use crate::commands::tests::{LocalServer, test_secret};
 
 const ROOM: Room = (GuildId::new(10), ChannelId::new(20));
 
+#[test]
+fn voice_updates_recheck_departed_channel_before_destination() {
+    let a = ChannelId::new(20);
+    let b = ChannelId::new(21);
+    for (old, new, expected) in [
+        (Some(a), Some(b), vec![a, b]),
+        (None, Some(b), vec![b]),
+        (Some(a), None, vec![a]),
+        (Some(a), Some(a), vec![a]),
+    ] {
+        assert_eq!(
+            voice_channels_to_check(old, new).collect::<Vec<_>>(),
+            expected
+        );
+    }
+}
+
 fn test_bot(config: ReadConfig) -> Arc<Bot> {
     Bot::new(
         Arc::new(Store::open(":memory:").unwrap()),

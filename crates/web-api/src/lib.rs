@@ -142,6 +142,7 @@ pub fn router(state: AppState) -> Router {
     let data = meetings::routes()
         .merge(todos::routes())
         .merge(system::routes())
+        .merge(auth::users_routes())
         .route_layer(middleware::from_fn(auth::require_password_changed));
     let api = data
         .merge(auth::routes())

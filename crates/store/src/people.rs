@@ -1,4 +1,4 @@
-use crate::{Attendee, js_space, js_trim, normalized_text};
+use crate::{Attendee, is_js_whitespace, js_trim, normalized_text};
 use serde::Serialize;
 use std::collections::{HashMap, HashSet};
 
@@ -54,7 +54,7 @@ pub fn match_attendee(name: &str, attendees: &[Attendee]) -> ResolvedAssignee {
         let name = js_trim(name);
         let name = name.strip_prefix('@').unwrap_or(name);
         let normalized = normalized_text(name);
-        if name.starts_with(js_space) {
+        if name.starts_with(is_js_whitespace) {
             format!(" {normalized}")
         } else {
             normalized

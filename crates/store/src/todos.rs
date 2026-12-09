@@ -410,6 +410,22 @@ fn realign_todo_dates(db: &Connection) -> Result<usize> {
     )?)
 }
 
+pub(crate) fn replace_auto_todos(
+    db: &Connection,
+    meeting_id: i64,
+    guild_id: &str,
+    items: &[ActionItem],
+    created_at: Option<&str>,
+) -> Result<usize> {
+    let date = created_at.map_or_else(timestamp, str::to_owned);
+    db.execute("DELETE FROM todo_assignees WHERE todo_id IN (SELECT id FROM todos WHERE meeting_id = ? AND touched = 0)", [meeting_id])?;
+    db.execute(
+        "DELETE FROM todos WHERE meeting_id = ? AND touched = 0",
+        [meeting_id],
+    )?;
+    seed_missing_todos(db, meeting_id, guild_id, items, &date)
+}
+
 impl Store {
     pub fn seed_todos(
         &self,
@@ -431,12 +447,11 @@ impl Store {
         items: &[ActionItem],
         created_at: Option<&str>,
     ) -> Result<usize> {
-        let date = created_at.map_or_else(timestamp, str::to_owned);
-        self.with_connection(|db| transaction(db, |db| {
-            db.execute("DELETE FROM todo_assignees WHERE todo_id IN (SELECT id FROM todos WHERE meeting_id = ? AND touched = 0)", [meeting_id])?;
-            db.execute("DELETE FROM todos WHERE meeting_id = ? AND touched = 0", [meeting_id])?;
-            seed_missing_todos(db, meeting_id, guild_id, items, &date)
-        }))
+        self.with_connection(|db| {
+            transaction(db, |db| {
+                replace_auto_todos(db, meeting_id, guild_id, items, created_at)
+            })
+        })
     }
 
     pub fn list_todos(&self, guild_id: &str, filter: TodoFilter<'_>) -> Result<Vec<Todo>> {

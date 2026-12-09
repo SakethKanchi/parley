@@ -29,6 +29,7 @@ const START_TIMEOUT: &str = "Sidecar did not become healthy in time.";
 const WORKER_CLOSED: &str = "Sidecar controller stopped.";
 const HEALTH_TIMEOUT: Duration = Duration::from_millis(1500);
 const START_WAIT: Duration = Duration::from_secs(60);
+const STOP_GRACE: Duration = Duration::from_secs(5);
 const HEALTH_INTERVAL: Duration = Duration::from_millis(500);
 
 #[derive(Clone)]
@@ -39,7 +40,7 @@ pub struct SidecarController {
 }
 
 struct Settings {
-    url: String,
+    url: Mutex<String>,
     python: PathBuf,
     python_args: Vec<String>,
     server: PathBuf,
@@ -48,7 +49,7 @@ struct Settings {
 
 impl Settings {
     fn local_url(&self) -> Option<Url> {
-        let url = Url::parse(&self.url).ok()?;
+        let url = Url::parse(&self.url.lock().unwrap()).ok()?;
         matches!(
             url.host_str(),
             Some("127.0.0.1" | "localhost" | "0.0.0.0" | "::1" | "[::1]")
@@ -64,7 +65,7 @@ impl Settings {
         if self.python.exists() {
             format!(
                 "STT_URL ({}) is not local; this sidecar is managed elsewhere.",
-                self.url
+                self.url.lock().unwrap()
             )
         } else {
             NO_VENV.to_owned()
@@ -106,6 +107,7 @@ type Health = Result<Option<Value>, ()>;
 enum Control {
     Start(Reply),
     Stop(Reply),
+    SetUrl(String, Reply),
     Acquire(Reply),
     Release,
 }
@@ -125,7 +127,7 @@ impl SidecarController {
     pub fn new(repo_root: &Path, stt_url: Option<&str>) -> Result<Self, String> {
         let seconds = std::env::var("STT_IDLE_UNLOAD_SECONDS").ok();
         Self::with_settings(Settings {
-            url: nonempty(stt_url).unwrap_or(DEFAULT_URL).to_owned(),
+            url: Mutex::new(nonempty(stt_url).unwrap_or(DEFAULT_URL).to_owned()),
             python: repo_root.join("stt_sidecar/.venv/bin/python"),
             python_args: Vec::new(),
             server: repo_root.join("stt_sidecar/server.py"),
@@ -156,6 +158,7 @@ impl SidecarController {
             client,
             child: None,
             stopping: false,
+            stop_waiters: Vec::new(),
             probe: None,
             waiting: Vec::new(),
             leases: 0,
@@ -178,7 +181,7 @@ impl SidecarController {
     }
 
     pub(crate) fn serves(&self, base_url: &str) -> bool {
-        self.settings.url.trim_end_matches('/') == base_url.trim_end_matches('/')
+        self.settings.url.lock().unwrap().trim_end_matches('/') == base_url.trim_end_matches('/')
     }
 
     pub fn status(&self) -> Value {
@@ -191,7 +194,7 @@ impl SidecarController {
             "managed": managed,
             "external": snapshot.external,
             "idleStop": managed && self.settings.idle_seconds > 0.0,
-            "url": self.settings.url,
+            "url": *self.settings.url.lock().unwrap(),
             "log": snapshot.log.iter().rev().take(5).rev().collect::<Vec<_>>(),
             "device": snapshot.health["device"],
             "compute": snapshot.health["compute"],
@@ -206,6 +209,12 @@ impl SidecarController {
 
     pub async fn stop(&self) -> ControlResult {
         self.request(Control::Stop).await
+    }
+
+    pub async fn set_url(&self, url: &str) -> Result<(), String> {
+        self.request(|reply| Control::SetUrl(url.to_owned(), reply))
+            .await
+            .map(|_| ())
     }
 
     pub async fn restart(&self) -> ControlResult {
@@ -253,6 +262,7 @@ struct Worker {
     client: Client,
     child: Option<Child>,
     stopping: bool,
+    stop_waiters: Vec<Reply>,
     probe: Option<JoinHandle<Health>>,
     waiting: Vec<Reply>,
     leases: usize,
@@ -267,7 +277,21 @@ impl Worker {
                     Some(Control::Start(reply)) => self.start(reply),
                     Some(Control::Stop(reply)) => {
                         let result = self.stop();
-                        let _ = reply.send(result);
+                        if self.stopping {
+                            self.stop_waiters.push(reply);
+                        } else {
+                            let _ = reply.send(Ok(result));
+                        }
+                    }
+                    Some(Control::SetUrl(url, reply)) => {
+                        let changed = *self.settings.url.lock().unwrap() != url;
+                        if changed {
+                            self.stop();
+                            let mut snapshot = self.snapshot.lock().unwrap();
+                            snapshot.health = Value::Null;
+                            *self.settings.url.lock().unwrap() = url;
+                        }
+                        let _ = reply.send(Ok(Value::Null));
                     }
                     Some(Control::Acquire(reply)) => {
                         self.leases += 1;
@@ -287,9 +311,13 @@ impl Worker {
                 () = wait_timer(self.timer) => {
                     self.timer = None;
                     if self.stopping {
-                        self.fail(START_TIMEOUT.to_owned());
+                        if let Some(child) = &mut self.child
+                            && let Err(error) = child.start_kill()
+                        {
+                            eprintln!("[stt] Could not kill the sidecar: {error}");
+                        }
                     } else {
-                        let _ = self.stop();
+                        self.stop();
                     }
                 },
             }
@@ -305,18 +333,16 @@ impl Worker {
             return;
         }
         self.waiting.push(reply);
-        if self.waiting.len() == 1 {
-            if self.stopping {
-                // A restart must not adopt the child we just sent SIGTERM.
-                self.timer = Some(Instant::now() + START_WAIT);
-            } else {
-                self.check_health(false);
-            }
+        if self.waiting.len() == 1 && !self.stopping {
+            self.check_health(false);
         }
     }
 
     fn check_health(&mut self, poll: bool) {
-        let url = format!("{}/health", self.settings.url.trim_end_matches('/'));
+        let url = format!(
+            "{}/health",
+            self.settings.url.lock().unwrap().trim_end_matches('/')
+        );
         let client = self.client.clone();
         self.probe = Some(tokio::spawn(async move {
             if !poll {
@@ -434,6 +460,12 @@ impl Worker {
         }
         self.timer = None;
         if std::mem::take(&mut self.stopping) {
+            let result = status
+                .map(|_| json!({"ok": true, "state": "stopped"}))
+                .map_err(|error| error.to_string());
+            for reply in self.stop_waiters.drain(..) {
+                let _ = reply.send(result.clone());
+            }
             if !self.waiting.is_empty() {
                 self.check_health(false);
             }
@@ -461,25 +493,25 @@ impl Worker {
         }
     }
 
-    fn stop(&mut self) -> ControlResult {
-        self.timer = None;
+    fn stop(&mut self) -> Value {
         let mut snapshot = self.snapshot.lock().unwrap();
         snapshot.state = "stopped";
         snapshot.error = None;
         let external = std::mem::take(&mut snapshot.external);
         drop(snapshot);
-        if let Some(child) = &mut self.child
-            && !self.stopping
-        {
-            self.stopping = true;
-            terminate(child);
+        if !self.stopping {
+            self.timer = self.child.as_mut().map(|child| {
+                self.stopping = true;
+                terminate(child);
+                Instant::now() + STOP_GRACE
+            });
         }
         self.finish(Err("Sidecar start was stopped.".to_owned()));
-        Ok(if external {
+        if external {
             json!({"ok": true, "state": "stopped", "note": EXTERNAL_NOTE})
         } else {
             json!({"ok": true, "state": "stopped"})
-        })
+        }
     }
 
     fn fail(&mut self, error: String) {

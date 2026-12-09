@@ -15,7 +15,7 @@ fn validate(input: Value, ready: &[&str]) -> Result<Value, String> {
         openai_api_key: env.openai.api_key.as_deref(),
         ..SttEnv::default()
     };
-    validate_setup(&input, &env, &stt, None).map(Value::Object)
+    validate_setup(&input, &env, &stt).map(Value::Object)
 }
 
 macro_rules! valid {
@@ -36,6 +36,12 @@ macro_rules! invalid {
     };
 }
 
+valid!(
+    accepts_a_summarizer_model_without_a_provider,
+    json!({"model":"gemini-2.5-flash"}),
+    &[],
+    json!({"summarizerModel":"gemini-2.5-flash"})
+);
 valid!(
     accepts_gemini_when_key_present,
     json!({"provider":"gemini","model":"gemini-2.5-flash"}),

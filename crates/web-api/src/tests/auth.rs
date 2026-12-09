@@ -27,6 +27,11 @@ async fn login_with_the_seeded_admin_issues_a_session_cookie_logout_clears_it() 
     let admin = client.session(&logged_in);
     assert_eq!(admin.get(ME).await.json()["user"]["username"], "admin");
     assert_eq!(client.get("/api/users").await.status, 401);
+    let changed = admin
+        .post(CHANGE, json!({"newPassword":PASSWORD.as_str()}))
+        .await;
+    assert_eq!(changed.status, 200);
+    let admin = client.session(&changed);
     assert_eq!(admin.get("/api/users").await.status, 200);
     let logout = admin.post("/api/auth/logout", json!({})).await;
     assert_eq!(logout.cookie(), "parley_session=");
@@ -55,8 +60,9 @@ async fn the_seeded_admin_can_change_its_own_password_without_the_current_one() 
 
 #[tokio::test]
 async fn admin_can_create_a_user_who_can_then_log_in() {
-    let client = Client::new(&state().await);
-    let admin = default_admin(&client).await;
+    let state = state().await;
+    let client = Client::new(&state);
+    let admin = Client::changed_admin(&state);
     let res = admin
         .post(
             "/api/users",
@@ -96,8 +102,7 @@ async fn non_admins_cannot_manage_users() {
 
 #[tokio::test]
 async fn the_last_admin_cannot_be_demoted_or_deleted() {
-    let client = Client::new(&state().await);
-    let admin = default_admin(&client).await;
+    let admin = Client::changed_admin(&state().await);
     let demote = admin
         .send("PATCH", "/api/users/1", Some(json!({"isAdmin":false})))
         .await;
@@ -108,8 +113,7 @@ async fn the_last_admin_cannot_be_demoted_or_deleted() {
 
 #[tokio::test]
 async fn the_last_admin_cannot_be_demoted_with_numeric_false() {
-    let client = Client::new(&state().await);
-    let admin = default_admin(&client).await;
+    let admin = Client::changed_admin(&state().await);
     let demote = admin
         .send("PATCH", "/api/users/1", Some(json!({"isAdmin":0})))
         .await;
@@ -125,7 +129,7 @@ async fn admin_password_reset_for_another_user_revokes_their_sessions() {
     let client = Client::new(&state);
     let jane = client.session(&client.login("jane", PASSWORD.as_str()).await);
     assert_eq!(jane.get(PROTECTED).await.status, 200);
-    let admin = default_admin(&client).await;
+    let admin = Client::changed_admin(&state);
     let reset_password = test_secret();
     assert_eq!(
         admin
@@ -243,6 +247,14 @@ async fn the_default_password_admin_is_blocked_from_the_api_until_it_changes() {
     let gated = admin.get(PROTECTED).await;
     assert_eq!(gated.status, 403);
     assert_eq!(gated.json()["code"], "PASSWORD_CHANGE_REQUIRED");
+    let create = admin
+        .post(
+            "/api/users",
+            json!({"username":"second-admin","password":PASSWORD.as_str(),"isAdmin":true}),
+        )
+        .await;
+    assert_eq!(create.status, gated.status);
+    assert_eq!(create.json(), gated.json());
     let changed = admin
         .post(CHANGE, json!({"newPassword":PASSWORD.as_str()}))
         .await;

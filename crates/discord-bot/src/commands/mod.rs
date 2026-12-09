@@ -14,7 +14,10 @@ use store::{
     config::{get_guild_config, set_guild_config},
 };
 
-use crate::gateway::{Bot, JoinOutcome};
+use crate::{
+    gateway::{Bot, JoinOutcome},
+    meetings::{MeetingManager, MeetingSession},
+};
 
 pub(crate) use definitions::commands_json;
 
@@ -136,12 +139,21 @@ fn option<'a>(
 
 fn meeting_id(store: &Store, guild: &str, selected: Option<i64>) -> Result<Option<i64>> {
     if let Some(id) = selected {
-        return Ok((id != 0).then_some(id));
+        return Ok(store
+            .get_meeting(id)?
+            .filter(|meeting| meeting.guild_id.as_deref() == Some(guild))
+            .map(|meeting| meeting.id));
     }
     Ok(store
         .list_recent(guild, Some(1))?
         .first()
         .map(|row| row.meeting.id))
+}
+
+fn status_recordings(manager: &MeetingManager, guild: GuildId) -> Vec<MeetingSession> {
+    let mut active = manager.list_active();
+    active.retain(|meeting| meeting.guild_id == guild);
+    active
 }
 
 fn setup_input(interaction: &CommandInteraction) -> Value {
@@ -239,7 +251,7 @@ async fn execute(bot: &Bot, interaction: &CommandInteraction, reply: &mut Reply<
         "status" => {
             reply
                 .once(replies::status(
-                    &bot.manager.list_active(),
+                    &status_recordings(&bot.manager, guild),
                     &store.list_recent(&guild_id, Some(5))?,
                 ))
                 .await;
@@ -267,7 +279,14 @@ async fn execute(bot: &Bot, interaction: &CommandInteraction, reply: &mut Reply<
                 .await;
         }
         "setup" => {
-            let text = match bot.validate_setup(&setup_input(interaction)) {
+            let mut input = setup_input(interaction);
+            if input.get("currentSttProvider").is_none()
+                && input.get("sttModel").is_some()
+                && let Some(provider) = get_guild_config(store, &guild_id)?.stt_provider
+            {
+                input["currentSttProvider"] = provider.into();
+            }
+            let text = match bot.validate_setup(&input) {
                 Ok(patch) => replies::setup_updated(&set_guild_config(store, &guild_id, &patch)?)?,
                 Err(error) => replies::setup_invalid(&error),
             };

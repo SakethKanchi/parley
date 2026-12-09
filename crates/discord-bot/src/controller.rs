@@ -30,7 +30,6 @@ pub(crate) const INTENTS: GatewayIntents =
 pub struct BotConfig {
     pub summarizers: Env,
     pub stt_url: Option<String>,
-    pub default_stt_provider: Option<String>,
 }
 
 pub(crate) type ReadConfig = Arc<dyn Fn() -> BotConfig + Send + Sync>;
@@ -77,8 +76,8 @@ struct Running {
 }
 
 impl Running {
-    async fn shutdown(self) {
-        self.bot.stop_all().await;
+    async fn shutdown(self, finalize: bool) {
+        self.bot.stop_all(finalize).await;
         self.gateway.abort();
         let _ = self.gateway.await;
         if self.shards.has(ShardId(0)).await {
@@ -150,7 +149,7 @@ impl BotController {
             return json!({"ok": true, "state": state});
         }
         if self.bot().is_some() {
-            self.stop_locked().await;
+            self.stop_locked(true).await;
         }
         let Some(credentials) =
             credentials.filter(|creds| !creds.token.is_empty() && !creds.client_id.is_empty())
@@ -228,13 +227,18 @@ impl BotController {
 
     pub async fn stop(&self) {
         let _transition = self.transition.lock().await;
-        self.stop_locked().await;
+        self.stop_locked(true).await;
     }
 
-    async fn stop_locked(&self) {
+    pub async fn shutdown(&self) {
+        let _transition = self.transition.lock().await;
+        self.stop_locked(false).await;
+    }
+
+    async fn stop_locked(&self, finalize: bool) {
         let running = self.running.lock().unwrap().take();
         if let Some(running) = running {
-            running.shutdown().await;
+            running.shutdown(finalize).await;
         }
         let mut lifecycle = self.lifecycle.lock().unwrap();
         lifecycle.state = "stopped";
@@ -243,7 +247,7 @@ impl BotController {
 
     pub async fn restart(&self, credentials: impl FnOnce() -> Option<Credentials>) -> Value {
         let _transition = self.transition.lock().await;
-        self.stop_locked().await;
+        self.stop_locked(true).await;
         self.start_locked(credentials()).await
     }
 
@@ -311,7 +315,7 @@ impl BotController {
 impl Drop for BotController {
     fn drop(&mut self) {
         if let Some(running) = self.running.get_mut().unwrap().take() {
-            running.runtime.clone().spawn(running.shutdown());
+            running.runtime.clone().spawn(running.shutdown(true));
         }
     }
 }

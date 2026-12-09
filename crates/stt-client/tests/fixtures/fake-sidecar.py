@@ -58,7 +58,8 @@ def terminate(_signal, _frame):
     sys.exit(0)
 
 
-signal.signal(signal.SIGTERM, terminate)
+if signal.getsignal(signal.SIGTERM) != signal.SIG_IGN:
+    signal.signal(signal.SIGTERM, terminate)
 server = ThreadingHTTPServer((os.environ["STT_HOST"], int(os.environ["STT_PORT"])), Handler)
 for line in range(23):
     print(f"fake sidecar log {line}", flush=True)

@@ -6,12 +6,23 @@ import { SCENARIOS, soakScenario, expectedSpeech } from '../e2e/voice/scenarios.
 const references = JSON.parse(readFileSync(new URL('../e2e/voice/clips/references.json', import.meta.url)));
 
 // Every play must happen while its feeder is in the channel and finish before it
-// leaves, or the expected text would include speech the recorder never got.
+// leaves or moves, or the expected text would include speech the recorder never got.
 function checkTimeline(name, scenario) {
-  const inCall = new Set();
+  const inCall = new Map();
   const busyUntil = new Map();
   for (const s of [...scenario.steps].sort((a, b) => a.at - b.at)) {
-    if (s.do === 'join') inCall.add(s.f);
+    if (s.do === 'join') {
+      assert.ok(!inCall.has(s.f), `${name}: feeder ${s.f} joins while already in the call`);
+      inCall.set(s.f, 1);
+    }
+    if (s.do === 'move') {
+      assert.ok(inCall.has(s.f), `${name}: feeder ${s.f} moves without joining`);
+      assert.ok([1, 2].includes(s.channel), `${name}: invalid channel ${s.channel}`);
+      assert.notEqual(inCall.get(s.f), s.channel, `${name}: feeder ${s.f} moves to its current channel`);
+      assert.ok((busyUntil.get(s.f) ?? 0) <= s.at, `${name}: feeder ${s.f} moves at ${s.at}s mid-play`);
+      if (s.channel === 2) assert.ok(scenario.needsChannel2, `${name}: channel 2 must be marked as required`);
+      inCall.set(s.f, s.channel);
+    }
     if (s.do === 'leave') {
       assert.ok(inCall.has(s.f), `${name}: feeder ${s.f} leaves without joining`);
       assert.ok((busyUntil.get(s.f) ?? 0) <= s.at, `${name}: feeder ${s.f} leaves at ${s.at}s mid-play`);
@@ -40,8 +51,17 @@ test('the soak scenario runs about 30 minutes and includes rejoins', () => {
 });
 
 test('expectedSpeech joins each feeder\'s played segments in order', () => {
-  const sc = { steps: [{ at: 0, f: 1, do: 'play', seg: 1 }, { at: 30, f: 1, do: 'play', seg: 0 }] };
-  const exp = expectedSpeech(sc, references);
+  const sc = { steps: [{ at: 0, f: 1, do: 'join' }, { at: 1, f: 1, do: 'play', seg: 1 }, { at: 30, f: 1, do: 'play', seg: 0 }] };
+  const exp = expectedSpeech(sc, references).get(1);
   assert.equal(exp.get(1), `${references['feeder1-seg1.ogg'].text} ${references['feeder1-seg0.ogg'].text}`);
   assert.equal(exp.has(2), false);
+});
+
+test('channel-move scores each feeder against the clip played in that channel', () => {
+  const sc = SCENARIOS['channel-move'];
+  assert.deepEqual(sc.steps.filter((s) => s.do === 'move').map(({ f, channel }) => [f, channel]), [[1, 2], [2, 2]]);
+  assert.deepEqual(expectedSpeech(sc, references), new Map([
+    [1, new Map([[1, references['feeder1-seg0.ogg'].text], [2, references['feeder2-seg0.ogg'].text]])],
+    [2, new Map([[1, references['feeder1-seg1.ogg'].text], [2, references['feeder2-seg1.ogg'].text]])],
+  ]));
 });

@@ -92,7 +92,6 @@ pub fn validate_setup(
     input: &Value,
     env: &Env,
     stt_env: &SttEnv<'_>,
-    env_stt_provider: Option<&str>,
 ) -> Result<Map<String, Value>, String> {
     let mut patch = Map::new();
     if let Some(provider) = input.get("provider") {
@@ -100,9 +99,9 @@ pub fn validate_setup(
             "summarizerProvider".into(),
             check_provider(provider, env, false)?.into(),
         );
-        if js_truthy(&input["model"]) {
-            patch.insert("summarizerModel".into(), input["model"].clone());
-        }
+    }
+    if js_truthy(&input["model"]) {
+        patch.insert("summarizerModel".into(), input["model"].clone());
     }
 
     if let Some(fallback) = input.get("fallbackProvider") {
@@ -169,10 +168,7 @@ pub fn validate_setup(
             patch.insert("sttModel".into(), model.clone());
         }
     } else if let Some(model) = stt_model {
-        let provider = env_stt_provider
-            .filter(|p| !p.is_empty())
-            .or_else(|| input["currentSttProvider"].as_str())
-            .unwrap_or("sidecar");
+        let provider = input["currentSttProvider"].as_str().unwrap_or("sidecar");
         check_stt_model(model, provider)?;
         patch.insert("sttModel".into(), model.clone());
     }

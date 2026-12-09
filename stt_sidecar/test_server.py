@@ -1,6 +1,6 @@
 import io, wave, struct
 from fastapi.testclient import TestClient
-from server import app, _state
+from server import app, _candidates, _state
 
 def make_silent_wav(seconds=1, rate=16000):
     buf = io.BytesIO()
@@ -33,6 +33,15 @@ def test_transcribe_returns_text(monkeypatch):
 
 def reset_state():
     _state.update(model=None, model_name=None, device=None, compute=None, batched=None)
+
+def test_explicit_device_uses_its_default_compute_unless_overridden(monkeypatch):
+    reset_state()
+    monkeypatch.setattr("server.STT_COMPUTE", "auto")
+    for device, compute in [("cpu", "int8"), ("cuda", "float16")]:
+        monkeypatch.setattr("server.STT_DEVICE", device)
+        assert _candidates() == [(device, compute)]
+    monkeypatch.setattr("server.STT_COMPUTE", "float32")
+    assert _candidates() == [("cuda", "float32")]
 
 def test_auto_falls_back_to_cpu_when_cuda_fails(monkeypatch):
     reset_state()

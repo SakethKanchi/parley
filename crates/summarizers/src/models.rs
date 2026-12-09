@@ -7,11 +7,12 @@ use std::{
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 use serde_json::{Number, Value};
+use store::javascript::is_js_whitespace;
 use tokio::time::Instant;
 
 use crate::{
     Env, Error, Result,
-    notes::{is_js_whitespace, trim_js},
+    notes::trim_js,
     providers::{api_key, authorize, client, request_json},
 };
 

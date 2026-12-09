@@ -409,7 +409,6 @@ async fn merge(
             }
             ids.push(id);
         }
-        let merged = db.merge_meetings(id, &ids)?;
         let cfg = config(db, &target)?;
         let env = state
             .env
@@ -417,20 +416,22 @@ async fn merge(
             .map_err(|_| Error::internal())?
             .summarizers
             .clone();
-        if let Err(error) =
-            runtime.block_on(pipeline::summarize_saved_transcript(db, id, &cfg, &env))
-        {
-            return Err(Error {
-                status: axum::http::StatusCode::BAD_GATEWAY,
-                body: json!({"error":error.message,"merged":merged}),
-            });
-        }
-        Ok(merged)
+        let merged = db.merge_meetings(id, &ids)?;
+        runtime.block_on(async {
+            for &source in &merged {
+                let _ = tokio::fs::remove_dir_all(audio_dir(&data_dir, source)).await;
+            }
+            if let Err(error) = pipeline::summarize_saved_transcript(db, id, &cfg, &env).await {
+                db.set_meeting_status(id, "summary_failed", None)?;
+                return Err(Error {
+                    status: axum::http::StatusCode::BAD_GATEWAY,
+                    body: json!({"error":error.message,"merged":merged}),
+                });
+            }
+            Ok(merged)
+        })
     })
     .await?;
-    for &source in &merged {
-        let _ = tokio::fs::remove_dir_all(audio_dir(&data_dir, source)).await;
-    }
     Ok(Json(json!({"ok":true,"merged":merged})))
 }
 

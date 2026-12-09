@@ -216,46 +216,14 @@
     }
   },
   {
-    "status": 200,
+    "status": 403,
     "contentType": "application/json",
     "disposition": null,
     "retryAfter": null,
     "cookie": null,
     "body": {
-      "users": [
-        {
-          "id": 1,
-          "username": "admin",
-          "email": null,
-          "isAdmin": true,
-          "mustChangePassword": true,
-          "createdAt": "<time>"
-        },
-        {
-          "id": 2,
-          "username": "fixture",
-          "email": "test@example.invalid",
-          "isAdmin": false,
-          "mustChangePassword": true,
-          "createdAt": "<time>"
-        },
-        {
-          "id": 3,
-          "username": "route-member",
-          "email": null,
-          "isAdmin": false,
-          "mustChangePassword": false,
-          "createdAt": "<time>"
-        },
-        {
-          "id": 4,
-          "username": "second-admin",
-          "email": null,
-          "isAdmin": true,
-          "mustChangePassword": false,
-          "createdAt": "<time>"
-        }
-      ]
+      "error": "Set a new password before using the dashboard.",
+      "code": "PASSWORD_CHANGE_REQUIRED"
     }
   },
   {
@@ -2861,30 +2829,13 @@
     }
   },
   {
-    "status": 200,
+    "status": 403,
     "contentType": "application/json",
     "disposition": null,
     "retryAfter": null,
     "cookie": null,
     "body": {
-      "ok": true,
-      "config": {
-        "guildId": "fixture",
-        "summarizerProvider": "ollama",
-        "summarizerModel": "314.0",
-        "summarizerFallbackProvider": null,
-        "summarizerFallbackModel": "fallback",
-        "sttProvider": "openai",
-        "sttModel": "gpt-transcribe",
-        "whisperModel": "small",
-        "notesChannelId": "9.0",
-        "useThread": true,
-        "autoJoin": false,
-        "language": "es",
-        "summaryLanguage": "de",
-        "summaryPrompt": null
-      },
-      "sidecar": null
+      "error": "Admin access required."
     }
   },
   {

@@ -56,9 +56,5 @@ impl From<io::Error> for Error {
     }
 }
 
-fn is_js_whitespace(ch: char) -> bool {
-    (ch.is_whitespace() && ch != '\u{0085}') || ch == '\u{feff}'
-}
-
 #[cfg(test)]
 mod tests;

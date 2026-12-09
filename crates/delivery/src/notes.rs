@@ -1,6 +1,7 @@
 use std::borrow::Cow;
 
 use serde_json::Value;
+use store::javascript::{js_string, js_truthy};
 
 pub const DEFAULT_CHUNK_LIMIT: usize = 1900;
 
@@ -189,38 +190,6 @@ fn same_assignee(left: Option<&Value>, right: Option<&Value>) -> bool {
     }
 }
 
-pub(crate) fn js_truthy(value: &Value) -> bool {
-    match value {
-        Value::Null => false,
-        Value::Bool(value) => *value,
-        Value::Number(value) => value.as_f64().is_some_and(|n| n != 0.0),
-        Value::String(value) => !value.is_empty(),
-        Value::Array(_) | Value::Object(_) => true,
-    }
-}
-
 fn js_property(value: &Value, key: &str) -> String {
     value.get(key).map_or_else(|| "undefined".into(), js_string)
-}
-
-pub(crate) fn js_string(value: &Value) -> String {
-    match value {
-        Value::String(value) => value.clone(),
-        Value::Array(values) => values
-            .iter()
-            .map(|value| {
-                if value.is_null() {
-                    String::new()
-                } else {
-                    js_string(value)
-                }
-            })
-            .collect::<Vec<_>>()
-            .join(","),
-        Value::Object(_) => "[object Object]".into(),
-        Value::Number(value) => ryu_js::Buffer::new()
-            .format(value.as_f64().expect("JSON number"))
-            .into(),
-        Value::Bool(_) | Value::Null => value.to_string(),
-    }
 }

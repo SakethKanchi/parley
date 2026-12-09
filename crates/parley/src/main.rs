@@ -7,6 +7,7 @@ use std::{
     path::{Path, PathBuf},
     process::ExitCode,
     sync::{Arc, RwLock},
+    time::Duration,
 };
 
 use anyhow::{Context as _, Result, anyhow};
@@ -45,10 +46,13 @@ fn start() -> Result<()> {
     let _lock = lock_data_dir(&config.data_dir)?;
     let root = project_dir(&cwd, &std::env::current_exe()?);
     tracing_subscriber::fmt::init();
-    tokio::runtime::Builder::new_multi_thread()
+    let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
-        .build()?
-        .block_on(run(config, root))
+        .build()?;
+    let result = runtime.block_on(run(config, root));
+    // An in-flight blocking task must not extend the process shutdown deadline.
+    runtime.shutdown_background();
+    result
 }
 
 fn lock_data_dir(dir: &Path) -> Result<File> {
@@ -132,7 +136,7 @@ async fn run(config: BootEnv, root: PathBuf) -> Result<()> {
         config.data_dir.clone(),
         env.clone(),
     ));
-    let server = if let Some((host, port)) = web_options(&config.vars)? {
+    let mut server = if let Some((host, port)) = web_options(&config.vars)? {
         let mut state = AppState::new(store.clone(), env.clone(), config.data_dir).await?;
         state.env_file = config.env_file;
         state.dist = root.join("web/dist");
@@ -151,7 +155,7 @@ async fn run(config: BootEnv, root: PathBuf) -> Result<()> {
     use_sidecar_lease(Some(&sidecar));
     let idle_seconds =
         parse_number(value(&config.vars, "STT_IDLE_UNLOAD_SECONDS").unwrap_or("600"));
-    if should_start_sidecar(sidecar.managed(), idle_seconds, &store) {
+    let sidecar_start = should_start_sidecar(sidecar.managed(), idle_seconds, &store).then(|| {
         let sidecar = sidecar.clone();
         tokio::spawn(async move {
             match sidecar.start().await {
@@ -165,33 +169,78 @@ async fn run(config: BootEnv, root: PathBuf) -> Result<()> {
                 }
                 Err(error) => eprintln!("[stt] sidecar not started: {error}"),
             }
-        });
-    }
+        })
+    });
 
-    let creds = has_credentials(&env.read().unwrap().settings);
-    match bot_boot(server.is_some(), creds) {
-        BotBoot::Start => {
-            let result = bot.start().await.map_err(anyhow::Error::msg)?;
-            if result["ok"] != true {
-                eprintln!(
-                    "[bot] failed to start: {}",
-                    result["error"].as_str().unwrap_or_default()
+    let running = async {
+        let creds = has_credentials(&env.read().unwrap().settings);
+        match bot_boot(server.is_some(), creds) {
+            BotBoot::Start => {
+                let result = bot.start().await.map_err(anyhow::Error::msg)?;
+                if result["ok"] != true {
+                    eprintln!(
+                        "[bot] failed to start: {}",
+                        result["error"].as_str().unwrap_or_default()
+                    );
+                }
+            }
+            BotBoot::Dashboard => {
+                println!(
+                    "[bot] no Discord credentials yet — open the dashboard to connect your bot."
                 );
             }
+            BotBoot::MissingCredentials => {
+                return Err(anyhow!(
+                    "[bot] Missing DISCORD_TOKEN / DISCORD_CLIENT_ID and the web UI is disabled. Nothing to do."
+                ));
+            }
         }
-        BotBoot::Dashboard => {
-            println!("[bot] no Discord credentials yet — open the dashboard to connect your bot.");
+        match server.as_mut() {
+            Some(server) => Ok(server.await??),
+            None => pending().await,
         }
-        BotBoot::MissingCredentials => {
-            return Err(anyhow!(
-                "[bot] Missing DISCORD_TOKEN / DISCORD_CLIENT_ID and the web UI is disabled. Nothing to do."
-            ));
+    };
+    let result = tokio::select! {
+        signal = shutdown_signal() => signal,
+        result = running => result,
+    };
+    if let Some(server) = server {
+        server.abort();
+    }
+    use_sidecar_lease(None);
+    let shutdown = async {
+        if let Some(start) = sidecar_start {
+            start.abort();
+            let _ = start.await;
+        }
+        let ((), sidecar) = tokio::join!(bot.shutdown(), sidecar.stop());
+        if let Err(error) = sidecar {
+            eprintln!("[stt] Sidecar shutdown failed: {error}");
+        }
+    };
+    if tokio::time::timeout(Duration::from_secs(9), shutdown)
+        .await
+        .is_err()
+    {
+        eprintln!("[shutdown] Timed out");
+    }
+    result
+}
+
+async fn shutdown_signal() -> Result<()> {
+    #[cfg(unix)]
+    {
+        use tokio::signal::unix::{SignalKind, signal};
+
+        let mut terminate = signal(SignalKind::terminate())?;
+        tokio::select! {
+            result = tokio::signal::ctrl_c() => result?,
+            _ = terminate.recv() => {}
         }
     }
-    match server {
-        Some(server) => Ok(server.await??),
-        None => pending().await,
-    }
+    #[cfg(not(unix))]
+    tokio::signal::ctrl_c().await?;
+    Ok(())
 }
 
 #[cfg(test)]

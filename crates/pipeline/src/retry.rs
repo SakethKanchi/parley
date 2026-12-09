@@ -163,6 +163,9 @@ pub async fn retry_meeting(store: &Store, id: i64, opts: RetryOptions<'_>) -> Re
         None => match summarize_with(store, &meeting, &cfg, summarizer.as_ref()).await {
             Ok(summary) => {
                 mark_done(store, id).map_err(restore)?;
+                if meeting.transcription_complete == Some(1) {
+                    let _ = tokio::fs::remove_dir_all(&dir).await;
+                }
                 if let Some(deliver) = opts.deliver
                     && let Err(error) =
                         deliver(&summary.notes, &summary.talktime, &summary.meta).await

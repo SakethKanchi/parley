@@ -8,8 +8,8 @@ import {
 } from '@discordjs/voice';
 
 export class Feeders {
-  constructor({ tokens, guildId, channelId, clipsDir }) {
-    Object.assign(this, { tokens, guildId, channelId, clipsDir });
+  constructor({ tokens, guildId, channelIds, clipsDir }) {
+    Object.assign(this, { tokens, guildId, channelIds, clipsDir });
     this.clients = [];
     this.connections = new Map(); // feeder number -> VoiceConnection
     this.players = new Map();
@@ -28,20 +28,29 @@ export class Feeders {
 
   userId(f) { return this.clients[f - 1].user.id; }
 
-  async join(f) {
+  async join(f, channel = 1) {
+    const channelId = this.channelIds[channel - 1];
+    if (!channelId) throw new Error(`voice channel ${channel} is not configured`);
     const client = this.clients[f - 1];
     const guild = await client.guilds.fetch(this.guildId);
     // One process runs every feeder, so each needs its own connection group;
     // the default group would let one feeder's join replace another's.
     const connection = joinVoiceChannel({
-      channelId: this.channelId, guildId: this.guildId, adapterCreator: guild.voiceAdapterCreator,
+      channelId, guildId: this.guildId, adapterCreator: guild.voiceAdapterCreator,
       group: client.user.id, selfDeaf: true, selfMute: false,
     });
     await entersState(connection, VoiceConnectionStatus.Ready, 20_000);
+    if (this.connections.get(f) === connection) return;
     const player = createAudioPlayer();
     connection.subscribe(player);
     this.connections.set(f, connection);
     this.players.set(f, player);
+  }
+
+  async move(f, channel) {
+    if (!this.connections.has(f)) throw new Error(`feeder ${f} moves while not in the call`);
+    // The same guild and group update the existing connection and its subscription.
+    await this.join(f, channel);
   }
 
   // Resolves when the segment has finished playing.

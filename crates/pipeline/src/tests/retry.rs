@@ -151,7 +151,7 @@ fn retry_plan_unrecoverable_when_no_utterances_and_no_audio() {
 }
 
 #[tokio::test]
-async fn retry_resummarizes_and_logs_delivery_failure() {
+async fn retry_resummarizes_cleans_complete_audio_and_logs_delivery_failure() {
     let dir = TestDir::new();
     let log = dir.path().join("retry.log");
     let subscriber = tracing_subscriber::fmt()
@@ -160,7 +160,8 @@ async fn retry_resummarizes_and_logs_delivery_failure() {
         .finish();
     let _guard = tracing::subscriber::set_default(subscriber);
     let (store, id) = seed();
-    save_transcript(&store, id, None, "ship on friday");
+    save_transcript(&store, id, Some(true), "ship on friday");
+    let audio = save_pcm(&dir, id);
     set_guild_config(
         &store,
         "g",
@@ -187,6 +188,7 @@ async fn retry_resummarizes_and_logs_delivery_failure() {
         json!({"ok": true, "action": "resummarize", "status": "done"})
     );
     assert_eq!(store.get_meeting(id).unwrap().unwrap().status, "done");
+    assert!(!audio.exists());
     let summary = store.get_summary(id).unwrap().unwrap();
     assert_eq!(summary.notes["tldr"], "Fake summary.");
     assert!(summary.timings.is_null());
@@ -289,6 +291,96 @@ async fn summarize_saved_transcript_replaces_the_summary_without_changing_status
     let summary = store.get_summary(id).unwrap().unwrap();
     assert_eq!(summary.notes["tldr"], "Fake summary.");
     assert!(summary.timings.is_null());
+}
+
+#[tokio::test]
+async fn a_failed_auto_todo_insert_rolls_back_the_summary_and_todo_changes() {
+    let (store, id) = seed();
+    save_transcript(&store, id, Some(true), "already stored");
+    store
+        .save_summary(id, &json!({"tldr":"old"}), &json!([]), None, None, None)
+        .unwrap();
+    store
+        .seed_todos(
+            id,
+            "g",
+            &[store::ActionItem {
+                assignee: Some("Alice".into()),
+                task: "old task".into(),
+            }],
+            None,
+        )
+        .unwrap();
+    store
+        .with_connection(|db| {
+            db.execute_batch(
+                "CREATE TEMP TRIGGER fail_todo_insert AFTER INSERT ON todos
+                 BEGIN SELECT RAISE(FAIL, 'forced to-do write failure'); END;",
+            )?;
+            Ok(())
+        })
+        .unwrap();
+
+    let error = summarize_saved_transcript(&store, id, &fake_cfg(), &Env::default())
+        .await
+        .expect_err("to-do insertion failed");
+    assert!(error.message.contains("forced to-do write failure"));
+    assert_eq!(store.get_summary(id).unwrap().unwrap().notes["tldr"], "old");
+    let todos = store.list_todos("g", Default::default()).unwrap();
+    assert_eq!(todos.len(), 1);
+    assert_eq!(todos[0].task, "old task");
+}
+
+#[tokio::test]
+async fn retranscribe_retry_finishes_and_logs_delivery_failure() {
+    let dir = TestDir::new();
+    let log = dir.path().join("retry.log");
+    let subscriber = tracing_subscriber::fmt()
+        .with_ansi(false)
+        .with_writer(fs::File::create(&log).unwrap())
+        .finish();
+    let _guard = tracing::subscriber::set_default(subscriber);
+    let (store, id) = seed();
+    store
+        .set_meeting_status(id, "transcription_failed", None)
+        .unwrap();
+    save_pcm(&dir, id);
+    set_guild_config(
+        &store,
+        "g",
+        json!({"summarizerProvider":"fake","sttProvider":"openai"})
+            .as_object()
+            .unwrap(),
+    )
+    .unwrap();
+    let server = TestServer::transcriptions(json!({"text":"fixture speech"})).await;
+    let key = dir.path().file_name().unwrap().to_str().unwrap();
+    let deliver: &crate::Delivery<'_> =
+        &|_, _, _| Box::pin(async { Err(crate::Error::new("Missing Permissions")) });
+    let result = retry_meeting(
+        &store,
+        id,
+        RetryOptions {
+            data_dir: dir.path(),
+            env: &Env::default(),
+            stt_env: &SttEnv {
+                openai_base_url: Some(&server.base_url),
+                openai_api_key: Some(key),
+                ..SttEnv::default()
+            },
+            deliver: Some(deliver),
+        },
+    )
+    .await
+    .unwrap();
+    assert!(result.ok);
+    assert_eq!(result.action, RetryAction::Retranscribe);
+    assert_eq!(result.status.as_deref(), Some("done"));
+    assert_eq!(store.get_meeting(id).unwrap().unwrap().status, "done");
+    let logs = fs::read_to_string(log).unwrap();
+    assert!(logs.contains("Could not post meeting notes"));
+    assert!(logs.contains(&format!("meeting_id={id}")));
+    assert!(logs.contains("Missing Permissions"));
 }
 
 #[tokio::test]

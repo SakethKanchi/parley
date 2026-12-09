@@ -1,6 +1,34 @@
 use super::*;
 
 #[tokio::test]
+async fn a_model_only_patch_validates_against_the_stored_stt_provider() {
+    let state = state().await;
+    store::config::set_guild_config(
+        &state.store,
+        "g1",
+        json!({"sttProvider":"openai"}).as_object().unwrap(),
+    )
+    .unwrap();
+    let client = Client::changed_admin(&state);
+    let path = "/api/guilds/g1/config";
+    let invalid = client
+        .send("PATCH", path, Some(json!({"sttModel":"tiny"})))
+        .await;
+    assert_eq!(invalid.status, 400);
+    assert!(
+        invalid.json()["error"]
+            .as_str()
+            .unwrap()
+            .contains("Invalid openai model")
+    );
+    let valid = client
+        .send("PATCH", path, Some(json!({"sttModel":"gpt-transcribe"})))
+        .await;
+    assert_eq!(valid.status, 200);
+    assert_eq!(valid.json()["config"]["sttModel"], "gpt-transcribe");
+}
+
+#[tokio::test]
 async fn get_api_guilds_and_meetings_and_todos() {
     let state = state().await;
     let id = meeting(&state, "g1", "c", "gen");
@@ -380,6 +408,45 @@ async fn get_api_meetings_id_returns_bundle() {
 }
 
 #[tokio::test]
+async fn merge_cleans_source_audio_and_leaves_the_target_retryable_on_summary_failure() {
+    let state = state().await;
+    let target = meeting(&state, "g1", "c", "target");
+    let source = meeting(&state, "g1", "c", "source");
+    for id in [target, source] {
+        state
+            .store
+            .replace_utterances(id, &[utterance("speech", 0)], true)
+            .unwrap();
+        state.store.set_meeting_status(id, "done", None).unwrap();
+    }
+    state
+        .store
+        .save_summary(target, &json!({"tldr":"old"}), &json!([]), None, None, None)
+        .unwrap();
+    provider(&state, "g1", "openai");
+    let audio = crate::audio_dir(&state.data_dir, source);
+    fs::create_dir_all(&audio).unwrap();
+    fs::write(audio.join("1_0.pcm"), [0; 32]).unwrap();
+    let client = Client::changed_admin(&state);
+    let path = format!("/api/meetings/{target}");
+    let response = client
+        .post(&format!("{path}/merge"), json!({"sourceIds":[source]}))
+        .await;
+    assert_eq!(response.status, 502);
+    assert_eq!(
+        response.json(),
+        json!({"error":"OPENAI_API_KEY is not set in .env","merged":[source]})
+    );
+    assert_eq!(
+        state.store.get_meeting(target).unwrap().unwrap().status,
+        "summary_failed"
+    );
+    assert_eq!(client.get(&path).await.json()["retry"]["eligible"], true);
+    assert!(state.store.get_meeting(source).unwrap().is_none());
+    assert!(!audio.exists());
+}
+
+#[tokio::test]
 async fn delete_and_merge_refuse_active_meetings() {
     let state = state().await;
     let active = meeting(&state, "g1", "c", "live");
@@ -485,6 +552,24 @@ async fn get_api_system_status_reports_bot_and_connection_managed() {
 }
 
 #[tokio::test]
+async fn a_failed_provider_key_write_leaves_both_in_memory_settings_unchanged() {
+    let mut state = state().await;
+    state.env_file = state.data_dir.join("missing").join(".env");
+    let response = Client::changed_admin(&state)
+        .send(
+            "PUT",
+            "/api/providers/openai/key",
+            Some(json!({"key":test_secret()})),
+        )
+        .await;
+    assert_eq!(response.status, 400);
+    assert_eq!(response.json(), json!({"error":"Could not save settings."}));
+    let env = state.env.read().unwrap();
+    assert!(!store::secrets::secret_status(&env.settings).openai);
+    assert!(env.summarizers.openai.api_key.is_none());
+}
+
+#[tokio::test]
 async fn put_api_system_connection_requires_a_recognized_field() {
     let client = Client::changed_admin(&state().await);
     assert_eq!(
@@ -536,12 +621,25 @@ async fn d3_non_admin_user_gets_403_on_admin_gated_routes() {
     ] {
         assert_eq!(client.send(method, &path, body).await.status, 403);
     }
+    let path = "/api/guilds/g1/config";
+    let before = client.get(path).await;
+    assert_eq!(before.status, 200);
+    let patch = json!({"summaryPrompt":"Write concise notes."});
+    let denied = client.send("PATCH", path, Some(patch.clone())).await;
+    assert_eq!(denied.status, 403);
+    assert_eq!(denied.json(), json!({"error":"Admin access required."}));
     assert_eq!(
-        client
-            .send("PATCH", "/api/guilds/g1/config", Some(json!({})))
-            .await
-            .status,
-        200
+        client.get(path).await.json()["config"],
+        before.json()["config"]
+    );
+
+    let admin = Client::changed_admin(&state);
+    assert_eq!(admin.send("PATCH", path, Some(patch)).await.status, 200);
+    let updated = client.get(path).await;
+    assert_eq!(updated.status, 200);
+    assert_eq!(
+        updated.json()["config"]["summaryPrompt"],
+        "Write concise notes."
     );
 }
 

@@ -83,7 +83,9 @@ fn meetings_transcripts_fts_and_json() {
         Some("Alice")
     );
     assert_eq!(store.list_attendees(id).unwrap().len(), 1);
-    store.add_utterance(id, &say("obsolete rocket", 0)).unwrap();
+    store
+        .replace_utterances(id, &[say("obsolete rocket", 0)], true)
+        .unwrap();
     assert_eq!(
         store.search_utterances("g", "rocket").unwrap()[0].meeting_title,
         Value::Null
@@ -141,8 +143,9 @@ fn meetings_transcripts_fts_and_json() {
 fn transcript_replacement_rolls_back_after_insert_error() {
     let store = Store::open(":memory:").unwrap();
     let id = meeting(&store, "g");
-    store.add_utterance(id, &say("preserve me", 0)).unwrap();
-    store.set_transcription_complete(id, Some(true)).unwrap();
+    store
+        .replace_utterances(id, &[say("preserve me", 0)], true)
+        .unwrap();
     store
         .with_connection(|db| {
             db.execute_batch(
@@ -182,14 +185,20 @@ fn merge_moves_only_touched_todos_and_delete_cleans_fts() {
     let store = Store::open(":memory:").unwrap();
     let target = meeting(&store, "g");
     let source = meeting(&store, "g");
+    store.set_meeting_status(target, "done", None).unwrap();
+    store.set_meeting_status(source, "done", None).unwrap();
     store
         .add_attendee(target, Some("dana"), Some("Dana"))
         .unwrap();
     store
         .add_attendee(source, Some("omar"), Some("Omar"))
         .unwrap();
-    store.add_utterance(target, &say("hello", 0)).unwrap();
-    store.add_utterance(source, &say("goodbye", 1)).unwrap();
+    store
+        .replace_utterances(target, &[say("hello", 0)], true)
+        .unwrap();
+    store
+        .replace_utterances(source, &[say("goodbye", 1)], true)
+        .unwrap();
     store
         .seed_todos(target, "g", &[item(Some("Dana"), "keep target")], None)
         .unwrap();
@@ -202,7 +211,15 @@ fn merge_moves_only_touched_todos_and_delete_cleans_fts() {
         )
         .unwrap();
     let kept = task_id(&store, "keep source");
-    store.set_todo_done(kept, true).unwrap();
+    store
+        .update_todo(
+            kept,
+            &TodoPatch {
+                done: Some(true),
+                ..TodoPatch::default()
+            },
+        )
+        .unwrap();
     store
         .save_summary(
             source,
@@ -279,7 +296,15 @@ fn replace_and_backfill_preserve_user_edits_and_dates() {
         .unwrap();
     assert!(store.delete_todo(deleted).unwrap());
     assert!(!store.delete_todo(deleted).unwrap());
-    store.set_todo_done(checked, true).unwrap();
+    store
+        .update_todo(
+            checked,
+            &TodoPatch {
+                done: Some(true),
+                ..TodoPatch::default()
+            },
+        )
+        .unwrap();
 
     let replaced = [
         item(None, "  OrIGinal "),
@@ -350,11 +375,22 @@ fn replace_and_backfill_preserve_user_edits_and_dates() {
     assert!(tasks(&store, "g").iter().all(|t| t.created_at == ENDED));
     assert!(store.restore_todo(deleted).unwrap());
     assert_eq!(tasks(&store, "g").len(), 5);
-    store.clear_summary(id).unwrap();
+    store
+        .with_connection(|db| {
+            db.execute("DELETE FROM summaries WHERE meeting_id = ?", [id])?;
+            Ok(())
+        })
+        .unwrap();
     assert!(store.get_summary(id).unwrap().is_none());
     assert_eq!(tasks(&store, "g").len(), 5);
-    assert_eq!(store.realign_todo_dates().unwrap(), 5);
-    assert!(tasks(&store, "g").iter().all(|t| t.created_at == STARTED));
+    assert_eq!(store.backfill_todos().unwrap(), 0);
+    assert_eq!(
+        tasks(&store, "g")
+            .iter()
+            .map(|todo| todo.created_at.as_str())
+            .collect::<Vec<_>>(),
+        [STARTED; 5]
+    );
 }
 
 #[test]
@@ -509,7 +545,10 @@ fn guild_defaults_patch_aggregation_and_timeline() {
     store
         .set_meeting_status(second, "summary_failed", None)
         .unwrap();
-    store.add_utterance(first, &say("launch", 0)).unwrap();
+    store
+        .replace_utterances(first, &[say("launch", 0)], false)
+        .unwrap();
+    store.set_transcription_complete(first, None).unwrap();
     store
         .save_summary(
             first,
@@ -713,6 +752,14 @@ fn users_passwords_and_sessions() {
 }
 
 #[test]
+fn authenticating_an_unknown_username_returns_none() {
+    let store = Store::open(":memory:").unwrap();
+    store.install_users().unwrap();
+    let password = format!("{:032x}", rand::random::<u128>());
+    assert!(store.authenticate("unknown", &password).unwrap().is_none());
+}
+
+#[test]
 fn reconciliation_keeps_retryable_audio() {
     let root = test_dir();
     let store = Store::open(":memory:").unwrap();
@@ -749,6 +796,31 @@ fn reconciliation_keeps_retryable_audio() {
     );
 }
 
+#[test]
+fn reconciliation_keeps_partial_done_audio_and_skips_non_decimal_names() {
+    let root = test_dir();
+    let store = Store::open(":memory:").unwrap();
+    let id = meeting(&store, "g");
+    store.set_meeting_status(id, "done", None).unwrap();
+    store
+        .replace_utterances(id, &[say("partial", 0)], false)
+        .unwrap();
+    let saved = root.join(id.to_string());
+    fs::create_dir(&saved).unwrap();
+    fs::write(saved.join("1_0.pcm"), [0; 32]).unwrap();
+    for name in ["0x999", "0b111", "0o77", "999.0", " 999 "] {
+        fs::create_dir(root.join(name)).unwrap();
+    }
+
+    let result = reconcile_on_boot(&store, &root).unwrap();
+
+    assert_eq!(result.swept_dirs, 0);
+    assert!(saved.join("1_0.pcm").is_file());
+    for name in ["0x999", "0b111", "0o77", "999.0", " 999 "] {
+        assert!(root.join(name).is_dir());
+    }
+}
+
 #[cfg(target_os = "linux")]
 #[test]
 fn reconciliation_does_not_count_a_failed_directory_removal() {
@@ -783,6 +855,34 @@ fn replacing_an_env_token_preserves_dollar_patterns() {
     assert!(
         contents == format!("A=1\nDISCORD_TOKEN={token}\nB=2\n"),
         "saved .env value changed"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn saving_a_provider_key_creates_a_private_env_and_preserves_other_lines() {
+    use std::os::unix::fs::{PermissionsExt, symlink};
+
+    let dir = test_dir();
+    let path = dir.join(".env");
+    let mut settings = Settings::default();
+    let key = format!("{:032x}", rand::random::<u128>());
+    set_provider_key(&mut settings, &path, "openai", &key).unwrap();
+    assert_eq!(
+        fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+        0o600
+    );
+    assert!(fs::read_to_string(&path).unwrap() == format!("OPENAI_API_KEY={key}\n"));
+
+    fs::write(&path, format!("# Keep\nOPENAI_API_KEY={key}\nWEB_UI=1\n")).unwrap();
+    let link = dir.join(".env-link");
+    symlink(".env", &link).unwrap();
+    let next_key = format!("{:032x}", rand::random::<u128>());
+    set_provider_key(&mut settings, &link, "openai", &next_key).unwrap();
+    assert!(link.is_symlink());
+    assert!(
+        fs::read_to_string(&path).unwrap()
+            == format!("# Keep\nOPENAI_API_KEY={next_key}\nWEB_UI=1\n")
     );
 }
 

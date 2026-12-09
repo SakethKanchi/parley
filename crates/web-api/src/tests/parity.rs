@@ -103,6 +103,18 @@ async fn replay(
             .iter()
             .map(|(key, value)| (key.as_str(), value.as_str()))
             .collect();
+        // Move the fixture meetings out of capture before replaying completed-meeting actions.
+        let finished = match (req.method.as_str(), req.path.as_str()) {
+            ("POST", "/api/meetings/1/retry") => Some((1, "summary_failed")),
+            ("POST", "/api/meetings/10/retry") => Some((10, "summary_failed")),
+            ("DELETE", "/api/meetings/9") => Some((9, "done")),
+            ("POST", "/api/meetings/1/merge") if expected["status"] == 200 => Some((7, "done")),
+            ("POST", "/api/meetings/10/merge") => Some((11, "done")),
+            _ => None,
+        };
+        if let Some((id, status)) = finished {
+            store.set_meeting_status(id, status, None).unwrap();
+        }
         let response = client
             .raw(&req.method, &req.path, body.as_deref(), &headers)
             .await;
@@ -145,18 +157,29 @@ async fn replay(
             expected["contentType"] = "application/json".into();
             expected["body"] = payload.clone();
         }
-        let missing_gemini_key = "GEMINI_API_KEY is not set in .env";
-        if req.method == "POST"
-            && req.path.starts_with("/api/meetings/")
-            && req.path.ends_with("/retry")
-            && expected["status"] == 500
-            && expected["body"] == json!({"error": missing_gemini_key})
-        {
-            expected["status"] = 502.into();
-            expected["body"] = json!({
-                "ok": false, "action": "resummarize", "status": "recording",
-                "reason": missing_gemini_key, "error": missing_gemini_key,
-            });
+        // Rust protects meetings in progress and only retries failed or partial meetings.
+        let busy = "This meeting is still being recorded or processed.";
+        let ineligible = "This meeting cannot be retried in its current state.";
+        match (req.method.as_str(), req.path.as_str()) {
+            ("GET", "/api/meetings/1") => {
+                expected["body"]["retry"] =
+                    json!({"eligible":false,"action":"none","reason":ineligible});
+            }
+            ("POST", "/api/meetings/8/retry") => {
+                expected["status"] = 502.into();
+                expected["body"] = json!({
+                    "ok":false,"action":"none","status":"recording","reason":busy,"error":busy,
+                });
+            }
+            ("POST", "/api/meetings/10/retry") => {
+                let missing_key = "GEMINI_API_KEY is not set in .env";
+                expected["status"] = 502.into();
+                expected["body"] = json!({
+                    "ok":false,"action":"resummarize","status":"summary_failed",
+                    "reason":missing_key,"error":missing_key,
+                });
+            }
+            _ => {}
         }
         normalize_json(&mut payload);
         let actual = json!({

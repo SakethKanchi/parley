@@ -229,20 +229,14 @@ fn meeting(state: &AppState, guild: &str, channel: &str, name: &str) -> i64 {
         .unwrap()
 }
 
-fn utterance(state: &AppState, id: i64, text: &str, start: i64) {
-    state
-        .store
-        .add_utterance(
-            id,
-            &UtteranceContent {
-                user_id: Some("u1".into()),
-                display_name: Some("Alice".into()),
-                start_ms: Some(start),
-                end_ms: Some(start + 500),
-                text: Some(text.into()),
-            },
-        )
-        .unwrap();
+fn utterance(text: &str, start: i64) -> UtteranceContent {
+    UtteranceContent {
+        user_id: Some("u1".into()),
+        display_name: Some("Alice".into()),
+        start_ms: Some(start),
+        end_ms: Some(start + 500),
+        text: Some(text.into()),
+    }
 }
 
 fn seed_todos(state: &AppState, guild: &str, id: i64, tasks: &[(Option<&str>, &str)]) {

@@ -665,7 +665,9 @@ async fn finalize(
     .await;
     match result {
         Ok(result) => {
-            let _ = tokio::fs::remove_dir_all(audio_root.join(id.to_string())).await;
+            if result.complete {
+                let _ = tokio::fs::remove_dir_all(audio_root.join(id.to_string())).await;
+            }
             if result.empty {
                 store.delete_meeting(id)?;
             } else if let Some(error) = result.delivery_error {

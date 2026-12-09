@@ -439,21 +439,6 @@ impl Store {
         }))
     }
 
-    pub fn seed_missing_todos(
-        &self,
-        meeting_id: i64,
-        guild_id: &str,
-        items: &[ActionItem],
-        created_at: Option<&str>,
-    ) -> Result<usize> {
-        let date = created_at.map_or_else(timestamp, str::to_owned);
-        self.with_connection(|db| {
-            transaction(db, |db| {
-                seed_missing_todos(db, meeting_id, guild_id, items, &date)
-            })
-        })
-    }
-
     pub fn list_todos(&self, guild_id: &str, filter: TodoFilter<'_>) -> Result<Vec<Todo>> {
         let mut conditions = vec!["t.guild_id = ?"];
         let mut args = vec![guild_id];
@@ -499,16 +484,6 @@ impl Store {
 
     pub fn list_people(&self, guild_id: &str) -> Result<Vec<Person>> {
         self.with_connection(|db| list_people(db, guild_id))
-    }
-
-    pub fn set_todo_done(&self, id: i64, done: bool) -> Result<()> {
-        self.with_connection(|db| {
-            db.execute(
-                "UPDATE todos SET done = ?, touched = 1 WHERE id = ?",
-                params![done, id],
-            )?;
-            Ok(())
-        })
     }
 
     pub fn update_todo(&self, id: i64, patch: &TodoPatch) -> Result<Option<Todo>> {
@@ -639,9 +614,5 @@ impl Store {
             realign_todo_dates(db)?;
             Ok(count)
         })
-    }
-
-    pub fn realign_todo_dates(&self) -> Result<usize> {
-        self.with_connection(realign_todo_dates)
     }
 }

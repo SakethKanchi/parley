@@ -64,6 +64,8 @@ services:
       WEB_UI: "1"
       WEB_UI_PORT: "3000"
       WEB_UI_HOST: 0.0.0.0
+      # The published port binds to 127.0.0.1, so only host processes can reach it.
+      TRUSTED_PROXY: loopback,uniquelocal
     volumes:
       # SQLite db + per-meeting audio.
       - parley-data:/data

@@ -1,4 +1,6 @@
-use crate::{Result, Store, all, one, placeholders, sql_json, timestamp, transaction, truthy};
+use crate::{
+    Error, Result, Store, all, one, placeholders, sql_json, timestamp, transaction, truthy,
+};
 use rusqlite::{Connection, Row, params, params_from_iter};
 use serde::Serialize;
 use serde_json::Value;
@@ -16,6 +18,10 @@ pub struct Meeting {
 }
 
 impl Meeting {
+    pub fn is_active(&self) -> bool {
+        matches!(self.status.as_str(), "recording" | "processing")
+    }
+
     pub(crate) fn row(r: &Row<'_>) -> rusqlite::Result<Self> {
         Ok(Self {
             id: r.get("id")?,
@@ -120,6 +126,13 @@ pub(crate) fn get_meeting(db: &Connection, id: i64) -> Result<Option<Meeting>> {
     )
 }
 
+fn require_inactive_meeting(db: &Connection, id: i64) -> Result<()> {
+    if get_meeting(db, id)?.is_some_and(|meeting| meeting.is_active()) {
+        return Err(Error::MeetingBusy);
+    }
+    Ok(())
+}
+
 impl Store {
     pub fn create_meeting(
         &self,
@@ -144,6 +157,7 @@ impl Store {
 
     pub fn delete_meeting(&self, id: i64) -> Result<()> {
         self.with_connection(|db| transaction(db, |db| {
+            require_inactive_meeting(db, id)?;
             for sql in [
                 "DELETE FROM utterances WHERE meeting_id = ?",
                 "DELETE FROM attendees WHERE meeting_id = ?",
@@ -169,6 +183,10 @@ impl Store {
         }
         let slots = placeholders(sources.len());
         self.with_connection(|db| transaction(db, |db| {
+            require_inactive_meeting(db, target_id)?;
+            for &id in &sources {
+                require_inactive_meeting(db, id)?;
+            }
             let target_and_sources = || params_from_iter(std::iter::once(&target_id).chain(&sources));
             db.execute(&format!("UPDATE utterances SET meeting_id = ? WHERE meeting_id IN ({slots})"), target_and_sources())?;
             db.execute(&format!(
@@ -194,13 +212,6 @@ impl Store {
         Ok(sources)
     }
 
-    pub fn clear_summary(&self, meeting_id: i64) -> Result<()> {
-        self.with_connection(|db| {
-            db.execute("DELETE FROM summaries WHERE meeting_id = ?", [meeting_id])?;
-            Ok(())
-        })
-    }
-
     pub fn set_meeting_status(&self, id: i64, status: &str, ended_at: Option<&str>) -> Result<()> {
         self.with_connection(|db| {
             db.execute(
@@ -208,6 +219,20 @@ impl Store {
                 params![status, ended_at, id],
             )?;
             Ok(())
+        })
+    }
+
+    /// Claim a retry only if the meeting still matches the eligible snapshot.
+    pub fn claim_meeting_retry(&self, meeting: &Meeting) -> Result<bool> {
+        if meeting.is_active() {
+            return Ok(false);
+        }
+        self.with_connection(|db| {
+            Ok(db.execute(
+                "UPDATE meetings SET status = 'processing'
+                 WHERE id = ? AND status = ? AND transcription_complete IS ?",
+                params![meeting.id, meeting.status, meeting.transcription_complete],
+            )? == 1)
         })
     }
 
@@ -246,24 +271,6 @@ impl Store {
 
     pub fn list_attendees(&self, meeting_id: i64) -> Result<Vec<Attendee>> {
         self.with_connection(|db| list_attendees(db, meeting_id))
-    }
-
-    pub fn add_utterance(&self, meeting_id: i64, u: &UtteranceContent) -> Result<()> {
-        self.with_connection(|db| {
-            db.execute(
-                "INSERT INTO utterances (meeting_id, user_id, display_name, start_ms, end_ms, text)
-                 VALUES (?, ?, ?, ?, ?, ?)",
-                params![
-                    meeting_id,
-                    u.user_id,
-                    u.display_name,
-                    u.start_ms,
-                    u.end_ms,
-                    u.text
-                ],
-            )?;
-            Ok(())
-        })
     }
 
     pub fn set_transcription_complete(

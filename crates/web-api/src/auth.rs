@@ -345,7 +345,10 @@ async fn update_user(
         .db(move |db| {
             let _auth = auth_writes.lock().map_err(|_| Error::internal())?;
             let target = db.get_user(id)?.ok_or_else(user_missing)?;
-            if body["isAdmin"] == false && target.is_admin && db.count_admins()? <= 1 {
+            if body.get("isAdmin").is_some_and(|v| !js_truthy(v))
+                && target.is_admin
+                && db.count_admins()? <= 1
+            {
                 return Err(Error::bad("Cannot remove the last admin."));
             }
             let email = body.get("email").map(email);

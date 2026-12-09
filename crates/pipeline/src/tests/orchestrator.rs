@@ -154,6 +154,7 @@ async fn process_meeting_keeps_a_meeting_alive_when_only_some_tracks_fail_transc
     assert_eq!(run.meeting().status, "done");
     assert_eq!(run.meeting().transcription_complete, Some(0));
     assert_eq!(run.utterance_texts(), ["hello team"]);
+    assert!(!result.complete);
     assert!(!result.notes.unwrap().tldr.is_empty());
     assert_eq!(result.talktime[0].display_name.as_deref(), Some("Alice"));
 }
@@ -180,10 +181,7 @@ async fn process_meeting_rolls_back_transcript_replacement_and_fails_safely_when
  {
     let mut run = Run::new(&["Alice", "Bob"]);
     run.store
-        .add_utterance(run.id, &utterance("Old", 0, 1, "preserve me"))
-        .unwrap();
-    run.store
-        .set_transcription_complete(run.id, Some(true))
+        .replace_utterances(run.id, &[utterance("Old", 0, 1, "preserve me")], true)
         .unwrap();
     run.store
         .with_connection(|db| {
@@ -221,10 +219,7 @@ async fn process_meeting_rolls_back_transcript_replacement_and_fails_safely_when
 async fn process_meeting_replaces_an_existing_partial_transcript_instead_of_appending_duplicates() {
     let mut run = Run::new(&["Alice"]);
     run.store
-        .add_utterance(run.id, &utterance("Old", 0, 1, "old partial"))
-        .unwrap();
-    run.store
-        .set_transcription_complete(run.id, Some(false))
+        .replace_utterances(run.id, &[utterance("Old", 0, 1, "old partial")], false)
         .unwrap();
     run.stt = TestStt::replies([("Alice", Ok(("replacement", &[1.0][..])))]);
     run.process(Some(&Fake::default()), None).await.unwrap();

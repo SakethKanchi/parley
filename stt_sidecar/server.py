@@ -148,25 +148,22 @@ def _idle_reaper():
             log.warning("Idle unload failed (%s)", err)
 
 
-def get_batched():
-    """Lazily wrap the warm model in a BatchedInferencePipeline, cached until the
-    model rebuilds. Returns None if batching is disabled or the model can't be
-    wrapped (e.g. a fake test model), so the caller falls back to sequential."""
-    if _resolve_batch_size() <= 0:
+def get_batched(model):
+    """Wrap the request's model and cache the pipeline while that model is warm."""
+    if _resolve_batch_size() <= 0 or not hasattr(model, "feature_extractor"):
         return None
-    if _state["batched"] is not None:
-        return _state["batched"]
-    # A real faster-whisper model exposes feature_extractor; the batched pipeline
-    # needs it. Guard so fakes/unsupported models fall back cleanly instead of
-    # raising deep inside transcribe().
-    if not hasattr(_state["model"], "feature_extractor"):
-        return None
-    try:
-        _state["batched"] = BatchedInferencePipeline(model=_state["model"])
-    except Exception as err:  # unsupported — fall back
-        log.warning("Batched pipeline unavailable (%s); using sequential", err)
-        _state["batched"] = None
-    return _state["batched"]
+    with _load_lock:
+        cached = _state["batched"]
+        if cached is not None and cached[0] is model:
+            return cached[1]
+        try:
+            batched = BatchedInferencePipeline(model=model)
+        except Exception as err:  # unsupported — fall back
+            log.warning("Batched pipeline unavailable (%s); using sequential", err)
+            return None
+        if _state["model"] is model:
+            _state["batched"] = (model, batched)
+        return batched
 
 @app.get("/health")
 def health():
@@ -203,7 +200,7 @@ def _transcribe(file, model, language):
         lang = None if language == "auto" else language
         # Prefer the batched pipeline (parallel VAD segments, 1.7-2.6x faster);
         # fall back to the plain model when batching is off/unavailable.
-        batched = get_batched()
+        batched = get_batched(m)
         if batched is not None:
             segments, info = batched.transcribe(
                 path, language=lang, word_timestamps=True, batch_size=_resolve_batch_size())

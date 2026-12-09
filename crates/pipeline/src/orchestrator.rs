@@ -34,6 +34,7 @@ pub struct ProcessResult {
     pub notes: Option<Notes>,
     pub talktime: Vec<TalkTime>,
     pub empty: bool,
+    pub complete: bool,
     pub delivered: bool,
     pub delivery_error: Option<String>,
 }
@@ -60,11 +61,28 @@ pub async fn process_meeting(
         }
     };
     store.set_meeting_status(id, "processing", None)?;
+    process_claimed_meeting(store, &meeting, opts, summarizer).await
+}
 
+pub(super) async fn process_claimed_meeting(
+    store: &Store,
+    meeting: &Meeting,
+    opts: ProcessOptions<'_>,
+    summarizer: &dyn Summarizer,
+) -> Result<ProcessResult> {
+    let id = meeting.id;
+    let restore = |error| restore_retry_status(store, meeting, error);
+    let set_status = |status| {
+        store
+            .set_meeting_status(id, status, None)
+            .map_err(|error| restore(error.into()))
+    };
     let transcribe_start = Instant::now();
     let transcriber = match opts.transcriber {
         Ok(transcriber) => transcriber,
-        Err(error) => return Err(fail_transcription(store, id, error.to_string())?),
+        Err(error) => {
+            return Err(fail_transcription(store, id, error.to_string()).map_err(restore)?);
+        }
     };
     let result = transcribe_tracks(opts.tracks, opts.cfg, transcriber).await;
     let transcribe_ms = transcribe_start.elapsed().as_millis();
@@ -73,11 +91,11 @@ pub async fn process_meeting(
             "All {} track(s) failed transcription",
             result.failures.len()
         );
-        return Err(fail_transcription(store, id, message)?);
+        return Err(fail_transcription(store, id, message).map_err(restore)?);
     }
-    if let Err(error) = store.replace_utterances(id, &result.utterances, result.failures.is_empty())
-    {
-        store.set_meeting_status(id, "transcription_failed", None)?;
+    let complete = result.failures.is_empty();
+    if let Err(error) = store.replace_utterances(id, &result.utterances, complete) {
+        set_status("transcription_failed")?;
         return Err(Error {
             message: error.to_string(),
             user_message: Some(format!(
@@ -86,19 +104,20 @@ pub async fn process_meeting(
         });
     }
     if result.utterances.is_empty() {
-        store.set_meeting_status(id, "empty", None)?;
+        set_status("empty")?;
         return Ok(ProcessResult {
+            complete,
             empty: true,
             ..ProcessResult::default()
         });
     }
 
-    let input = SummaryInput::new(store, &meeting, &result.utterances, opts.cfg)?;
+    let input = SummaryInput::new(store, meeting, &result.utterances, opts.cfg).map_err(restore)?;
     let summarize_start = Instant::now();
     let summary = match input.summarize(summarizer, opts.cfg).await {
         Ok(summary) => summary,
         Err(error) => {
-            store.set_meeting_status(id, "summary_failed", None)?;
+            set_status("summary_failed")?;
             return Err(error);
         }
     };
@@ -107,8 +126,10 @@ pub async fn process_meeting(
         "summarizeMs": summarize_start.elapsed().as_millis(),
         "tracks": opts.tracks.len(),
     });
-    summary.save(store, &meeting, summarizer, opts.cfg, Some(&timings))?;
-    mark_done(store, id)?;
+    summary
+        .save(store, meeting, summarizer, opts.cfg, Some(&timings))
+        .map_err(restore)?;
+    mark_done(store, id).map_err(restore)?;
 
     let mut delivered = false;
     let mut delivery_error = None;
@@ -122,9 +143,19 @@ pub async fn process_meeting(
         notes: Some(summary.notes),
         talktime: summary.talktime,
         empty: false,
+        complete,
         delivered,
         delivery_error,
     })
+}
+
+pub(super) fn restore_retry_status(store: &Store, meeting: &Meeting, error: Error) -> Error {
+    if !meeting.is_active()
+        && let Err(restore_error) = store.set_meeting_status(meeting.id, &meeting.status, None)
+    {
+        tracing::error!(meeting_id = meeting.id, %restore_error, "Could not restore retry status");
+    }
+    error
 }
 
 /// Replace the saved summary from the stored transcript, leaving status unchanged.

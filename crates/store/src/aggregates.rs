@@ -172,6 +172,7 @@ impl Store {
     }
 
     pub fn list_recent_rich(&self, guild_id: &str, limit: Option<i64>) -> Result<Vec<RichMeeting>> {
+        let limit = limit.unwrap_or(50);
         self.with_connection(|db| {
             let mut rows = all(db,
                 "SELECT m.*,
@@ -183,7 +184,7 @@ impl Store {
                  FROM meetings m
                  LEFT JOIN summaries s ON s.meeting_id = m.id
                  WHERE m.guild_id = ? ORDER BY m.id DESC LIMIT ?",
-                params![guild_id, limit.unwrap_or(50)], |r| {
+                params![guild_id, limit], |r| {
                     let meeting = Meeting::row(r)?;
                     let failed = matches!(meeting.status.as_str(), "transcription_failed" | "summary_failed" | "processing");
                     let notes: Option<String> = r.get("notes_json")?;
@@ -203,9 +204,18 @@ impl Store {
                     })
                 },
             )?;
+            let mut attendees = HashMap::<_, Vec<_>>::new();
+            for (meeting_id, name) in all(db,
+                "SELECT meeting_id, display_name FROM attendees
+                 WHERE meeting_id IN (SELECT id FROM meetings WHERE guild_id = ? ORDER BY id DESC LIMIT ?)
+                 ORDER BY meeting_id, display_name",
+                params![guild_id, limit],
+                |r| Ok((r.get::<_, i64>(0)?, r.get::<_, Option<String>>(1)?)),
+            )? {
+                attendees.entry(meeting_id).or_default().push(name);
+            }
             for row in &mut rows {
-                row.attendee_names = all(db, "SELECT display_name FROM attendees WHERE meeting_id = ? ORDER BY display_name",
-                    [row.meeting.id], |r| r.get(0))?;
+                row.attendee_names = attendees.remove(&row.meeting.id).unwrap_or_default();
             }
             Ok(rows)
         })
@@ -266,6 +276,20 @@ impl Store {
                 [guild_id], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, Option<String>>(1)?)),
             )?;
             let latest = people_names(db, guild_id)?;
+            let mut attendee_ids = HashMap::<_, HashMap<_, _>>::new();
+            // Iterate in the attendee index order so duplicate display names keep the same user ID.
+            for (meeting_id, name, user_id) in all(db,
+                "SELECT a.meeting_id, a.display_name, a.user_id
+                 FROM meetings m
+                 JOIN summaries s ON s.meeting_id = m.id
+                 JOIN attendees a ON a.meeting_id = m.id
+                 WHERE m.guild_id = ?
+                 ORDER BY a.meeting_id, a.user_id",
+                [guild_id],
+                |r| Ok((r.get::<_, i64>(0)?, r.get::<_, Option<String>>(1)?, r.get::<_, Option<String>>(2)?)),
+            )? {
+                attendee_ids.entry(meeting_id).or_default().insert(name, user_id);
+            }
             let mut indices = HashMap::new();
             let mut people = Vec::new();
             for (meeting, raw) in rows {
@@ -280,12 +304,11 @@ impl Store {
                     other if !truthy(other) => continue,
                     _ => return Err(crate::Error::Invalid("Stored talk time is not iterable.")),
                 };
-                let ids: HashMap<_, _> = all(db, "SELECT user_id, display_name FROM attendees WHERE meeting_id = ?", [meeting], |r|
-                    Ok((r.get::<_, Option<String>>(1)?, r.get::<_, Option<String>>(0)?)))?.into_iter().collect();
+                let ids = attendee_ids.get(&meeting);
                 for p in items {
                     if p.is_null() { return Err(crate::Error::Invalid("Stored talk time contains a null row.")); }
                     let name = p["displayName"].as_str().filter(|name| !name.is_empty()).unwrap_or("Unknown").to_owned();
-                    let user_id = ids.get(&Some(name.clone())).cloned().flatten();
+                    let user_id = ids.and_then(|ids| ids.get(&Some(name.clone()))).cloned().flatten();
                     let key = user_id.clone().unwrap_or_else(|| format!("name:{name}"));
                     let next = people.len();
                     let index = *indices.entry(key).or_insert(next);

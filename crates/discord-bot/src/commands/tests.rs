@@ -85,17 +85,19 @@ fn every_command_and_finalize_reply_matches_node_golden() {
         .unwrap();
     store.add_attendee(id, Some("30"), Some("Alice")).unwrap();
     store
-        .add_utterance(
+        .replace_utterances(
             id,
-            &store::UtteranceContent {
+            &[store::UtteranceContent {
                 user_id: Some("30".into()),
                 display_name: Some("Alice".into()),
                 start_ms: Some(1000),
                 end_ms: Some(2000),
                 text: Some("Ship the plan.".into()),
-            },
+            }],
+            true,
         )
         .unwrap();
+    store.set_transcription_complete(id, None).unwrap();
     store.save_summary(id,
         &json!({"title": "Launch", "tldr": "Ready to ship.", "topics": [], "decisions": ["Ship"], "openQuestions": [], "actionItems": []}),
         &json!([{"displayName": "Alice", "ms": 1000, "words": 3, "pct": 100}]), Some("synthetic"), Some(started), None,

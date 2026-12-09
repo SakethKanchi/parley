@@ -9,9 +9,9 @@ use futures_util::{FutureExt, future::join_all};
 use serde_json::{Map, Value, json};
 use serenity::{
     all::{
-        ApplicationId, Cache, ChannelId, ChannelType, Context, CreateMessage, Event, EventHandler,
-        Guild, GuildId, Http, Interaction, Member, PartialGuild, Permissions, RawEventHandler,
-        Ready, UserId, VoiceState,
+        ApplicationId, Cache, ChannelId, ChannelType, Context, Event, EventHandler, Guild, GuildId,
+        Http, Interaction, Member, PartialGuild, Permissions, RawEventHandler, Ready, UserId,
+        VoiceState,
     },
     async_trait,
 };
@@ -699,7 +699,7 @@ async fn finalize(
 async fn send_notice(http: &Http, channel: ChannelId, message: String) {
     if http.get_channel(channel).await.is_ok() {
         let _ = channel
-            .send_message(http, CreateMessage::new().content(message))
+            .send_message(http, delivery::notes_message(message))
             .await;
     }
 }

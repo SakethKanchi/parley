@@ -125,26 +125,8 @@ pub fn upsert_env_line(text: &str, key: &str, value: &str) -> String {
         if content.starts_with(&prefix) {
             let mut out = String::from(&text[..start]);
             out.push_str(&prefix);
-            let tail = &text[start + content.len()..];
-            let mut chars = value.chars().peekable();
-            while let Some(c) = chars.next() {
-                if c == '$' {
-                    match chars.peek() {
-                        Some('$') => out.push('$'),
-                        Some('&') => out.push_str(content),
-                        Some('\x60') => out.push_str(&text[..start]),
-                        Some('\'') => out.push_str(tail),
-                        _ => {
-                            out.push(c);
-                            continue;
-                        }
-                    }
-                    chars.next();
-                } else {
-                    out.push(c);
-                }
-            }
-            out.push_str(tail);
+            out.push_str(value);
+            out.push_str(&text[start + content.len()..]);
             return out;
         }
         start += line.len();
@@ -208,7 +190,10 @@ pub fn set_connection(
             "discordToken" => env.discord_token = value.to_owned(),
             "discordClientId" => env.discord_client_id = value.to_owned(),
             "sttUrl" => {
-                assert_stt_url_safe(value)?;
+                assert_stt_url_safe(
+                    value,
+                    std::env::var("ALLOW_REMOTE_STT").as_deref() == Ok("1"),
+                )?;
                 env.stt_url = if value.is_empty() {
                     DEFAULT_STT_URL
                 } else {
@@ -227,7 +212,7 @@ fn url_error() -> Error {
     Error::Invalid("STT URL is not a valid URL.")
 }
 
-fn assert_stt_url_safe(value: &str) -> Result<()> {
+fn assert_stt_url_safe(value: &str, allow_remote_stt: bool) -> Result<()> {
     if value.is_empty() {
         return Ok(());
     }
@@ -248,34 +233,37 @@ fn assert_stt_url_safe(value: &str) -> Result<()> {
         .next()
         .unwrap_or_default();
     let host_and_port = authority.rsplit('@').next().unwrap_or_default();
-    let host = if let Some(rest) = host_and_port.strip_prefix('[') {
+    let blocked = if let Some(rest) = host_and_port.strip_prefix('[') {
         let (address, suffix) = rest.split_once(']').ok_or_else(url_error)?;
         if !suffix.is_empty() {
             validate_port(suffix.strip_prefix(':').ok_or_else(url_error)?)?;
         }
-        format!(
-            "[{}]",
-            address.parse::<Ipv6Addr>().map_err(|_| url_error())?
-        )
+        let address: Ipv6Addr = address.parse().map_err(|_| url_error())?;
+        address.is_unspecified()
+            || address.is_unicast_link_local()
+            || address == Ipv6Addr::new(0xfd00, 0x0ec2, 0, 0, 0, 0, 0, 0x254)
+            || address
+                .to_ipv4_mapped()
+                .is_some_and(|address| blocked_stt_host(&address.to_string()))
     } else {
         let (host, port) = host_and_port.split_once(':').unwrap_or((host_and_port, ""));
         validate_port(port)?;
         let host = decode_host(host)?;
-        ipv4_host(&host)?.unwrap_or(host)
+        blocked_stt_host(&ipv4_host(&host)?.unwrap_or(host))
     };
-    if std::env::var("ALLOW_REMOTE_STT").as_deref() == Ok("1") {
-        return Ok(());
-    }
-    if host == "metadata.google.internal"
-        || host.starts_with("169.254.")
-        || host == "[::]"
-        || host == "0.0.0.0"
-    {
+    if blocked && !allow_remote_stt {
         return Err(Error::Invalid(
             "STT URL points at a blocked address. Set ALLOW_REMOTE_STT=1 to override.",
         ));
     }
     Ok(())
+}
+
+fn blocked_stt_host(host: &str) -> bool {
+    matches!(
+        host,
+        "metadata.google.internal" | "100.100.100.200" | "0.0.0.0"
+    ) || host.starts_with("169.254.")
 }
 
 fn validate_port(port: &str) -> Result<()> {
@@ -364,4 +352,24 @@ fn ipv4_host(host: &str) -> Result<Option<String>> {
         address |= (part as u32) << (24 - 8 * index);
     }
     Ok(Some(std::net::Ipv4Addr::from(address).to_string()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rejects_stt_link_local_and_metadata_addresses() {
+        for url in [
+            "http://[fe80::1]",
+            "http://[febf::1]:8000/stt",
+            "http://[FD00:EC2::254]",
+            "http://100.100.100.200",
+            "http://[::ffff:100.100.100.200]",
+        ] {
+            let error = assert_stt_url_safe(url, false).unwrap_err();
+            assert!(error.to_string().contains("blocked address"), "{url}");
+        }
+        assert_stt_url_safe("http://192.168.1.2:8000/", false).unwrap();
+    }
 }

@@ -135,16 +135,24 @@ pub async fn summarize_saved_transcript(
     env: &Env,
 ) -> Result<SavedSummary> {
     let meeting = require_meeting(store, id)?;
+    let summarizer = create_summarizer(cfg, env)?;
+    summarize_with(store, &meeting, cfg, summarizer.as_ref()).await
+}
+
+pub(super) async fn summarize_with(
+    store: &Store,
+    meeting: &Meeting,
+    cfg: &GuildConfig,
+    summarizer: &dyn Summarizer,
+) -> Result<SavedSummary> {
     let utterances: Vec<_> = store
-        .list_utterances(id)?
+        .list_utterances(meeting.id)?
         .into_iter()
         .map(|u| u.content)
         .collect();
-    let input = SummaryInput::new(store, &meeting, &utterances, cfg)?;
-    let summarizer = create_summarizer(cfg, env)?;
-    let summary = input.summarize(summarizer.as_ref(), cfg).await?;
-    store.clear_summary(id)?;
-    summary.save(store, &meeting, summarizer.as_ref(), cfg, None)?;
+    let input = SummaryInput::new(store, meeting, &utterances, cfg)?;
+    let summary = input.summarize(summarizer, cfg).await?;
+    summary.save(store, meeting, summarizer, cfg, None)?;
     Ok(summary)
 }
 
@@ -175,7 +183,7 @@ fn provider(cfg: &GuildConfig) -> &str {
     cfg.summarizer_provider.as_deref().unwrap_or("undefined")
 }
 
-fn create_summarizer(cfg: &GuildConfig, env: &Env) -> Result<Box<dyn Summarizer>> {
+pub(super) fn create_summarizer(cfg: &GuildConfig, env: &Env) -> Result<Box<dyn Summarizer>> {
     let config = Config {
         summarizer_provider: provider(cfg).into(),
         summarizer_model: cfg.summarizer_model.clone(),

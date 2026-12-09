@@ -13,7 +13,7 @@ use summarizers::{Env, describe_summarizer_error};
 
 use crate::{
     Delivery, Error, ProcessOptions, Result, Track,
-    orchestrator::{mark_done, process_meeting, summarize_saved_transcript},
+    orchestrator::{create_summarizer, mark_done, process_meeting, summarize_with},
     transcribe::stt_config,
 };
 
@@ -113,25 +113,36 @@ pub async fn retry_meeting(store: &Store, id: i64, opts: RetryOptions<'_>) -> Re
         RetryAction::None => result.status = Some(meeting.status),
         RetryAction::Resummarize => {
             let cfg = load_cfg()?;
+            let summarizer = match create_summarizer(&cfg, opts.env) {
+                Ok(summarizer) => summarizer,
+                Err(error) => {
+                    result.ok = false;
+                    result.status = Some(meeting.status);
+                    result.reason = Some(error.message);
+                    return Ok(result);
+                }
+            };
             store.set_meeting_status(id, "processing", None)?;
-            match summarize_saved_transcript(store, id, &cfg, opts.env).await {
+            match summarize_with(store, &meeting, &cfg, summarizer.as_ref()).await {
                 Ok(summary) => {
                     mark_done(store, id)?;
-                    if let Some(deliver) = opts.deliver {
-                        let _ = deliver(&summary.notes, &summary.talktime, &summary.meta).await;
+                    if let Some(deliver) = opts.deliver
+                        && let Err(error) =
+                            deliver(&summary.notes, &summary.talktime, &summary.meta).await
+                    {
+                        log_delivery_error(id, &error.message);
                     }
                     result.status = Some("done".into());
                 }
-                Err(Error {
-                    user_message: Some(reason),
-                    ..
-                }) => {
+                Err(error) => {
                     store.set_meeting_status(id, "summary_failed", None)?;
+                    let Some(reason) = error.user_message else {
+                        return Err(error);
+                    };
                     result.ok = false;
                     result.status = Some("summary_failed".into());
                     result.reason = Some(reason);
                 }
-                Err(error) => return Err(error),
             }
         }
         RetryAction::Retranscribe => {
@@ -156,6 +167,9 @@ pub async fn retry_meeting(store: &Store, id: i64, opts: RetryOptions<'_>) -> Re
                 Ok(processed) => {
                     let _ = tokio::fs::remove_dir_all(&dir).await;
                     result.empty = Some(processed.empty);
+                    if let Some(error) = processed.delivery_error {
+                        log_delivery_error(id, &error);
+                    }
                 }
                 Err(error) => {
                     let provider = cfg.summarizer_provider.as_deref().unwrap_or("the model");
@@ -177,6 +191,10 @@ pub async fn retry_meeting(store: &Store, id: i64, opts: RetryOptions<'_>) -> Re
         }
     }
     Ok(result)
+}
+
+fn log_delivery_error(id: i64, error: &str) {
+    tracing::warn!(meeting_id = id, %error, "Could not post meeting notes");
 }
 
 fn audio_dir(data_dir: &Path, id: i64) -> PathBuf {

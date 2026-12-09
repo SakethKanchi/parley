@@ -7,7 +7,7 @@ use serde_json::{Map, Value};
 use serenity::all::{
     ChannelType, CommandDataOptionValue, CommandInteraction, CommandType,
     CreateInteractionResponse, CreateInteractionResponseFollowup, CreateInteractionResponseMessage,
-    CreateMessage, CreateThread, EditInteractionResponse, GuildId, Http, Interaction,
+    CreateThread, EditInteractionResponse, GuildId, Http, Interaction,
 };
 use store::{
     Meeting, Store, Summary,
@@ -304,7 +304,7 @@ async fn post(
     for part in parts {
         thread
             .unwrap_or(channel)
-            .send_message(reply.http, CreateMessage::new().content(part))
+            .send_message(reply.http, delivery::notes_message(part))
             .await?;
     }
     reply.edit_once(replies::posted(meeting.id, thread)).await;

@@ -18,9 +18,6 @@ stt_sidecar/.pytest_cache
 data/
 audio/
 
-# Big local-only assets / media
-assets/parley-demo.mp4
-
 # Docs & dev cruft
 docs/
 .superpowers/

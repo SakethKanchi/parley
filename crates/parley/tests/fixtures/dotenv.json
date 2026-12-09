@@ -1,0 +1,32 @@
+{
+  "handwritten": "\ufeff# Comments and empty lines\r\n\r\n  export EXPORTED= first=second # drop this comment\r\nexport HASH=\"a # b\" # keep only quoted hash\r\nSINGLE='  a # b \\n  '\r\nBACKTICK=`a=b # c`\r\nESCAPES=\"first\\nsecond\\rthird\"\r\nESCAPED_QUOTE=\"one\\\"two # three\"\r\nMULTILINE=\"first\r\nsecond # still in the value\r\nthird\"\r\nBLANK=\r\nQUOTED_BLANK=''\r\nCOMMENTED= # empty\r\nCOLON: value\r\ndash.dot-key = last \r\nDUPLICATE=old\r\nDUPLICATE=new\r\nnot a setting\r\nSEPARATOR=before # comment\u2028AFTER_SEPARATOR=after\r\nFINAL=last\r\nUNBALANCED=\"first\\nsecond",
+  "expected": {
+    "saved.env": {
+      "OPENAI_API_KEY": "<openai>=1",
+      "GEMINI_API_KEY": "",
+      "OPENCODE_API_KEY": "<opencode>",
+      "DISCORD_TOKEN": "<discord>==",
+      "DISCORD_CLIENT_ID": "123",
+      "STT_URL": "http://127.0.0.1:8765"
+    },
+    "handwritten.env": {
+      "EXPORTED": "first=second",
+      "HASH": "a # b",
+      "SINGLE": "  a # b \\n  ",
+      "BACKTICK": "a=b # c",
+      "ESCAPES": "first\nsecond\rthird",
+      "ESCAPED_QUOTE": "one\\\"two # three",
+      "MULTILINE": "first\nsecond # still in the value\nthird",
+      "BLANK": "",
+      "QUOTED_BLANK": "",
+      "COMMENTED": "",
+      "COLON": "value",
+      "dash.dot-key": "last",
+      "DUPLICATE": "new",
+      "SEPARATOR": "before",
+      "AFTER_SEPARATOR": "after",
+      "FINAL": "last",
+      "UNBALANCED": "\"first\nsecond"
+    }
+  }
+}

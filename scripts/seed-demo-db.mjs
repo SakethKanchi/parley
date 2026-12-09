@@ -1,25 +1,27 @@
 // Seed a clean, marketing-safe demo database for screenshots / the landing site
-// and brag video. Uses the same store layer the app uses, so the real web UI
-// renders against on-brand fictional data (no real client meetings).
+// and brag video. The dashboard reads it through the Rust store schema.
 //
 //   node scripts/seed-demo-db.mjs [outPath]
 //
 // Default out: ./demo/meetings.db (created fresh each run).
-import { mkdirSync, rmSync, existsSync } from 'node:fs';
+import { mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
-import { openDb } from '../src/store/db.js';
+import { DatabaseSync } from 'node:sqlite';
 
 const out = resolve(process.argv[2] || join(process.cwd(), 'demo', 'meetings.db'));
 mkdirSync(dirname(out), { recursive: true });
 for (const suffix of ['', '-wal', '-shm']) {
-  if (existsSync(out + suffix)) rmSync(out + suffix);
+  rmSync(out + suffix, { force: true });
 }
 
-const db = openDb(out);
+const db = new DatabaseSync(out);
+db.exec(readFileSync(new URL('../crates/store/src/schema.sql', import.meta.url), 'utf8'));
+db.exec('BEGIN');
 
 const GUILD = '900000000000000001';
-db.upsertGuild(GUILD, 'Pixelforge');
-db.sql.prepare(
+db.prepare('INSERT INTO guilds (guild_id, name, updated_at) VALUES (?, ?, ?)')
+  .run(GUILD, 'Pixelforge', new Date().toISOString());
+db.prepare(
   `INSERT OR REPLACE INTO guild_config
    (guild_id, summarizer_provider, summarizer_model, whisper_model, use_thread, auto_join, language, summary_language, stt_provider, stt_model)
    VALUES (?, 'gemini', 'gemini-2.5-flash', 'large-v3-turbo', 1, 1, 'en', 'en', 'local', 'large-v3-turbo')`
@@ -212,30 +214,49 @@ function tsFor(daysAgo, hour, min = 0, sec = 0) {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
 }
 
-let created = 0;
+const insertMeeting = db.prepare(`
+  INSERT INTO meetings (guild_id, channel_id, channel_name, started_at, ended_at, status)
+  VALUES (?, ?, ?, ?, ?, 'done')
+`);
+const insertAttendee = db.prepare('INSERT INTO attendees (meeting_id, user_id, display_name) VALUES (?, ?, ?)');
+const insertUtterance = db.prepare(`
+  INSERT INTO utterances (meeting_id, user_id, display_name, start_ms, end_ms, text)
+  VALUES (?, ?, ?, ?, ?, ?)
+`);
+const insertSummary = db.prepare(`
+  INSERT INTO summaries (meeting_id, notes_json, talktime_json, model_used, created_at)
+  VALUES (?, ?, ?, 'gemini:gemini-2.5-flash', ?)
+`);
+const insertTodo = db.prepare(`
+  INSERT INTO todos (guild_id, meeting_id, assignee, task, source_task, done, created_at)
+  VALUES (?, ?, ?, ?, ?, ?, ?)
+`);
+const insertAssignee = db.prepare('INSERT INTO todo_assignees (todo_id, user_id, display_name) VALUES (?, ?, ?)');
+
 for (const m of meetings) {
   const startedAt = tsFor(m.daysAgo, m.startHour);
   const endedAt = tsFor(m.daysAgo, m.startHour, m.minutes);
-  const id = db.createMeeting({ guildId: GUILD, channelId: 'c_' + m.channel, channelName: m.channel, startedAt });
-  for (const h of m.attendees) db.addAttendee(id, cast[h].id, cast[h].name);
+  const { lastInsertRowid: id } = insertMeeting.run(GUILD, 'c_' + m.channel, m.channel, startedAt, endedAt);
+  for (const h of m.attendees) insertAttendee.run(id, cast[h].id, cast[h].name);
   let t = 1500;
   for (const [h, text] of m.beats) {
     const dur = 2200 + text.length * 45;
-    db.addUtterance({ meetingId: id, userId: cast[h].id, displayName: cast[h].name, startMs: t, endMs: t + dur, text });
+    insertUtterance.run(id, cast[h].id, cast[h].name, t, t + dur, text);
     t += dur + 700;
   }
   const tt = talktime(m.talk.map(([h, ms]) => ({ name: cast[h].name, ms })));
-  db.saveSummary(id, m.notes, tt, 'gemini:gemini-2.5-flash', endedAt);
-  db.setMeetingStatus(id, 'done', endedAt);
-  const n = db.seedTodos(id, GUILD, m.notes.actionItems, endedAt);
-  // Mark the first `doneTodos` as completed for a realistic open/closed mix.
-  const todoRows = db.sql.prepare(`SELECT id FROM todos WHERE meeting_id = ? ORDER BY id`).all(id);
-  for (let i = 0; i < Math.min(m.doneTodos || 0, todoRows.length); i++) {
-    db.sql.prepare(`UPDATE todos SET done = 1 WHERE id = ?`).run(todoRows[i].id);
+  insertSummary.run(id, JSON.stringify(m.notes), JSON.stringify(tt), endedAt);
+  for (const [index, { assignee, task }] of m.notes.actionItems.entries()) {
+    const { lastInsertRowid: todo } = insertTodo.run(GUILD, id, assignee, task, task, Number(index < m.doneTodos), endedAt);
+    const user = m.attendees.includes(assignee) ? cast[assignee] : null;
+    insertAssignee.run(todo, user?.id ?? null, assignee);
   }
-  created++;
 }
+db.exec('COMMIT');
 
-const stats = db.guildStats(GUILD);
-console.log(`Seeded ${created} meetings into ${out}`);
-console.log(`  people=${stats.people} todos open=${stats.todos.open}/${stats.todos.total} utterances=${stats.totalUtterances}`);
+const { people } = db.prepare('SELECT COUNT(DISTINCT user_id) AS people FROM attendees').get();
+const { open, total } = db.prepare('SELECT COUNT(*) FILTER (WHERE done = 0) AS open, COUNT(*) AS total FROM todos').get();
+const { utterances } = db.prepare('SELECT COUNT(*) AS utterances FROM utterances').get();
+db.close();
+console.log(`Seeded ${meetings.length} meetings into ${out}`);
+console.log(`  people=${people} todos open=${open}/${total} utterances=${utterances}`);

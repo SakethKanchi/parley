@@ -1,0 +1,3116 @@
+[
+  {
+    "status": 200,
+    "contentType": "application/json",
+    "disposition": null,
+    "retryAfter": null,
+    "cookie": null,
+    "body": {
+      "authEnabled": true,
+      "user": null,
+      "defaultPasswordActive": true
+    }
+  },
+  {
+    "status": 401,
+    "contentType": "application/json",
+    "disposition": null,
+    "retryAfter": null,
+    "cookie": null,
+    "body": {
+      "error": "Not authenticated."
+    }
+  },
+  {
+    "status": 401,
+    "contentType": "application/json",
+    "disposition": null,
+    "retryAfter": null,
+    "cookie": null,
+    "body": {
+      "error": "Not authenticated."
+    }
+  },
+  {
+    "status": 401,
+    "contentType": "application/json",
+    "disposition": null,
+    "retryAfter": null,
+    "cookie": null,
+    "body": {
+      "error": "Not authenticated."
+    }
+  },
+  {
+    "status": 401,
+    "contentType": "application/json",
+    "disposition": null,
+    "retryAfter": null,
+    "cookie": null,
+    "body": {
+      "error": "Invalid username or password."
+    }
+  },
+  {
+    "status": 400,
+    "contentType": "application/json",
+    "disposition": null,
+    "retryAfter": null,
+    "cookie": null,
+    "body": {
+      "error": "Username and password are required."
+    }
+  },
+  {
+    "status": 403,
+    "contentType": "application/json",
+    "disposition": null,
+    "retryAfter": null,
+    "cookie": null,
+    "body": {
+      "error": "Cross-origin request refused."
+    }
+  },
+  {
+    "status": 403,
+    "contentType": "application/json",
+    "disposition": null,
+    "retryAfter": null,
+    "cookie": null,
+    "body": {
+      "error": "Bad Origin."
+    }
+  },
+  {
+    "status": 400,
+    "contentType": "text/html",
+    "disposition": null,
+    "retryAfter": null,
+    "cookie": null,
+    "body": null
+  },
+  {
+    "status": 400,
+    "contentType": "application/json",
+    "disposition": null,
+    "retryAfter": null,
+    "cookie": null,
+    "body": {
+      "error": "Username and password are required."
+    }
+  },
+  {
+    "status": 413,
+    "contentType": "text/html",
+    "disposition": null,
+    "retryAfter": null,
+    "cookie": null,
+    "body": null
+  },
+  {
+    "status": 401,
+    "contentType": "application/json",
+    "disposition": null,
+    "retryAfter": null,
+    "cookie": null,
+    "body": {
+      "error": "Invalid username or password."
+    }
+  },
+  {
+    "status": 401,
+    "contentType": "application/json",
+    "disposition": null,
+    "retryAfter": null,
+    "cookie": null,
+    "body": {
+      "error": "Invalid username or password."
+    }
+  },
+  {
+    "status": 401,
+    "contentType": "application/json",
+    "disposition": null,
+    "retryAfter": null,
+    "cookie": null,
+    "body": {
+      "error": "Invalid username or password."
+    }
+  },
+  {
+    "status": 401,
+    "contentType": "application/json",
+    "disposition": null,
+    "retryAfter": null,
+    "cookie": null,
+    "body": {
+      "error": "Invalid username or password."
+    }
+  },
+  {
+    "status": 401,
+    "contentType": "application/json",
+    "disposition": null,
+    "retryAfter": null,
+    "cookie": null,
+    "body": {
+      "error": "Invalid username or password."
+    }
+  },
+  {
+    "status": 429,
+    "contentType": "application/json",
+    "disposition": null,
+    "retryAfter": "30",
+    "cookie": null,
+    "body": {
+      "error": "Too many failed login attempts. Try again in 30s."
+    }
+  },
+  {
+    "status": 200,
+    "contentType": "application/json",
+    "disposition": null,
+    "retryAfter": null,
+    "cookie": "parley_session=<token>; Path=/; HttpOnly; SameSite=Lax; Expires=<expiry>; Secure",
+    "body": {
+      "ok": true,
+      "user": {
+        "id": 1,
+        "username": "admin",
+        "email": null,
+        "isAdmin": true,
+        "mustChangePassword": true,
+        "createdAt": "<time>"
+      }
+    }
+  },
+  {
+    "status": 200,
+    "contentType": "application/json",
+    "disposition": null,
+    "retryAfter": null,
+    "cookie": null,
+    "body": {
+      "authEnabled": true,
+      "user": {
+        "id": 1,
+        "username": "admin",
+        "email": null,
+        "isAdmin": true,
+        "mustChangePassword": true,
+        "createdAt": "<time>"
+      },
+      "defaultPasswordActive": true
+    }
+  },
+  {
+    "status": 403,
+    "contentType": "application/json",
+    "disposition": null,
+    "retryAfter": null,
+    "cookie": null,
+    "body": {
+      "error": "Set a new password before using the dashboard.",
+      "code": "PASSWORD_CHANGE_REQUIRED"
+    }
+  },
+  {
+    "status": 200,
+    "contentType": "application/json",
+    "disposition": null,
+    "retryAfter": null,
+    "cookie": null,
+    "body": {
+      "users": [
+        {
+          "id": 1,
+          "username": "admin",
+          "email": null,
+          "isAdmin": true,
+          "mustChangePassword": true,
+          "createdAt": "<time>"
+        },
+        {
+          "id": 2,
+          "username": "fixture",
+          "email": "test@example.invalid",
+          "isAdmin": false,
+          "mustChangePassword": true,
+          "createdAt": "<time>"
+        },
+        {
+          "id": 3,
+          "username": "route-member",
+          "email": null,
+          "isAdmin": false,
+          "mustChangePassword": false,
+          "createdAt": "<time>"
+        },
+        {
+          "id": 4,
+          "username": "second-admin",
+          "email": null,
+          "isAdmin": true,
+          "mustChangePassword": false,
+          "createdAt": "<time>"
+        }
+      ]
+    }
+  },
+  {
+    "status": 400,
+    "contentType": "application/json",
+    "disposition": null,
+    "retryAfter": null,
+    "cookie": null,
+    "body": {
+      "error": "New password must be at least 8 characters."
+    }
+  },
+  {
+    "status": 200,
+    "contentType": "application/json",
+    "disposition": null,
+    "retryAfter": null,
+    "cookie": "parley_session=<token>; Path=/; HttpOnly; SameSite=Lax; Expires=<expiry>",
+    "body": {
+      "ok": true,
+      "user": {
+        "id": 1,
+        "username": "admin",
+        "email": null,
+        "isAdmin": true,
+        "mustChangePassword": false,
+        "createdAt": "<time>"
+      }
+    }
+  },
+  {
+    "status": 400,
+    "contentType": "application/json",
+    "disposition": null,
+    "retryAfter": null,
+    "cookie": null,
+    "body": {
+      "error": "Current password is incorrect."
+    }
+  },
+  {
+    "status": 200,
+    "contentType": "application/json",
+    "disposition": null,
+    "retryAfter": null,
+    "cookie": null,
+    "body": {
+      "authEnabled": true,
+      "user": null,
+      "defaultPasswordActive": false
+    }
+  },
+  {
+    "status": 200,
+    "contentType": "application/json",
+    "disposition": null,
+    "retryAfter": null,
+    "cookie": null,
+    "body": {
+      "authEnabled": true,
+      "user": {
+        "id": 1,
+        "username": "admin",
+        "email": null,
+        "isAdmin": true,
+        "mustChangePassword": false,
+        "createdAt": "<time>"
+      },
+      "defaultPasswordActive": false
+    }
+  },
+  {
+    "status": 200,
+    "contentType": "application/json",
+    "disposition": null,
+    "retryAfter": null,
+    "cookie": null,
+    "body": {
+      "authEnabled": true,
+      "user": null,
+      "defaultPasswordActive": false
+    }
+  },
+  {
+    "status": 404,
+    "contentType": "text/html",
+    "disposition": null,
+    "retryAfter": null,
+    "cookie": null,
+    "body": null
+  },
+  {
+    "status": 200,
+    "contentType": "application/json",
+    "disposition": null,
+    "retryAfter": null,
+    "cookie": null,
+    "body": [
+      {
+        "id": "broken",
+        "name": "broken"
+      },
+      {
+        "id": "config-only",
+        "name": "config-only"
+      },
+      {
+        "id": "fixture",
+        "name": "Fixture Guild"
+      },
+      {
+        "id": "names-only",
+        "name": "Names Only"
+      },
+      {
+        "id": "other",
+        "name": "other"
+      },
+      {
+        "id": "unnamed",
+        "name": "unnamed"
+      }
+    ]
+  },
+  {
+    "status": 200,
+    "contentType": "application/json",
+    "disposition": null,
+    "retryAfter": null,
+    "cookie": null,
+    "body": [
+      {
+        "id": 9,
+        "guild_id": "fixture",
+        "channel_id": "voice",
+        "channel_name": "Delete fixture",
+        "started_at": "2026-06-12T10:00:00.000Z",
+        "ended_at": null,
+        "status": "recording",
+        "transcription_complete": null,
+        "utterance_count": 0,
+        "attendee_count": 0,
+        "action_count": 0,
+        "open_action_count": 0,
+        "title": null,
+        "tldr": null,
+        "topic_count": 0,
+        "decision_count": 0,
+        "talktime": [],
+        "attendee_names": [],
+        "has_summary": false,
+        "failed": false
+      },
+      {
+        "id": 8,
+        "guild_id": "fixture",
+        "channel_id": "voice",
+        "channel_name": "No transcript",
+        "started_at": "2026-06-12T10:00:00.000Z",
+        "ended_at": null,
+        "status": "recording",
+        "transcription_complete": null,
+        "utterance_count": 0,
+        "attendee_count": 0,
+        "action_count": 0,
+        "open_action_count": 0,
+        "title": null,
+        "tldr": null,
+        "topic_count": 0,
+        "decision_count": 0,
+        "talktime": [],
+        "attendee_names": [],
+        "has_summary": false,
+        "failed": false
+      },
+      {
+        "id": 7,
+        "guild_id": "fixture",
+        "channel_id": "voice",
+        "channel_name": "Second merge source",
+        "started_at": "2026-06-12T10:00:00.000Z",
+        "ended_at": null,
+        "status": "recording",
+        "transcription_complete": null,
+        "utterance_count": 1,
+        "attendee_count": 1,
+        "action_count": 0,
+        "open_action_count": 0,
+        "title": null,
+        "tldr": null,
+        "topic_count": 0,
+        "decision_count": 0,
+        "talktime": [],
+        "attendee_names": [
+          "Alex"
+        ],
+        "has_summary": false,
+        "failed": false
+      },
+      {
+        "id": 2,
+        "guild_id": "fixture",
+        "channel_id": "voice",
+        "channel_name": "Rename",
+        "started_at": "<local-noon>",
+        "ended_at": null,
+        "status": "summary_failed",
+        "transcription_complete": 0,
+        "utterance_count": 0,
+        "attendee_count": 1,
+        "action_count": 0,
+        "open_action_count": 0,
+        "title": null,
+        "tldr": null,
+        "topic_count": 0,
+        "decision_count": 0,
+        "talktime": [
+          {
+            "displayName": "Dee R",
+            "ms": 250,
+            "words": 7
+          }
+        ],
+        "attendee_names": [
+          "Dee R"
+        ],
+        "has_summary": true,
+        "failed": true
+      },
+      {
+        "id": 1,
+        "guild_id": "fixture",
+        "channel_id": "voice",
+        "channel_name": "Planning",
+        "started_at": "2026-06-12T10:00:00.000Z",
+        "ended_at": "2026-06-12T10:30:00.000Z",
+        "status": "done",
+        "transcription_complete": 1,
+        "utterance_count": 3,
+        "attendee_count": 6,
+        "action_count": 5,
+        "open_action_count": 3,
+        "title": "Launch",
+        "tldr": "A fixture summary.",
+        "topic_count": 1,
+        "decision_count": 1,
+        "talktime": [
+          {
+            "displayName": "Dana Reyes",
+            "ms": 500,
+            "words": 12
+          },
+          {
+            "displayName": "Omar",
+            "ms": 300,
+            "words": 6
+          },
+          {
+            "displayName": "Guest",
+            "ms": 25,
+            "words": 1
+          }
+        ],
+        "attendee_names": [
+          "Alice",
+          "Dana Reyes",
+          "Luis",
+          "Omar",
+          "Zed",
+          "alice"
+        ],
+        "has_summary": true,
+        "failed": false
+      }
+    ]
+  },
+  {
+    "status": 200,
+    "contentType": "application/json",
+    "disposition": null,
+    "retryAfter": null,
+    "cookie": null,
+    "body": {
+      "live": []
+    }
+  },
+  {
+    "status": 200,
+    "contentType": "application/json",
+    "disposition": null,
+    "retryAfter": null,
+    "cookie": null,
+    "body": {
+      "stats": {
+        "totalMeetings": 5,
+        "doneMeetings": 1,
+        "firstMeeting": "2026-06-12T10:00:00.000Z",
+        "lastMeeting": "<local-noon>",
+        "totalUtterances": 4,
+        "totalTalkMs": 1075,
+        "people": 7,
+        "todos": {
+          "total": 5,
+          "open": 3,
+          "done": 2
+        }
+      },
+      "leaderboard": [
+        {
+          "userId": "dana",
+          "displayName": "Dee R",
+          "ms": 750,
+          "words": 19,
+          "meetings": 2
+        },
+        {
+          "userId": "omar",
+          "displayName": "Omar",
+          "ms": 300,
+          "words": 6,
+          "meetings": 1
+        },
+        {
+          "userId": null,
+          "displayName": "Guest",
+          "ms": 25,
+          "words": 1,
+          "meetings": 1
+        }
+      ],
+      "timeline": [
+        {
+          "date": "2026-11-09",
+          "count": 0
+        },
+        {
+          "date": "2026-11-10",
+          "count": 0
+        },
+        {
+          "date": "2026-11-11",
+          "count": 0
+        },
+        {
+          "date": "2026-11-12",
+          "count": 0
+        },
+        {
+          "date": "2026-11-13",
+          "count": 0
+        },
+        {
+          "date": "2026-11-14",
+          "count": 0
+        },
+        {
+          "date": "2026-11-15",
+          "count": 0
+        },
+        {
+          "date": "2026-11-16",
+          "count": 0
+        },
+        {
+          "date": "2026-11-17",
+          "count": 0
+        },
+        {
+          "date": "2026-11-18",
+          "count": 0
+        },
+        {
+          "date": "2026-11-19",
+          "count": 0
+        },
+        {
+          "date": "2026-11-20",
+          "count": 0
+        },
+        {
+          "date": "2026-11-21",
+          "count": 0
+        },
+        {
+          "date": "2026-11-22",
+          "count": 0
+        },
+        {
+          "date": "2026-11-23",
+          "count": 0
+        },
+        {
+          "date": "2026-11-24",
+          "count": 0
+        },
+        {
+          "date": "2026-11-25",
+          "count": 0
+        },
+        {
+          "date": "2026-11-26",
+          "count": 0
+        },
+        {
+          "date": "2026-11-27",
+          "count": 0
+        },
+        {
+          "date": "2026-11-28",
+          "count": 0
+        },
+        {
+          "date": "2026-11-29",
+          "count": 0
+        },
+        {
+          "date": "2026-11-30",
+          "count": 0
+        },
+        {
+          "date": "2026-12-01",
+          "count": 0
+        },
+        {
+          "date": "2026-12-02",
+          "count": 0
+        },
+        {
+          "date": "2026-12-03",
+          "count": 0
+        },
+        {
+          "date": "2026-12-04",
+          "count": 0
+        },
+        {
+          "date": "2026-12-05",
+          "count": 0
+        },
+        {
+          "date": "2026-12-06",
+          "count": 0
+        },
+        {
+          "date": "2026-12-07",
+          "count": 0
+        },
+        {
+          "date": "2026-12-08",
+          "count": 1
+        }
+      ]
+    }
+  },
+  {
+    "status": 200,
+    "contentType": "application/json",
+    "disposition": null,
+    "retryAfter": null,
+    "cookie": null,
+    "body": [
+      {
+        "id": 6,
+        "guild_id": "fixture",
+        "meeting_id": 1,
+        "assignee": "Luis",
+        "task": "keep me",
+        "done": 1,
+        "created_at": "<time>",
+        "source_task": "keep me",
+        "touched": 1,
+        "deleted_at": null,
+        "meeting_title": "Launch",
+        "assignees": [
+          {
+            "userId": "luis",
+            "name": "Luis"
+          }
+        ]
+      },
+      {
+        "id": 5,
+        "guild_id": "fixture",
+        "meeting_id": 1,
+        "assignee": "Omar",
+        "task": "auto task",
+        "done": 0,
+        "created_at": "<time>",
+        "source_task": "auto task",
+        "touched": 0,
+        "deleted_at": null,
+        "meeting_title": "Launch",
+        "assignees": [
+          {
+            "userId": "omar",
+            "name": "Omar"
+          }
+        ]
+      },
+      {
+        "id": 4,
+        "guild_id": "fixture",
+        "meeting_id": 1,
+        "assignee": null,
+        "task": "pick a name",
+        "done": 0,
+        "created_at": "<time>",
+        "source_task": "pick a name",
+        "touched": 0,
+        "deleted_at": null,
+        "meeting_title": "Launch",
+        "assignees": []
+      },
+      {
+        "id": 2,
+        "guild_id": "fixture",
+        "meeting_id": 1,
+        "assignee": "Dana & Omar",
+        "task": "pair on tests",
+        "done": 1,
+        "created_at": "<time>",
+        "source_task": "pair on tests",
+        "touched": 1,
+        "deleted_at": null,
+        "meeting_title": "Launch",
+        "assignees": [
+          {
+            "userId": "dana",
+            "name": "Dee R"
+          },
+          {
+            "userId": "omar",
+            "name": "Omar"
+          }
+        ]
+      },
+      {
+        "id": 1,
+        "guild_id": "fixture",
+        "meeting_id": 1,
+        "assignee": "Dana Reyes, Guest",
+        "task": "publish notes",
+        "done": 0,
+        "created_at": "<time>",
+        "source_task": "write notes",
+        "touched": 1,
+        "deleted_at": null,
+        "meeting_title": "Launch",
+        "assignees": [
+          {
+            "userId": "dana",
+            "name": "Dee R"
+          },
+          {
+            "userId": null,
+            "name": "Guest"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "status": 200,
+    "contentType": "application/json",
+    "disposition": null,
+    "retryAfter": null,
+    "cookie": null,
+    "body": [
+      {
+        "id": 4,
+        "guild_id": "fixture",
+        "meeting_id": 1,
+        "assignee": null,
+        "task": "pick a name",
+        "done": 0,
+        "created_at": "<time>",
+        "source_task": "pick a name",
+        "touched": 0,
+        "deleted_at": null,
+        "meeting_title": "Launch",
+        "assignees": []
+      }
+    ]
+  },
+  {
+    "status": 200,
+    "contentType": "application/json",
+    "disposition": null,
+    "retryAfter": null,
+    "cookie": null,
+    "body": [
+      {
+        "assignee": null
+      },
+      {
+        "assignee": "Dana & Omar"
+      },
+      {
+        "assignee": "Dana Reyes, Guest"
+      },
+      {
+        "assignee": "Luis"
+      },
+      {
+        "assignee": "Omar"
+      }
+    ]
+  },
+  {
+    "status": 200,
+    "contentType": "application/json",
+    "disposition": null,
+    "retryAfter": null,
+    "cookie": null,
+    "body": [
+      {
+        "userId": "alex",
+        "name": "Alex"
+      },
+      {
+        "userId": "a",
+        "name": "alice"
+      },
+      {
+        "userId": "b",
+        "name": "Alice"
+      },
+      {
+        "userId": "dana",
+        "name": "Dee R"
+      },
+      {
+        "userId": "luis",
+        "name": "Luis"
+      },
+      {
+        "userId": "omar",
+        "name": "Omar"
+      },
+      {
+        "userId": "z",
+        "name": "Zed"
+      }
+    ]
+  },
+  {
+    "status": 200,
+    "contentType": "application/json",
+    "disposition": null,
+    "retryAfter": null,
+    "cookie": null,
+    "body": []
+  },
+  {
+    "status": 200,
+    "contentType": "application/json",
+    "disposition": null,
+    "retryAfter": null,
+    "cookie": null,
+    "body": [
+      {
+        "id": 2,
+        "meeting_id": 1,
+        "user_id": "omar",
+        "display_name": "Omar",
+        "start_ms": 150,
+        "end_ms": 500,
+        "text": "agree to launch",
+        "meeting_started_at": "2026-06-12T10:00:00.000Z",
+        "meeting_channel": "Planning",
+        "meeting_title": "Launch"
+      },
+      {
+        "id": 3,
+        "meeting_id": 1,
+        "user_id": "dana",
+        "display_name": "Dana Reyes",
+        "start_ms": 10,
+        "end_ms": 100,
+        "text": "make a launch plan",
+        "meeting_started_at": "2026-06-12T10:00:00.000Z",
+        "meeting_channel": "Planning",
+        "meeting_title": "Launch"
+      }
+    ]
+  },
+  {
+    "status": 200,
+    "contentType": "application/json",
+    "disposition": null,
+    "retryAfter": null,
+    "cookie": null,
+    "body": {
+      "config": {
+        "guildId": "fixture",
+        "summarizerProvider": "fake",
+        "summarizerModel": "example",
+        "summarizerFallbackProvider": null,
+        "summarizerFallbackModel": "fallback",
+        "sttProvider": "openai",
+        "sttModel": "whisper-1",
+        "whisperModel": "small",
+        "notesChannelId": "notes",
+        "useThread": false,
+        "autoJoin": false,
+        "language": "es",
+        "summaryLanguage": "de",
+        "summaryPrompt": "Summarize the fixture."
+      },
+      "defaultSummaryPrompt": "You are a meeting-notes assistant. Read the speaker-labeled transcript and return ONLY a JSON object (no prose, no markdown fences) with this exact shape:\n{\n  \"title\": \"3-8 word title naming the meeting's main subject\",\n  \"tldr\": \"2-4 sentence overview\",\n  \"topics\": [{\"title\": \"string\", \"points\": [\"string\"]}],\n  \"decisions\": [\"string\"],\n  \"openQuestions\": [\"string\"],\n  \"actionItems\": [{\"assignee\": \"speaker display name or null\", \"task\": \"string\"}]\n}\nRules:\n- The title names what the meeting was about (e.g. \"Onboarding launch plan and QA owners\"), never the date, channel, or the words \"meeting\" or \"sync\".\n- Assign each action item to the speaker responsible using their display name; use null only if truly unassigned.\n- Use the speaker names exactly as they appear in the transcript.\n- Coverage scales with the meeting: every distinct subject discussed is its own topic. Do not collapse a long meeting into 2–3 topics. A later or shorter thread is still a topic.\n- Points name people, tools, numbers, and decisions; \"discussed X\" is not a point.\n- Density belongs in topics, decisions, openQuestions, and actionItems — not the tldr (2–4 sentences).\n- If the transcript is short or unclear, still return the JSON with best-effort empty arrays.",
+      "providers": [
+        {
+          "provider": "gemini",
+          "ok": false,
+          "missing": "GEMINI_API_KEY"
+        },
+        {
+          "provider": "ollama",
+          "ok": true,
+          "missing": "OLLAMA_URL"
+        },
+        {
+          "provider": "openai",
+          "ok": false,
+          "missing": "OPENAI_API_KEY"
+        },
+        {
+          "provider": "opencode",
+          "ok": false,
+          "missing": "OPENCODE_API_KEY"
+        },
+        {
+          "provider": "openrouter",
+          "ok": false,
+          "missing": "OPENROUTER_API_KEY"
+        }
+      ],
+      "sttProviders": [
+        {
+          "provider": "sidecar",
+          "label": "Local sidecar (faster-whisper)",
+          "models": [
+            "tiny",
+            "base",
+            "small",
+            "medium",
+            "large-v3",
+            "large-v3-turbo"
+          ],
+          "ok": true,
+          "missing": "STT_URL"
+        },
+        {
+          "provider": "openai",
+          "label": "OpenAI (cloud)",
+          "models": [
+            "whisper-1",
+            "gpt-transcribe",
+            "gpt-4o-transcribe",
+            "gpt-4o-mini-transcribe"
+          ],
+          "ok": false,
+          "missing": "OPENAI_API_KEY"
+        }
+      ],
+      "channels": [],
+      "defaultModels": {
+        "gemini": "gemini-2.5-flash",
+        "openai": "gpt-4o-mini",
+        "ollama": "llama3",
+        "opencode": "glm-5.3",
+        "openrouter": "openai/gpt-4o-mini"
+      },
+      "secrets": {
+        "gemini": false,
+        "openai": false,
+        "opencode": false,
+        "openrouter": false
+      }
+    }
+  },
+  {
+    "status": 200,
+    "contentType": "application/json",
+    "disposition": null,
+    "retryAfter": null,
+    "cookie": null,
+    "body": {
+      "meeting": {
+        "id": 1,
+        "guild_id": "fixture",
+        "channel_id": "voice",
+        "channel_name": "Planning",
+        "started_at": "2026-06-12T10:00:00.000Z",
+        "ended_at": "2026-06-12T10:30:00.000Z",
+        "status": "done",
+        "transcription_complete": 1
+      },
+      "summary": {
+        "meeting_id": 1,
+        "model_used": "fixture:model",
+        "created_at": "<time>",
+        "notes": {
+          "title": "Launch",
+          "tldr": "A fixture summary.",
+          "topics": [
+            {
+              "title": "Planning"
+            }
+          ],
+          "decisions": [
+            "Ship it"
+          ],
+          "actionItems": [
+            {
+              "assignee": "Dana",
+              "task": "write notes"
+            },
+            {
+              "assignee": "Dana & Omar",
+              "task": "pair on tests"
+            },
+            {
+              "assignee": "Guest",
+              "task": "remove me"
+            },
+            {
+              "assignee": null,
+              "task": "pick a name"
+            },
+            {
+              "assignee": "Omar",
+              "task": "auto task"
+            }
+          ]
+        },
+        "talktime": [
+          {
+            "displayName": "Dana Reyes",
+            "ms": 500,
+            "words": 12
+          },
+          {
+            "displayName": "Omar",
+            "ms": 300,
+            "words": 6
+          },
+          {
+            "displayName": "Guest",
+            "ms": 25,
+            "words": 1
+          }
+        ],
+        "timings": {
+          "transcribeMs": 20,
+          "summarizeMs": 4,
+          "tracks": 2
+        }
+      },
+      "attendees": [
+        {
+          "meeting_id": 1,
+          "user_id": "a",
+          "display_name": "alice"
+        },
+        {
+          "meeting_id": 1,
+          "user_id": "b",
+          "display_name": "Alice"
+        },
+        {
+          "meeting_id": 1,
+          "user_id": "dana",
+          "display_name": "Dana Reyes"
+        },
+        {
+          "meeting_id": 1,
+          "user_id": "luis",
+          "display_name": "Luis"
+        },
+        {
+          "meeting_id": 1,
+          "user_id": "omar",
+          "display_name": "Omar"
+        },
+        {
+          "meeting_id": 1,
+          "user_id": "z",
+          "display_name": "Zed"
+        }
+      ],
+      "utterances": [
+        {
+          "id": 4,
+          "meeting_id": 1,
+          "user_id": "luis",
+          "display_name": "Luis",
+          "start_ms": 0,
+          "end_ms": 1000,
+          "text": "merged fixture utterance"
+        },
+        {
+          "id": 3,
+          "meeting_id": 1,
+          "user_id": "dana",
+          "display_name": "Dana Reyes",
+          "start_ms": 10,
+          "end_ms": 100,
+          "text": "make a launch plan"
+        },
+        {
+          "id": 2,
+          "meeting_id": 1,
+          "user_id": "omar",
+          "display_name": "Omar",
+          "start_ms": 150,
+          "end_ms": 500,
+          "text": "agree to launch"
+        }
+      ],
+      "retry": {
+        "eligible": false,
+        "action": "resummarize",
+        "reason": null
+      }
+    }
+  },
+  {
+    "status": 200,
+    "contentType": "application/json",
+    "disposition": null,
+    "retryAfter": null,
+    "cookie": null,
+    "body": {
+      "meeting": {
+        "id": 2,
+        "guild_id": "fixture",
+        "channel_id": "voice",
+        "channel_name": "Rename",
+        "started_at": "<local-noon>",
+        "ended_at": null,
+        "status": "summary_failed",
+        "transcription_complete": 0
+      },
+      "summary": {
+        "meeting_id": 2,
+        "model_used": "fixture:model",
+        "created_at": "<time>",
+        "notes": {
+          "title": "",
+          "topics": {},
+          "decisions": []
+        },
+        "talktime": [
+          {
+            "displayName": "Dee R",
+            "ms": 250,
+            "words": 7
+          }
+        ],
+        "timings": null
+      },
+      "attendees": [
+        {
+          "meeting_id": 2,
+          "user_id": "dana",
+          "display_name": "Dee R"
+        }
+      ],
+      "utterances": [],
+      "retry": {
+        "eligible": false,
+        "action": "none",
+        "reason": "No transcript and no saved audio remain for this meeting, so it cannot be retried."
+      }
+    }
+  },
+  {
+    "status": 200,
+    "contentType": "application/json",
+    "disposition": "attachment; filename=\"meeting-1-2026-06-12.json\"",
+    "retryAfter": null,
+    "cookie": null,
+    "body": {
+      "meeting": {
+        "id": 1,
+        "guild_id": "fixture",
+        "channel_id": "voice",
+        "channel_name": "Planning",
+        "started_at": "2026-06-12T10:00:00.000Z",
+        "ended_at": "2026-06-12T10:30:00.000Z",
+        "status": "done",
+        "transcription_complete": 1
+      },
+      "summary": {
+        "meeting_id": 1,
+        "model_used": "fixture:model",
+        "created_at": "<time>",
+        "notes": {
+          "title": "Launch",
+          "tldr": "A fixture summary.",
+          "topics": [
+            {
+              "title": "Planning"
+            }
+          ],
+          "decisions": [
+            "Ship it"
+          ],
+          "actionItems": [
+            {
+              "assignee": "Dana",
+              "task": "write notes"
+            },
+            {
+              "assignee": "Dana & Omar",
+              "task": "pair on tests"
+            },
+            {
+              "assignee": "Guest",
+              "task": "remove me"
+            },
+            {
+              "assignee": null,
+              "task": "pick a name"
+            },
+            {
+              "assignee": "Omar",
+              "task": "auto task"
+            }
+          ]
+        },
+        "talktime": [
+          {
+            "displayName": "Dana Reyes",
+            "ms": 500,
+            "words": 12
+          },
+          {
+            "displayName": "Omar",
+            "ms": 300,
+            "words": 6
+          },
+          {
+            "displayName": "Guest",
+            "ms": 25,
+            "words": 1
+          }
+        ],
+        "timings": {
+          "transcribeMs": 20,
+          "summarizeMs": 4,
+          "tracks": 2
+        }
+      },
+      "attendees": [
+        "alice",
+        "Alice",
+        "Dana Reyes",
+        "Luis",
+        "Omar",
+        "Zed"
+      ],
+      "utterances": [
+        {
+          "id": 4,
+          "meeting_id": 1,
+          "user_id": "luis",
+          "display_name": "Luis",
+          "start_ms": 0,
+          "end_ms": 1000,
+          "text": "merged fixture utterance"
+        },
+        {
+          "id": 3,
+          "meeting_id": 1,
+          "user_id": "dana",
+          "display_name": "Dana Reyes",
+          "start_ms": 10,
+          "end_ms": 100,
+          "text": "make a launch plan"
+        },
+        {
+          "id": 2,
+          "meeting_id": 1,
+          "user_id": "omar",
+          "display_name": "Omar",
+          "start_ms": 150,
+          "end_ms": 500,
+          "text": "agree to launch"
+        }
+      ]
+    }
+  },
+  {
+    "status": 200,
+    "contentType": "text/markdown",
+    "disposition": "attachment; filename=\"meeting-1-2026-06-12.md\"",
+    "retryAfter": null,
+    "cookie": null,
+    "body": "# Launch — 2026-06-12\n\n**Attendees:** alice, Alice, Dana Reyes, Luis, Omar, Zed\n\n# 📝 Launch\n_#Planning · 2026-06-12T10:00:00.000Z_\n\n## TL;DR\nA fixture summary.\n\n## Topics\n**Planning**\n\n## Decisions\n- Ship it\n\n## Action Items\n**Dana**\n- [ ] write notes\n**Dana & Omar**\n- [ ] pair on tests\n**Guest**\n- [ ] remove me\n**Unassigned**\n- [ ] pick a name\n**Omar**\n- [ ] auto task\n\n## Talk Time\n- Dana Reyes: undefined% (12 words)\n- Omar: undefined% (6 words)\n- Guest: undefined% (1 words)\n\n## Full transcript\n\n**[00:00] Luis:** merged fixture utterance\n**[00:00] Dana Reyes:** make a launch plan\n**[00:00] Omar:** agree to launch"
+  },
+  {
+    "status": 200,
+    "contentType": "application/json",
+    "disposition": null,
+    "retryAfter": null,
+    "cookie": null,
+    "body": {
+      "provider": "gemini",
+      "curated": [
+        "gemini-2.5-flash",
+        "gemini-2.5-pro",
+        "gemini-2.5-flash-lite",
+        "gemini-flash-latest",
+        "gemini-pro-latest"
+      ],
+      "default": "gemini-2.5-flash",
+      "models": [
+        {
+          "id": "gemini-2.5-flash",
+          "label": "gemini-2.5-flash",
+          "context": null
+        },
+        {
+          "id": "gemini-2.5-pro",
+          "label": "gemini-2.5-pro",
+          "context": null
+        },
+        {
+          "id": "gemini-2.5-flash-lite",
+          "label": "gemini-2.5-flash-lite",
+          "context": null
+        },
+        {
+          "id": "gemini-flash-latest",
+          "label": "gemini-flash-latest",
+          "context": null
+        },
+        {
+          "id": "gemini-pro-latest",
+          "label": "gemini-pro-latest",
+          "context": null
+        }
+      ],
+      "source": "curated",
+      "error": "GEMINI_API_KEY is not set",
+      "fetchedAt": "<time>"
+    }
+  },
+  {
+    "status": 200,
+    "contentType": "application/json",
+    "disposition": null,
+    "retryAfter": null,
+    "cookie": null,
+    "body": {
+      "provider": "openai",
+      "curated": [
+        "gpt-4o-mini",
+        "gpt-4o",
+        "gpt-4.1",
+        "gpt-4.1-mini",
+        "o3-mini"
+      ],
+      "default": "gpt-4o-mini",
+      "models": [
+        {
+          "id": "gpt-4o-mini",
+          "label": "gpt-4o-mini",
+          "context": null
+        },
+        {
+          "id": "gpt-4o",
+          "label": "gpt-4o",
+          "context": null
+        },
+        {
+          "id": "gpt-4.1",
+          "label": "gpt-4.1",
+          "context": null
+        },
+        {
+          "id": "gpt-4.1-mini",
+          "label": "gpt-4.1-mini",
+          "context": null
+        },
+        {
+          "id": "o3-mini",
+          "label": "o3-mini",
+          "context": null
+        }
+      ],
+      "source": "curated",
+      "error": "OPENAI_API_KEY is not set",
+      "fetchedAt": "<time>"
+    }
+  },
+  {
+    "status": 200,
+    "contentType": "application/json",
+    "disposition": null,
+    "retryAfter": null,
+    "cookie": null,
+    "body": {
+      "provider": "opencode",
+      "curated": [
+        "glm-5.3",
+        "glm-5.3-flash",
+        "kimi-k3",
+        "minimax-m3",
+        "qwen3.8-max"
+      ],
+      "default": "glm-5.3",
+      "models": [
+        {
+          "id": "glm-5.3",
+          "label": "glm-5.3",
+          "context": null
+        },
+        {
+          "id": "glm-5.3-flash",
+          "label": "glm-5.3-flash",
+          "context": null
+        },
+        {
+          "id": "kimi-k3",
+          "label": "kimi-k3",
+          "context": null
+        },
+        {
+          "id": "minimax-m3",
+          "label": "minimax-m3",
+          "context": null
+        },
+        {
+          "id": "qwen3.8-max",
+          "label": "qwen3.8-max",
+          "context": null
+        }
+      ],
+      "source": "curated",
+      "error": "OPENCODE_API_KEY is not set",
+      "fetchedAt": "<time>"
+    }
+  },
+  {
+    "status": 200,
+    "contentType": "application/json",
+    "disposition": null,
+    "retryAfter": null,
+    "cookie": null,
+    "body": {
+      "provider": "openrouter",
+      "curated": [
+        "openai/gpt-4o-mini",
+        "anthropic/claude-sonnet-4",
+        "google/gemini-2.5-flash",
+        "deepseek/deepseek-chat",
+        "meta-llama/llama-3.3-70b-instruct"
+      ],
+      "default": "openai/gpt-4o-mini",
+      "models": [
+        {
+          "id": "fixture-model",
+          "label": "fixture-model",
+          "context": null
+        },
+        {
+          "id": "gpt-4o-mini",
+          "label": "gpt-4o-mini",
+          "context": null
+        }
+      ],
+      "source": "live",
+      "error": null,
+      "fetchedAt": "<time>"
+    }
+  },
+  {
+    "status": 200,
+    "contentType": "application/json",
+    "disposition": null,
+    "retryAfter": null,
+    "cookie": null,
+    "body": {
+      "provider": "ollama",
+      "curated": [
+        "llama3.1",
+        "llama3",
+        "qwen2.5",
+        "mistral",
+        "gemma2",
+        "phi3"
+      ],
+      "default": "llama3",
+      "models": [
+        {
+          "id": "llama3.1",
+          "label": "llama3.1",
+          "context": null
+        },
+        {
+          "id": "llama3",
+          "label": "llama3",
+          "context": null
+        },
+        {
+          "id": "qwen2.5",
+          "label": "qwen2.5",
+          "context": null
+        },
+        {
+          "id": "mistral",
+          "label": "mistral",
+          "context": null
+        },
+        {
+          "id": "gemma2",
+          "label": "gemma2",
+          "context": null
+        },
+        {
+          "id": "phi3",
+          "label": "phi3",
+          "context": null
+        }
+      ],
+      "source": "curated",
+      "error": "fetch failed",
+      "fetchedAt": "<time>"
+    }
+  },
+  {
+    "status": 400,
+    "contentType": "application/json",
+    "disposition": null,
+    "retryAfter": null,
+    "cookie": null,
+    "body": {
+      "error": "Unknown provider \"bogus\". Use one of: gemini, openai, opencode, openrouter, ollama."
+    }
+  },
+  {
+    "status": 200,
+    "contentType": "application/json",
+    "disposition": null,
+    "retryAfter": null,
+    "cookie": null,
+    "body": {
+      "commands": [
+        {
+          "name": "join",
+          "category": "Recording",
+          "admin": false,
+          "args": null,
+          "summary": "Join your current voice channel and start recording.",
+          "detail": "Parley joins the voice channel you are in and begins capturing a separate audio track per speaker. Its nickname shows [REC] while recording."
+        },
+        {
+          "name": "leave",
+          "category": "Recording",
+          "admin": false,
+          "args": null,
+          "summary": "Stop recording, transcribe, and post the notes.",
+          "detail": "Ends the meeting, transcribes every track locally, and posts the structured notes to the configured channel or a thread."
+        },
+        {
+          "name": "status",
+          "category": "Recording",
+          "admin": false,
+          "args": null,
+          "summary": "Show whether the bot is recording, plus recent meetings."
+        },
+        {
+          "name": "summary",
+          "category": "Notes",
+          "admin": false,
+          "args": "[meeting]",
+          "summary": "Show the notes for a meeting (defaults to the most recent).",
+          "detail": "Posts the TL;DR, topics, decisions, open questions, action items and talk-time for a meeting, only visible to you."
+        },
+        {
+          "name": "post",
+          "category": "Notes",
+          "admin": false,
+          "args": "[meeting]",
+          "summary": "Post a meeting summary publicly in this channel.",
+          "detail": "Like /summary but posts the notes visibly (in a thread if threads are enabled) so the whole channel can see them."
+        },
+        {
+          "name": "history",
+          "category": "Notes",
+          "admin": false,
+          "args": null,
+          "summary": "List recent meetings with their status."
+        },
+        {
+          "name": "raw",
+          "category": "Notes",
+          "admin": false,
+          "args": "[meeting]",
+          "summary": "Dump raw meeting data: metadata, attendees, utterances, summary.",
+          "detail": "A JSON dump for debugging or exporting a meeting."
+        },
+        {
+          "name": "search",
+          "category": "Notes",
+          "admin": false,
+          "args": "<keyword>",
+          "summary": "Full-text search across every past meeting transcript."
+        },
+        {
+          "name": "setup",
+          "category": "Configuration",
+          "admin": true,
+          "args": "[provider] [model] [fallback_provider] [fallback_model] [stt_provider] [stt_model] [whisper_model] [notes_channel] [thread] [autojoin] [language] [summary_language]",
+          "summary": "Configure the bot for this server (admin only).",
+          "detail": "Set the summarizer provider/model, an optional fallback summarizer used only when the primary fails (set fallback_provider to \"none\" to disable), the speech-to-text provider (local sidecar or OpenAI) and model, notes channel, threading, auto-join, and languages. You can also do all of this from this dashboard under Settings."
+        }
+      ]
+    }
+  },
+  {
+    "status": 200,
+    "contentType": "application/json",
+    "disposition": null,
+    "retryAfter": null,
+    "cookie": null,
+    "body": {
+      "connection": {
+        "discordToken": {
+          "set": false
+        },
+        "discordClientId": {
+          "set": false,
+          "value": ""
+        },
+        "sttUrl": {
+          "set": true,
+          "value": "http://127.0.0.1:8000"
+        }
+      },
+      "providers": [
+        {
+          "provider": "gemini",
+          "ok": false,
+          "missing": "GEMINI_API_KEY"
+        },
+        {
+          "provider": "ollama",
+          "ok": true,
+          "missing": "OLLAMA_URL"
+        },
+        {
+          "provider": "openai",
+          "ok": false,
+          "missing": "OPENAI_API_KEY"
+        },
+        {
+          "provider": "opencode",
+          "ok": false,
+          "missing": "OPENCODE_API_KEY"
+        },
+        {
+          "provider": "openrouter",
+          "ok": false,
+          "missing": "OPENROUTER_API_KEY"
+        }
+      ],
+      "sttProviders": [
+        {
+          "provider": "sidecar",
+          "label": "Local sidecar (faster-whisper)",
+          "models": [
+            "tiny",
+            "base",
+            "small",
+            "medium",
+            "large-v3",
+            "large-v3-turbo"
+          ],
+          "ok": true,
+          "missing": "STT_URL"
+        },
+        {
+          "provider": "openai",
+          "label": "OpenAI (cloud)",
+          "models": [
+            "whisper-1",
+            "gpt-transcribe",
+            "gpt-4o-transcribe",
+            "gpt-4o-mini-transcribe"
+          ],
+          "ok": false,
+          "missing": "OPENAI_API_KEY"
+        }
+      ],
+      "secrets": {
+        "gemini": false,
+        "openai": false,
+        "opencode": false,
+        "openrouter": false
+      },
+      "bot": {
+        "state": "stopped",
+        "connected": false,
+        "hasCreds": false,
+        "user": null,
+        "guildCount": 0
+      },
+      "managed": false,
+      "sttUrl": "http://127.0.0.1:8000",
+      "sidecar": null
+    }
+  },
+  {
+    "status": 200,
+    "contentType": "application/json",
+    "disposition": null,
+    "retryAfter": null,
+    "cookie": null,
+    "body": {
+      "users": [
+        {
+          "id": 1,
+          "username": "admin",
+          "email": null,
+          "isAdmin": true,
+          "mustChangePassword": false,
+          "createdAt": "<time>"
+        },
+        {
+          "id": 2,
+          "username": "fixture",
+          "email": "test@example.invalid",
+          "isAdmin": false,
+          "mustChangePassword": true,
+          "createdAt": "<time>"
+        },
+        {
+          "id": 3,
+          "username": "route-member",
+          "email": null,
+          "isAdmin": false,
+          "mustChangePassword": false,
+          "createdAt": "<time>"
+        },
+        {
+          "id": 4,
+          "username": "second-admin",
+          "email": null,
+          "isAdmin": true,
+          "mustChangePassword": false,
+          "createdAt": "<time>"
+        }
+      ]
+    }
+  },
+  {
+    "status": 404,
+    "contentType": "application/json",
+    "disposition": null,
+    "retryAfter": null,
+    "cookie": null,
+    "body": {
+      "error": "meeting not found"
+    }
+  },
+  {
+    "status": 404,
+    "contentType": "application/json",
+    "disposition": null,
+    "retryAfter": null,
+    "cookie": null,
+    "body": {
+      "error": "meeting not found"
+    }
+  },
+  {
+    "status": 400,
+    "contentType": "application/json",
+    "disposition": null,
+    "retryAfter": null,
+    "cookie": null,
+    "body": {
+      "error": "Live recording is not managed by this server."
+    }
+  },
+  {
+    "status": 200,
+    "contentType": "application/json",
+    "disposition": null,
+    "retryAfter": null,
+    "cookie": null,
+    "body": {
+      "answer": "Fake answer (361 chars)."
+    }
+  },
+  {
+    "status": 400,
+    "contentType": "application/json",
+    "disposition": null,
+    "retryAfter": null,
+    "cookie": null,
+    "body": {
+      "error": "question required"
+    }
+  },
+  {
+    "status": 500,
+    "contentType": "text/html",
+    "disposition": null,
+    "retryAfter": null,
+    "cookie": null,
+    "body": null
+  },
+  {
+    "status": 404,
+    "contentType": "application/json",
+    "disposition": null,
+    "retryAfter": null,
+    "cookie": null,
+    "body": {
+      "error": "meeting not found"
+    }
+  },
+  {
+    "status": 502,
+    "contentType": "application/json",
+    "disposition": null,
+    "retryAfter": null,
+    "cookie": null,
+    "body": {
+      "error": "GEMINI_API_KEY is not set in .env"
+    }
+  },
+  {
+    "status": 404,
+    "contentType": "application/json",
+    "disposition": null,
+    "retryAfter": null,
+    "cookie": null,
+    "body": {
+      "error": "meeting not found"
+    }
+  },
+  {
+    "status": 502,
+    "contentType": "application/json",
+    "disposition": null,
+    "retryAfter": null,
+    "cookie": null,
+    "body": {
+      "error": "No transcript and no saved audio remain for this meeting, so it cannot be retried.",
+      "ok": false,
+      "action": "none",
+      "status": "recording",
+      "reason": "No transcript and no saved audio remain for this meeting, so it cannot be retried."
+    }
+  },
+  {
+    "status": 500,
+    "contentType": "application/json",
+    "disposition": null,
+    "retryAfter": null,
+    "cookie": null,
+    "body": {
+      "error": "GEMINI_API_KEY is not set in .env"
+    }
+  },
+  {
+    "status": 200,
+    "contentType": "application/json",
+    "disposition": null,
+    "retryAfter": null,
+    "cookie": null,
+    "body": {
+      "ok": true,
+      "action": "resummarize",
+      "status": "done",
+      "meeting": {
+        "id": 1,
+        "guild_id": "fixture",
+        "channel_id": "voice",
+        "channel_name": "Planning",
+        "started_at": "2026-06-12T10:00:00.000Z",
+        "ended_at": "2026-06-12T10:30:00.000Z",
+        "status": "done",
+        "transcription_complete": 1
+      }
+    }
+  },
+  {
+    "status": 404,
+    "contentType": "application/json",
+    "disposition": null,
+    "retryAfter": null,
+    "cookie": null,
+    "body": {
+      "error": "meeting not found"
+    }
+  },
+  {
+    "status": 200,
+    "contentType": "application/json",
+    "disposition": null,
+    "retryAfter": null,
+    "cookie": null,
+    "body": {
+      "ok": true
+    }
+  },
+  {
+    "status": 404,
+    "contentType": "application/json",
+    "disposition": null,
+    "retryAfter": null,
+    "cookie": null,
+    "body": {
+      "error": "meeting not found"
+    }
+  },
+  {
+    "status": 400,
+    "contentType": "application/json",
+    "disposition": null,
+    "retryAfter": null,
+    "cookie": null,
+    "body": {
+      "error": "sourceIds required"
+    }
+  },
+  {
+    "status": 404,
+    "contentType": "application/json",
+    "disposition": null,
+    "retryAfter": null,
+    "cookie": null,
+    "body": {
+      "error": "meeting 9999 not found"
+    }
+  },
+  {
+    "status": 400,
+    "contentType": "application/json",
+    "disposition": null,
+    "retryAfter": null,
+    "cookie": null,
+    "body": {
+      "error": "meetings belong to different guilds"
+    }
+  },
+  {
+    "status": 200,
+    "contentType": "application/json",
+    "disposition": null,
+    "retryAfter": null,
+    "cookie": null,
+    "body": {
+      "ok": true,
+      "merged": [
+        7
+      ]
+    }
+  },
+  {
+    "status": 502,
+    "contentType": "application/json",
+    "disposition": null,
+    "retryAfter": null,
+    "cookie": null,
+    "body": {
+      "error": "GEMINI_API_KEY is not set in .env",
+      "merged": [
+        11
+      ]
+    }
+  },
+  {
+    "status": 400,
+    "contentType": "application/json",
+    "disposition": null,
+    "retryAfter": null,
+    "cookie": null,
+    "body": {
+      "error": "assignees must be an array"
+    }
+  },
+  {
+    "status": 400,
+    "contentType": "application/json",
+    "disposition": null,
+    "retryAfter": null,
+    "cookie": null,
+    "body": {
+      "error": "Task text cannot be empty."
+    }
+  },
+  {
+    "status": 200,
+    "contentType": "application/json",
+    "disposition": null,
+    "retryAfter": null,
+    "cookie": null,
+    "body": {
+      "ok": true,
+      "todo": {
+        "id": 1,
+        "guild_id": "fixture",
+        "meeting_id": 1,
+        "assignee": "Dee R, Omar",
+        "task": "pair on tests",
+        "done": 0,
+        "created_at": "<time>",
+        "source_task": "write notes",
+        "touched": 1,
+        "deleted_at": null,
+        "meeting_title": "",
+        "assignees": [
+          {
+            "userId": "dana",
+            "name": "Dee R"
+          },
+          {
+            "userId": "omar",
+            "name": "Omar"
+          }
+        ]
+      }
+    }
+  },
+  {
+    "status": 404,
+    "contentType": "application/json",
+    "disposition": null,
+    "retryAfter": null,
+    "cookie": null,
+    "body": {
+      "error": "action item not found"
+    }
+  },
+  {
+    "status": 200,
+    "contentType": "application/json",
+    "disposition": null,
+    "retryAfter": null,
+    "cookie": null,
+    "body": {
+      "ok": true,
+      "todo": {
+        "id": 1,
+        "guild_id": "fixture",
+        "meeting_id": 1,
+        "assignee": "Dee R, 123",
+        "task": "42",
+        "done": 1,
+        "created_at": "<time>",
+        "source_task": "write notes",
+        "touched": 1,
+        "deleted_at": null,
+        "meeting_title": "",
+        "assignees": [
+          {
+            "userId": "dana",
+            "name": "Dee R"
+          },
+          {
+            "userId": null,
+            "name": "123"
+          }
+        ]
+      }
+    }
+  },
+  {
+    "status": 404,
+    "contentType": "application/json",
+    "disposition": null,
+    "retryAfter": null,
+    "cookie": null,
+    "body": {
+      "error": "action item not found"
+    }
+  },
+  {
+    "status": 404,
+    "contentType": "application/json",
+    "disposition": null,
+    "retryAfter": null,
+    "cookie": null,
+    "body": {
+      "error": "action item not found"
+    }
+  },
+  {
+    "status": 404,
+    "contentType": "application/json",
+    "disposition": null,
+    "retryAfter": null,
+    "cookie": null,
+    "body": {
+      "error": "action item not found"
+    }
+  },
+  {
+    "status": 200,
+    "contentType": "application/json",
+    "disposition": null,
+    "retryAfter": null,
+    "cookie": null,
+    "body": {
+      "ok": true,
+      "todo": {
+        "id": 3,
+        "guild_id": "fixture",
+        "meeting_id": 1,
+        "assignee": "Guest",
+        "task": "remove me",
+        "done": 0,
+        "created_at": "<time>",
+        "source_task": "remove me",
+        "touched": 1,
+        "deleted_at": null,
+        "meeting_title": "",
+        "assignees": [
+          {
+            "userId": null,
+            "name": "Guest"
+          }
+        ]
+      }
+    }
+  },
+  {
+    "status": 404,
+    "contentType": "application/json",
+    "disposition": null,
+    "retryAfter": null,
+    "cookie": null,
+    "body": {
+      "error": "action item not found"
+    }
+  },
+  {
+    "status": 500,
+    "contentType": "text/html",
+    "disposition": null,
+    "retryAfter": null,
+    "cookie": null,
+    "body": null
+  },
+  {
+    "status": 400,
+    "contentType": "application/json",
+    "disposition": null,
+    "retryAfter": null,
+    "cookie": null,
+    "body": {
+      "error": "Pick at least two action items to merge."
+    }
+  },
+  {
+    "status": 404,
+    "contentType": "application/json",
+    "disposition": null,
+    "retryAfter": null,
+    "cookie": null,
+    "body": {
+      "error": "Some action items no longer exist."
+    }
+  },
+  {
+    "status": 200,
+    "contentType": "application/json",
+    "disposition": null,
+    "retryAfter": null,
+    "cookie": null,
+    "body": {
+      "ok": true,
+      "todo": {
+        "id": 1,
+        "guild_id": "fixture",
+        "meeting_id": 1,
+        "assignee": "Dee R, 123, Omar",
+        "task": "42",
+        "done": 1,
+        "created_at": "<time>",
+        "source_task": "write notes",
+        "touched": 1,
+        "deleted_at": null,
+        "meeting_title": "",
+        "assignees": [
+          {
+            "userId": "dana",
+            "name": "Dee R"
+          },
+          {
+            "userId": null,
+            "name": "123"
+          },
+          {
+            "userId": "omar",
+            "name": "Omar"
+          }
+        ]
+      }
+    }
+  },
+  {
+    "status": 400,
+    "contentType": "application/json",
+    "disposition": null,
+    "retryAfter": null,
+    "cookie": null,
+    "body": {
+      "error": "Unknown provider \"fake\". Use one of: gemini, ollama, openai, opencode, openrouter."
+    }
+  },
+  {
+    "status": 400,
+    "contentType": "application/json",
+    "disposition": null,
+    "retryAfter": null,
+    "cookie": null,
+    "body": {
+      "error": "Cannot use openai STT: OPENAI_API_KEY is not set in .env."
+    }
+  },
+  {
+    "status": 200,
+    "contentType": "application/json",
+    "disposition": null,
+    "retryAfter": null,
+    "cookie": null,
+    "body": {
+      "ok": true,
+      "config": {
+        "guildId": "fixture",
+        "summarizerProvider": "ollama",
+        "summarizerModel": 314,
+        "summarizerFallbackProvider": null,
+        "summarizerFallbackModel": "fallback",
+        "sttProvider": "openai",
+        "sttModel": "whisper-1",
+        "whisperModel": "small",
+        "notesChannelId": 9,
+        "useThread": true,
+        "autoJoin": false,
+        "language": "es",
+        "summaryLanguage": "de",
+        "summaryPrompt": "Fixture prompt"
+      },
+      "sidecar": null
+    }
+  },
+  {
+    "status": 200,
+    "contentType": "application/json",
+    "disposition": null,
+    "retryAfter": null,
+    "cookie": null,
+    "body": {
+      "config": {
+        "guildId": "fixture",
+        "summarizerProvider": "ollama",
+        "summarizerModel": "314.0",
+        "summarizerFallbackProvider": null,
+        "summarizerFallbackModel": "fallback",
+        "sttProvider": "openai",
+        "sttModel": "whisper-1",
+        "whisperModel": "small",
+        "notesChannelId": "9.0",
+        "useThread": true,
+        "autoJoin": false,
+        "language": "es",
+        "summaryLanguage": "de",
+        "summaryPrompt": "Fixture prompt"
+      },
+      "defaultSummaryPrompt": "You are a meeting-notes assistant. Read the speaker-labeled transcript and return ONLY a JSON object (no prose, no markdown fences) with this exact shape:\n{\n  \"title\": \"3-8 word title naming the meeting's main subject\",\n  \"tldr\": \"2-4 sentence overview\",\n  \"topics\": [{\"title\": \"string\", \"points\": [\"string\"]}],\n  \"decisions\": [\"string\"],\n  \"openQuestions\": [\"string\"],\n  \"actionItems\": [{\"assignee\": \"speaker display name or null\", \"task\": \"string\"}]\n}\nRules:\n- The title names what the meeting was about (e.g. \"Onboarding launch plan and QA owners\"), never the date, channel, or the words \"meeting\" or \"sync\".\n- Assign each action item to the speaker responsible using their display name; use null only if truly unassigned.\n- Use the speaker names exactly as they appear in the transcript.\n- Coverage scales with the meeting: every distinct subject discussed is its own topic. Do not collapse a long meeting into 2–3 topics. A later or shorter thread is still a topic.\n- Points name people, tools, numbers, and decisions; \"discussed X\" is not a point.\n- Density belongs in topics, decisions, openQuestions, and actionItems — not the tldr (2–4 sentences).\n- If the transcript is short or unclear, still return the JSON with best-effort empty arrays.",
+      "providers": [
+        {
+          "provider": "gemini",
+          "ok": false,
+          "missing": "GEMINI_API_KEY"
+        },
+        {
+          "provider": "ollama",
+          "ok": true,
+          "missing": "OLLAMA_URL"
+        },
+        {
+          "provider": "openai",
+          "ok": false,
+          "missing": "OPENAI_API_KEY"
+        },
+        {
+          "provider": "opencode",
+          "ok": false,
+          "missing": "OPENCODE_API_KEY"
+        },
+        {
+          "provider": "openrouter",
+          "ok": false,
+          "missing": "OPENROUTER_API_KEY"
+        }
+      ],
+      "sttProviders": [
+        {
+          "provider": "sidecar",
+          "label": "Local sidecar (faster-whisper)",
+          "models": [
+            "tiny",
+            "base",
+            "small",
+            "medium",
+            "large-v3",
+            "large-v3-turbo"
+          ],
+          "ok": true,
+          "missing": "STT_URL"
+        },
+        {
+          "provider": "openai",
+          "label": "OpenAI (cloud)",
+          "models": [
+            "whisper-1",
+            "gpt-transcribe",
+            "gpt-4o-transcribe",
+            "gpt-4o-mini-transcribe"
+          ],
+          "ok": false,
+          "missing": "OPENAI_API_KEY"
+        }
+      ],
+      "channels": [],
+      "defaultModels": {
+        "gemini": "gemini-2.5-flash",
+        "openai": "gpt-4o-mini",
+        "ollama": "llama3",
+        "opencode": "glm-5.3",
+        "openrouter": "openai/gpt-4o-mini"
+      },
+      "secrets": {
+        "gemini": false,
+        "openai": false,
+        "opencode": false,
+        "openrouter": false
+      }
+    }
+  },
+  {
+    "status": 400,
+    "contentType": "application/json",
+    "disposition": null,
+    "retryAfter": null,
+    "cookie": null,
+    "body": {
+      "error": "Provider \"ollama\" has no editable API key."
+    }
+  },
+  {
+    "status": 200,
+    "contentType": "application/json",
+    "disposition": null,
+    "retryAfter": null,
+    "cookie": null,
+    "body": {
+      "ok": true,
+      "secrets": {
+        "gemini": false,
+        "openai": true,
+        "opencode": false,
+        "openrouter": false
+      },
+      "providers": [
+        {
+          "provider": "gemini",
+          "ok": false,
+          "missing": "GEMINI_API_KEY"
+        },
+        {
+          "provider": "ollama",
+          "ok": true,
+          "missing": "OLLAMA_URL"
+        },
+        {
+          "provider": "openai",
+          "ok": true,
+          "missing": "OPENAI_API_KEY"
+        },
+        {
+          "provider": "opencode",
+          "ok": false,
+          "missing": "OPENCODE_API_KEY"
+        },
+        {
+          "provider": "openrouter",
+          "ok": false,
+          "missing": "OPENROUTER_API_KEY"
+        }
+      ]
+    }
+  },
+  {
+    "status": 200,
+    "contentType": "application/json",
+    "disposition": null,
+    "retryAfter": null,
+    "cookie": null,
+    "body": {
+      "ok": true,
+      "secrets": {
+        "gemini": false,
+        "openai": true,
+        "opencode": false,
+        "openrouter": false
+      },
+      "providers": [
+        {
+          "provider": "gemini",
+          "ok": false,
+          "missing": "GEMINI_API_KEY"
+        },
+        {
+          "provider": "ollama",
+          "ok": true,
+          "missing": "OLLAMA_URL"
+        },
+        {
+          "provider": "openai",
+          "ok": true,
+          "missing": "OPENAI_API_KEY"
+        },
+        {
+          "provider": "opencode",
+          "ok": false,
+          "missing": "OPENCODE_API_KEY"
+        },
+        {
+          "provider": "openrouter",
+          "ok": false,
+          "missing": "OPENROUTER_API_KEY"
+        }
+      ]
+    }
+  },
+  {
+    "status": 200,
+    "contentType": "application/json",
+    "disposition": null,
+    "retryAfter": null,
+    "cookie": null,
+    "body": {
+      "provider": "openai",
+      "curated": [
+        "gpt-4o-mini",
+        "gpt-4o",
+        "gpt-4.1",
+        "gpt-4.1-mini",
+        "o3-mini"
+      ],
+      "default": "gpt-4o-mini",
+      "models": [
+        {
+          "id": "gpt-4o-mini",
+          "label": "gpt-4o-mini",
+          "context": null
+        }
+      ],
+      "source": "live",
+      "error": null,
+      "fetchedAt": "<time>"
+    }
+  },
+  {
+    "status": 200,
+    "contentType": "application/json",
+    "disposition": null,
+    "retryAfter": null,
+    "cookie": null,
+    "body": {
+      "ok": true,
+      "config": {
+        "guildId": "fixture",
+        "summarizerProvider": "ollama",
+        "summarizerModel": "314.0",
+        "summarizerFallbackProvider": null,
+        "summarizerFallbackModel": "fallback",
+        "sttProvider": "openai",
+        "sttModel": "gpt-transcribe",
+        "whisperModel": "small",
+        "notesChannelId": "9.0",
+        "useThread": true,
+        "autoJoin": false,
+        "language": "es",
+        "summaryLanguage": "de",
+        "summaryPrompt": null
+      },
+      "sidecar": null
+    }
+  },
+  {
+    "status": 200,
+    "contentType": "application/json",
+    "disposition": null,
+    "retryAfter": null,
+    "cookie": null,
+    "body": {
+      "ok": true,
+      "secrets": {
+        "gemini": false,
+        "openai": false,
+        "opencode": false,
+        "openrouter": false
+      },
+      "providers": [
+        {
+          "provider": "gemini",
+          "ok": false,
+          "missing": "GEMINI_API_KEY"
+        },
+        {
+          "provider": "ollama",
+          "ok": true,
+          "missing": "OLLAMA_URL"
+        },
+        {
+          "provider": "openai",
+          "ok": false,
+          "missing": "OPENAI_API_KEY"
+        },
+        {
+          "provider": "opencode",
+          "ok": false,
+          "missing": "OPENCODE_API_KEY"
+        },
+        {
+          "provider": "openrouter",
+          "ok": false,
+          "missing": "OPENROUTER_API_KEY"
+        }
+      ]
+    }
+  },
+  {
+    "status": 200,
+    "contentType": "application/json",
+    "disposition": null,
+    "retryAfter": null,
+    "cookie": null,
+    "body": {
+      "ok": true,
+      "secrets": {
+        "gemini": false,
+        "openai": false,
+        "opencode": true,
+        "openrouter": false
+      },
+      "providers": [
+        {
+          "provider": "gemini",
+          "ok": false,
+          "missing": "GEMINI_API_KEY"
+        },
+        {
+          "provider": "ollama",
+          "ok": true,
+          "missing": "OLLAMA_URL"
+        },
+        {
+          "provider": "openai",
+          "ok": false,
+          "missing": "OPENAI_API_KEY"
+        },
+        {
+          "provider": "opencode",
+          "ok": true,
+          "missing": "OPENCODE_API_KEY"
+        },
+        {
+          "provider": "openrouter",
+          "ok": false,
+          "missing": "OPENROUTER_API_KEY"
+        }
+      ]
+    }
+  },
+  {
+    "status": 400,
+    "contentType": "application/json",
+    "disposition": null,
+    "retryAfter": null,
+    "cookie": null,
+    "body": {
+      "error": "No recognized settings to update."
+    }
+  },
+  {
+    "status": 400,
+    "contentType": "application/json",
+    "disposition": null,
+    "retryAfter": null,
+    "cookie": null,
+    "body": {
+      "error": "STT URL is not a valid URL."
+    }
+  },
+  {
+    "status": 400,
+    "contentType": "application/json",
+    "disposition": null,
+    "retryAfter": null,
+    "cookie": null,
+    "body": {
+      "error": "STT URL must use http or https."
+    }
+  },
+  {
+    "status": 400,
+    "contentType": "application/json",
+    "disposition": null,
+    "retryAfter": null,
+    "cookie": null,
+    "body": {
+      "error": "STT URL points at a blocked address. Set ALLOW_REMOTE_STT=1 to override."
+    }
+  },
+  {
+    "status": 200,
+    "contentType": "application/json",
+    "disposition": null,
+    "retryAfter": null,
+    "cookie": null,
+    "body": {
+      "ok": true,
+      "connection": {
+        "discordToken": {
+          "set": true
+        },
+        "discordClientId": {
+          "set": true,
+          "value": "1234"
+        },
+        "sttUrl": {
+          "set": true,
+          "value": "http://127.0.0.1:1"
+        }
+      },
+      "bot": null,
+      "botResult": null
+    }
+  },
+  {
+    "status": 200,
+    "contentType": "application/json",
+    "disposition": null,
+    "retryAfter": null,
+    "cookie": null,
+    "body": {
+      "connection": {
+        "discordToken": {
+          "set": true
+        },
+        "discordClientId": {
+          "set": true,
+          "value": "1234"
+        },
+        "sttUrl": {
+          "set": true,
+          "value": "http://127.0.0.1:1"
+        }
+      },
+      "providers": [
+        {
+          "provider": "gemini",
+          "ok": false,
+          "missing": "GEMINI_API_KEY"
+        },
+        {
+          "provider": "ollama",
+          "ok": true,
+          "missing": "OLLAMA_URL"
+        },
+        {
+          "provider": "openai",
+          "ok": false,
+          "missing": "OPENAI_API_KEY"
+        },
+        {
+          "provider": "opencode",
+          "ok": true,
+          "missing": "OPENCODE_API_KEY"
+        },
+        {
+          "provider": "openrouter",
+          "ok": false,
+          "missing": "OPENROUTER_API_KEY"
+        }
+      ],
+      "sttProviders": [
+        {
+          "provider": "sidecar",
+          "label": "Local sidecar (faster-whisper)",
+          "models": [
+            "tiny",
+            "base",
+            "small",
+            "medium",
+            "large-v3",
+            "large-v3-turbo"
+          ],
+          "ok": true,
+          "missing": "STT_URL"
+        },
+        {
+          "provider": "openai",
+          "label": "OpenAI (cloud)",
+          "models": [
+            "whisper-1",
+            "gpt-transcribe",
+            "gpt-4o-transcribe",
+            "gpt-4o-mini-transcribe"
+          ],
+          "ok": false,
+          "missing": "OPENAI_API_KEY"
+        }
+      ],
+      "secrets": {
+        "gemini": false,
+        "openai": false,
+        "opencode": true,
+        "openrouter": false
+      },
+      "bot": {
+        "state": "stopped",
+        "connected": false,
+        "hasCreds": true,
+        "user": null,
+        "guildCount": 0
+      },
+      "managed": false,
+      "sttUrl": "http://127.0.0.1:1",
+      "sidecar": null
+    }
+  },
+  {
+    "status": 400,
+    "contentType": "application/json",
+    "disposition": null,
+    "retryAfter": null,
+    "cookie": null,
+    "body": {
+      "error": "Bot is not managed by this server."
+    }
+  },
+  {
+    "status": 400,
+    "contentType": "application/json",
+    "disposition": null,
+    "retryAfter": null,
+    "cookie": null,
+    "body": {
+      "error": "Sidecar is not managed by this server."
+    }
+  },
+  {
+    "status": 200,
+    "contentType": "application/json",
+    "disposition": null,
+    "retryAfter": null,
+    "cookie": "parley_session=<token>; Path=/; HttpOnly; SameSite=Lax; Expires=<expiry>",
+    "body": {
+      "ok": true,
+      "user": {
+        "id": 3,
+        "username": "route-member",
+        "email": null,
+        "isAdmin": false,
+        "mustChangePassword": false,
+        "createdAt": "<time>"
+      }
+    }
+  },
+  {
+    "status": 403,
+    "contentType": "application/json",
+    "disposition": null,
+    "retryAfter": null,
+    "cookie": null,
+    "body": {
+      "error": "Admin access required."
+    }
+  },
+  {
+    "status": 403,
+    "contentType": "application/json",
+    "disposition": null,
+    "retryAfter": null,
+    "cookie": null,
+    "body": {
+      "error": "Admin access required."
+    }
+  },
+  {
+    "status": 200,
+    "contentType": "application/json",
+    "disposition": null,
+    "retryAfter": null,
+    "cookie": null,
+    "body": {
+      "ok": true,
+      "config": {
+        "guildId": "fixture",
+        "summarizerProvider": "ollama",
+        "summarizerModel": "314.0",
+        "summarizerFallbackProvider": null,
+        "summarizerFallbackModel": "fallback",
+        "sttProvider": "openai",
+        "sttModel": "gpt-transcribe",
+        "whisperModel": "small",
+        "notesChannelId": "9.0",
+        "useThread": true,
+        "autoJoin": false,
+        "language": "es",
+        "summaryLanguage": "de",
+        "summaryPrompt": null
+      },
+      "sidecar": null
+    }
+  },
+  {
+    "status": 400,
+    "contentType": "application/json",
+    "disposition": null,
+    "retryAfter": null,
+    "cookie": null,
+    "body": {
+      "error": "Username and password are required."
+    }
+  },
+  {
+    "status": 400,
+    "contentType": "application/json",
+    "disposition": null,
+    "retryAfter": null,
+    "cookie": null,
+    "body": {
+      "error": "Password must be at least 8 characters."
+    }
+  },
+  {
+    "status": 201,
+    "contentType": "application/json",
+    "disposition": null,
+    "retryAfter": null,
+    "cookie": null,
+    "body": {
+      "ok": true,
+      "user": {
+        "id": 5,
+        "username": "new-fixture",
+        "email": "42",
+        "isAdmin": false,
+        "mustChangePassword": false,
+        "createdAt": "<time>"
+      }
+    }
+  },
+  {
+    "status": 409,
+    "contentType": "application/json",
+    "disposition": null,
+    "retryAfter": null,
+    "cookie": null,
+    "body": {
+      "error": "That username is already taken."
+    }
+  },
+  {
+    "status": 404,
+    "contentType": "application/json",
+    "disposition": null,
+    "retryAfter": null,
+    "cookie": null,
+    "body": {
+      "error": "User not found."
+    }
+  },
+  {
+    "status": 400,
+    "contentType": "application/json",
+    "disposition": null,
+    "retryAfter": null,
+    "cookie": null,
+    "body": {
+      "error": "Password must be at least 8 characters."
+    }
+  },
+  {
+    "status": 200,
+    "contentType": "application/json",
+    "disposition": null,
+    "retryAfter": null,
+    "cookie": "parley_session=<token>; Path=/; HttpOnly; SameSite=Lax; Expires=<expiry>",
+    "body": {
+      "ok": true,
+      "user": {
+        "id": 5,
+        "username": "new-fixture",
+        "email": "42",
+        "isAdmin": false,
+        "mustChangePassword": false,
+        "createdAt": "<time>"
+      }
+    }
+  },
+  {
+    "status": 200,
+    "contentType": "application/json",
+    "disposition": null,
+    "retryAfter": null,
+    "cookie": null,
+    "body": {
+      "ok": true
+    }
+  },
+  {
+    "status": 200,
+    "contentType": "application/json",
+    "disposition": null,
+    "retryAfter": null,
+    "cookie": null,
+    "body": {
+      "authEnabled": true,
+      "user": null,
+      "defaultPasswordActive": false
+    }
+  },
+  {
+    "status": 404,
+    "contentType": "application/json",
+    "disposition": null,
+    "retryAfter": null,
+    "cookie": null,
+    "body": {
+      "error": "User not found."
+    }
+  },
+  {
+    "status": 200,
+    "contentType": "application/json",
+    "disposition": null,
+    "retryAfter": null,
+    "cookie": null,
+    "body": {
+      "ok": true,
+      "user": {
+        "id": 5,
+        "username": "new-fixture",
+        "email": null,
+        "isAdmin": true,
+        "mustChangePassword": false,
+        "createdAt": "<time>"
+      }
+    }
+  },
+  {
+    "status": 404,
+    "contentType": "application/json",
+    "disposition": null,
+    "retryAfter": null,
+    "cookie": null,
+    "body": {
+      "error": "User not found."
+    }
+  },
+  {
+    "status": 400,
+    "contentType": "application/json",
+    "disposition": null,
+    "retryAfter": null,
+    "cookie": null,
+    "body": {
+      "error": "You cannot delete your own account."
+    }
+  },
+  {
+    "status": 200,
+    "contentType": "application/json",
+    "disposition": null,
+    "retryAfter": null,
+    "cookie": null,
+    "body": {
+      "ok": true
+    }
+  },
+  {
+    "status": 200,
+    "contentType": "application/json",
+    "disposition": null,
+    "retryAfter": null,
+    "cookie": null,
+    "body": {
+      "ok": true
+    }
+  },
+  {
+    "status": 400,
+    "contentType": "application/json",
+    "disposition": null,
+    "retryAfter": null,
+    "cookie": null,
+    "body": {
+      "error": "Cannot remove the last admin."
+    }
+  },
+  {
+    "status": 200,
+    "contentType": "application/json",
+    "disposition": null,
+    "retryAfter": null,
+    "cookie": null,
+    "body": {
+      "ok": true,
+      "user": {
+        "id": 3,
+        "username": "route-member",
+        "email": "fixture@example.invalid",
+        "isAdmin": false,
+        "mustChangePassword": false,
+        "createdAt": "<time>"
+      }
+    }
+  },
+  {
+    "status": 200,
+    "contentType": "application/json",
+    "disposition": null,
+    "retryAfter": null,
+    "cookie": "parley_session=; Path=/; HttpOnly; SameSite=Lax; Expires=Thu, 01 Jan 1970 00:00:00 GMT; Secure",
+    "body": {
+      "ok": true
+    }
+  },
+  {
+    "status": 200,
+    "contentType": "application/json",
+    "disposition": null,
+    "retryAfter": null,
+    "cookie": null,
+    "body": {
+      "authEnabled": true,
+      "user": null,
+      "defaultPasswordActive": false
+    }
+  }
+]

@@ -27,3 +27,4 @@ docs/
 *.log
 .DS_Store
 test/
+crates/*/tests/fixtures/

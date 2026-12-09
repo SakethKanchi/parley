@@ -9,18 +9,18 @@ Guidance for coding agents working in this repository. `CLAUDE.md` only points h
 | `crates/` | The Rust runtime: one crate per concern, wired by `crates/parley` (see Architecture) |
 | `web/` | React dashboard; `web/dist` is served by `web-api` |
 | `stt_sidecar/` | Python faster-whisper STT service, its Dockerfile and hash-locked requirements |
-| `src/`, `test/` | Node reference bot and its tests, kept for parity fixtures and rollback until the rollback window ends |
+| `test/` | Tooling and voice harness tests, plus the shared PCM fixture |
 | `e2e/` | Voice end-to-end suite (`e2e/voice/README.md`) and the Node ↔ Rust rollback drill |
-| `scripts/` | Updater, rollback drill, demo and screenshot tools, Node maintenance scripts |
+| `scripts/` | Updater, rollback drill, demo and screenshot tools |
 | `assets/` | README art and screenshots |
 | `PRODUCT.md` | Product users, purpose and design register |
 
 ## Commands
 
-- `cargo test --workspace --locked` runs the Rust tests. Install the Node parity fixture dependencies with `npm ci` first.
+- `cargo test --workspace --locked` runs the Rust tests. Parity tests read frozen fixtures under each crate.
 - `cargo clippy --workspace --all-targets --locked -- -D warnings` and `cargo fmt --all -- --check` run the Rust CI checks.
 - `cargo build --release --locked -p parley` builds the runtime with Rust 1.89 or newer. Set `CARGO_BUILD_JOBS=2` on low-memory hosts.
-- `npm run web:build` builds the dashboard. Node 24 runs the build and `npm test` runs the Node reference and harness tests.
+- `npm run web:build` builds the dashboard. Node 24 runs the build and `npm test` runs the tooling and voice harness tests.
 - `target/release/parley` runs the bot and dashboard from the repo root. The Linux release archive provides `./parley` and `web/dist` for prebuilt installs.
 - `npm run sidecar` — start the Python faster-whisper STT sidecar (stt_sidecar/server.py).
 - Sidecar tests: `cd stt_sidecar && .venv/bin/python -m pytest test_server.py -q` (a local venv exists). Deps: edit `stt_sidecar/requirements.in` / `requirements-gpu.in` (CUDA libs, GPU only) / `requirements-dev.in`, then regenerate the hash-locked `.txt` files with the `uv pip compile` command in each file's header; never hand-edit the `.txt` locks.
@@ -38,13 +38,13 @@ Per-user Discord audio streams give free speaker attribution (no ML diarization)
 
 `summarizers` supports Gemini (default), Ollama, OpenAI, OpenCode, and OpenRouter with a common notes shape. Choose the provider per guild with `/setup`. The `setup` crate shares validation between Discord and the dashboard.
 
-`store` manages SQLite, FTS5 search, and guild configuration. `web-api` serves the API and React build from `web/dist`. `src/` remains the Node reference for harnesses and parity fixtures during the rollback window.
+`store` manages SQLite, FTS5 search, and guild configuration. `web-api` serves the API and React build from `web/dist`.
 
 ## Updating and rollback
 
 Use one Discord token per install. Stop the Node bot before starting Rust on the same token. `scripts/update.sh` fast-forwards tracking checkouts and rebuilds Compose or, when Cargo is available, the host binary and dashboard. Run it with `--rebuild` once if the update skipped `v2.1.0`. For prebuilt installs, extract the matching Linux release asset over the updated checkout.
 
-The rollback target is `v2.1.0`. Keep the current data volume or directory. Compose replaces the Rust service when you rebuild the Node tag. On a host, stop Rust before rebuilding and starting Node. The README has both command sequences.
+The rollback target is `v2.1.0`. Its Git tree supplies the historical Node runtime. Keep the current data volume or directory. Compose replaces the Rust service when you rebuild the Node tag. On a host, stop Rust before rebuilding and starting Node. The README has both command sequences.
 
 ## Key conventions / gotchas
 

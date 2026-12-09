@@ -465,25 +465,11 @@ async fn controller_status_providers_and_transcript_match_node_golden() {
     let (url, _child) = external_sidecar().await;
     let c = controller(&url, Duration::from_secs(600));
     let missing = missing_controller(&format!("{url}/missing"));
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let output = root.join(format!(
-        "target/stt-client/{}-node.json",
-        std::process::id()
-    ));
-    let status = Command::new("node")
-        .current_dir(&root)
-        .env("DATA_DIR", root.join("target/stt-client"))
-        .env(
-            "PARLEY_ENV_FILE",
-            root.join("target/stt-client/unused-settings"),
-        )
-        .arg("crates/stt-client/tests/fixtures/node-golden.mjs")
-        .args([&url, PYTHON, FIXTURE, WAV, output.to_str().unwrap()])
-        .status()
-        .await
-        .unwrap();
-    assert!(status.success());
-    let expected: Value = serde_json::from_slice(&std::fs::read(output).unwrap()).unwrap();
+    let expected: Value = serde_json::from_str(
+        &include_str!("../../tests/fixtures/node-golden.json")
+            .replace("http://127.0.0.1:12345", &url),
+    )
+    .unwrap();
     let initial = c.status();
     let start = c.start().await.unwrap();
     let running = c.status();

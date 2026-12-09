@@ -12,12 +12,10 @@ on:
       - .github/workflows/rollback-drill.yml
       - scripts/rollback-drill.sh
       - 'e2e/rollback-drill/**'
-      - test/fixtures/store/seed.mjs
       - test/fixtures/capture-spike/123456789012345678_1796688000123.pcm
       - Dockerfile
       - docker-compose.yml
       - 'crates/**'
-      - 'src/store/**'
 
 permissions:
   contents: read

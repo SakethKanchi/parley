@@ -33,15 +33,10 @@ static PASSWORD: LazyLock<String> = LazyLock::new(test_secret);
 const DATE: &str = "2026-01-02T10:00:00.000Z";
 
 fn test_secret() -> String {
-    static NEXT: AtomicU64 = AtomicU64::new(0);
-    let time = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap()
-        .as_nanos();
     format!(
-        "{:08x}{time:x}{:016x}",
-        std::process::id(),
-        NEXT.fetch_add(1, Ordering::Relaxed)
+        "{:032x}{:016x}",
+        rand::random::<u128>(),
+        rand::random::<u64>()
     )
 }
 

@@ -17,23 +17,8 @@ struct RecordedRequest {
     headers: HashMap<String, String>,
 }
 
-fn read<T: serde::de::DeserializeOwned>(dir: &std::path::Path, file: &str) -> T {
-    serde_json::from_slice(&fs::read(dir.join(file)).unwrap()).unwrap()
-}
-
-async fn node(dir: PathBuf, reverse: bool) {
-    tokio::task::spawn_blocking(move || {
-        let mut cmd = std::process::Command::new("node");
-        cmd.current_dir(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../.."))
-            .arg("test/fixtures/web-api/record.mjs");
-        if reverse {
-            cmd.arg("--verify-rust");
-        }
-        let status = cmd.arg(dir).output().unwrap().status;
-        assert!(status.success(), "Node web API fixture recorder failed");
-    })
-    .await
-    .unwrap();
+fn golden<T: serde::de::DeserializeOwned>(json: &str) -> T {
+    serde_json::from_str(json).unwrap()
 }
 
 fn get_header<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
@@ -207,17 +192,99 @@ async fn replay(
     count
 }
 
+fn set_fixture_password(store: &Store, username: &str, password: &str) {
+    let hash = store::users::hash_password(password);
+    store
+        .with_connection(|db| {
+            assert_eq!(
+                db.execute(
+                    "UPDATE users SET password_hash = ?1 WHERE username = ?2",
+                    [&hash, username],
+                )?,
+                1
+            );
+            Ok(())
+        })
+        .unwrap();
+}
+
 #[tokio::test]
 async fn node_and_rust_route_responses_and_persisted_settings_match() {
     let dir = fixture_dir();
-    node(dir.clone(), false).await;
-    let handoff: Value = read(&dir, "node-session.json");
+    let initial_password = test_secret();
+    let member_password = test_secret();
+    let node_session = format!(
+        "{:032x}{:032x}",
+        rand::random::<u128>(),
+        rand::random::<u128>()
+    );
+    let credentials: &[(&str, &str)] = &[
+        ("{{initialPassword}}", &initial_password),
+        ("{{memberPassword}}", &member_password),
+        ("{{nodeSession}}", &node_session),
+        ("{{adminPassword}}", &test_secret()),
+        ("{{providerKey}}", &test_secret()),
+        ("{{oldProviderKey}}", &test_secret()),
+        ("{{discordToken}}", &test_secret()),
+        ("{{createdPassword}}", &test_secret()),
+        ("{{wrongCurrentPassword}}", &test_secret()),
+        ("{{invalidSession}}", &test_secret()),
+        ("{{shortNewPassword}}", &test_secret()[..3]),
+        ("{{shortCreatePassword}}", &test_secret()[..5]),
+        ("{{shortResetPassword}}", &test_secret()[..5]),
+        ("{{wrongLogin1}}", &test_secret()),
+        ("{{wrongLogin2}}", &test_secret()),
+        ("{{wrongLogin3}}", &test_secret()),
+        ("{{wrongLogin4}}", &test_secret()),
+        ("{{wrongLogin5}}", &test_secret()),
+        ("{{wrongLogin6}}", &test_secret()),
+    ];
+    let hydrate = |fixture: &str| {
+        credentials
+            .iter()
+            .fold(fixture.to_owned(), |text, (marker, value)| {
+                text.replace(marker, value)
+            })
+    };
+    let handoff: Value = golden(&hydrate(include_str!(
+        "../../tests/fixtures/node-session.json"
+    )));
     let provider_key = handoff["providerKey"].as_str().unwrap();
     let discord_token = handoff["discordToken"].as_str().unwrap();
     let data_dir = dir.join("rust");
     fs::create_dir(&data_dir).unwrap();
     let db_path = data_dir.join("fixture.db");
-    fs::copy(dir.join("seed.db"), &db_path).unwrap();
+    fs::write(&db_path, include_bytes!("../../tests/fixtures/seed.sqlite")).unwrap();
+    let store = Arc::new(Store::open(&db_path).unwrap());
+    set_fixture_password(&store, "admin", &initial_password);
+    set_fixture_password(&store, "route-member", &member_password);
+    let today = chrono::Local::now().date_naive();
+    // Keep the seeded meeting in today's timeline bucket on any test date.
+    let today_at_noon = format!("{today}T12:00:00");
+    store.with_connection(|db| {
+        assert_eq!(db.execute(
+            "UPDATE meetings SET started_at = ? WHERE guild_id = 'fixture' AND channel_name = 'Rename'",
+            [&today_at_noon],
+        )?, 1);
+        Ok(())
+    }).unwrap();
+    let mut expected: Vec<Value> = golden(
+        &hydrate(include_str!("../../tests/fixtures/expected.json"))
+            .replace("<local-noon>", &today_at_noon),
+    );
+    for response in &mut expected {
+        if let Some(timeline) = response["body"]
+            .get_mut("timeline")
+            .and_then(Value::as_array_mut)
+        {
+            let days = timeline.len() as u64;
+            for (offset, day) in timeline.iter_mut().enumerate() {
+                day["date"] = (today - chrono::Days::new(days - offset as u64 - 1))
+                    .to_string()
+                    .into();
+            }
+        }
+    }
     let env_file = data_dir.join(".env");
     fs::write(&env_file, "# synthetic web API fixture\nOPENAI_API_KEY=\n").unwrap();
 
@@ -238,28 +305,25 @@ async fn node_and_rust_route_responses_and_persisted_settings_match() {
         summarizers::clear_model_cache(Some(provider));
     }
 
-    let mut state = AppState::new(
-        Arc::new(Store::open(&db_path).unwrap()),
-        Arc::new(RwLock::new(config)),
-        data_dir.clone(),
-    )
-    .await
-    .unwrap()
-    .with_clock(|| 1_000_000);
+    let mut state = AppState::new(store, Arc::new(RwLock::new(config)), data_dir.clone())
+        .await
+        .unwrap()
+        .with_clock(|| 1_000_000);
     state.dist = data_dir.join("dist");
     state.env_file = env_file.clone();
     let mut client = Client::new(&state);
     let count = replay(
         &mut client,
         &state.store,
-        read(&dir, "requests.json"),
-        read(&dir, "expected.json"),
+        golden(&hydrate(include_str!("../../tests/fixtures/requests.json"))),
+        expected,
         [provider_key, discord_token],
     )
     .await;
     assert!(count >= 100);
     assert!(
-        fs::read(env_file).unwrap() == fs::read(dir.join("node/.env")).unwrap(),
+        fs::read(env_file).unwrap()
+            == hydrate(include_str!("../../tests/fixtures/settings.env.txt")).as_bytes(),
         "the synthetic settings files differ"
     );
     {
@@ -273,7 +337,21 @@ async fn node_and_rust_route_responses_and_persisted_settings_match() {
     }
     models.abort();
 
-    let node_store = Arc::new(Store::open(dir.join("node/fixture.db")).unwrap());
+    let node_db = dir.join("node-session.db");
+    fs::write(
+        &node_db,
+        include_bytes!("../../tests/fixtures/node-session.sqlite"),
+    )
+    .unwrap();
+    let node_store = Arc::new(Store::open(node_db).unwrap());
+    set_fixture_password(&node_store, "admin", handoff["password"].as_str().unwrap());
+    node_store.with_connection(|db| {
+        assert_eq!(db.execute(
+            "UPDATE sessions SET token = ?1 WHERE user_id = (SELECT id FROM users WHERE username = 'admin')",
+            [&node_session],
+        )?, 1);
+        Ok(())
+    }).unwrap();
     let mut node_state = AppState::new(node_store, Arc::new(RwLock::new(env())), dir.join("node"))
         .await
         .unwrap();
@@ -310,11 +388,17 @@ async fn node_and_rust_route_responses_and_persisted_settings_match() {
     assert_eq!(response.status, 201);
     let response = base.login("rust-parity", &password).await;
     assert_eq!(response.status, 200);
-    fs::write(
-        dir.join("rust-session.json"),
-        json!({"cookie":response.cookie(),"password":password}).to_string(),
-    )
-    .unwrap();
-    drop((client, state, base));
-    node(dir, true).await;
+    let cookie = response.cookie();
+    let reopened_store = Arc::new(Store::open(db_path).unwrap());
+    let reopened_state = AppState::new(reopened_store, Arc::new(RwLock::new(env())), data_dir)
+        .await
+        .unwrap();
+    let mut reopened = Client::new(&reopened_state);
+    reopened.cookie = Some(cookie);
+    let me = reopened.get("/api/auth/me").await;
+    assert_eq!(me.status, 200);
+    assert_eq!(me.json()["user"]["username"], "rust-parity");
+    let login = reopened.login("rust-parity", &password).await;
+    assert_eq!(login.status, 200);
+    assert!(login.headers.contains_key(header::SET_COOKIE));
 }

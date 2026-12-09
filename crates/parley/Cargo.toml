@@ -17,6 +17,6 @@ setup = { path = "../setup" }
 store = { path = "../store" }
 stt-client = { path = "../stt-client" }
 summarizers = { path = "../summarizers" }
-tokio = { version = "1", features = ["rt-multi-thread"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 tracing-subscriber = "0.3"
 web-api = { path = "../web-api" }

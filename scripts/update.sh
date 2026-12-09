@@ -87,10 +87,11 @@ rebuild() {
 
 warn_running_node() {
   local checkout pid command_line
+  local entrypoint=src[/]index[.]js
   checkout=$(pwd -P)
   while read -r pid command_line; do
-    if [[ " $command_line " == *" $checkout/src/index.js "* ]] ||
-       { [[ $command_line =~ [[:space:]](\./)?src/index\.js([[:space:]]|$) ]] &&
+    if [[ $command_line =~ [[:space:]]"$checkout"/$entrypoint([[:space:]]|$) ]] ||
+       { [[ $command_line =~ [[:space:]](\./)?$entrypoint([[:space:]]|$) ]] &&
          [[ $(readlink "/proc/$pid/cwd" 2>/dev/null) == "$checkout" ]]; }; then
       echo "update: stop the Node bot before you start Parley. Two bots on one token answer every command twice." >&2
       break

@@ -1,5 +1,3 @@
-use std::process::Command;
-
 use store::secrets::{Settings, set_connection, set_provider_key};
 
 use super::*;
@@ -99,17 +97,19 @@ fn missing_env_files_keep_inherited_settings_and_node_defaults() {
 
 #[test]
 fn dotenv_matches_node_for_dashboard_writes_and_handwritten_files() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let dir = crate::tests::fixture_dir("dotenv");
     let saved = dir.join("saved.env");
     fs::write(&saved, "# Dashboard settings\r\nOPENAI_API_KEY=old\r\n").unwrap();
     let mut settings = Settings::default();
-    let openai_key = format!("{}=1", test_secret("openai"));
+    let openai = test_secret("openai");
+    let openai_key = format!("{openai}=1");
     set_provider_key(&mut settings, &saved, "openai", &openai_key).unwrap();
     set_provider_key(&mut settings, &saved, "gemini", "").unwrap();
-    let opencode_key = format!("{} # value", test_secret("opencode"));
+    let opencode = test_secret("opencode");
+    let opencode_key = format!("{opencode} # value");
     set_provider_key(&mut settings, &saved, "opencode", &opencode_key).unwrap();
-    let discord_token = format!("{}==", test_secret("discord"));
+    let discord = test_secret("discord");
+    let discord_token = format!("{discord}==");
     set_connection(
         &mut settings,
         &saved,
@@ -120,18 +120,23 @@ fn dotenv_matches_node_for_dashboard_writes_and_handwritten_files() {
         ],
     )
     .unwrap();
-    let output = Command::new("node")
-        .current_dir(root)
-        .arg("test/fixtures/parley/generate-dotenv-golden")
-        .arg(&dir)
-        .output()
-        .unwrap();
-    assert!(
-        output.status.success(),
-        "Node dotenv fixture generator failed"
-    );
-    let expected: HashMap<String, Vars> =
-        serde_json::from_slice(&fs::read(dir.join("expected.json")).unwrap()).unwrap();
+    let mut fixture: serde_json::Value =
+        serde_json::from_str(include_str!("../../tests/fixtures/dotenv.json")).unwrap();
+    let mut expected: HashMap<String, Vars> =
+        serde_json::from_value(fixture["expected"].take()).unwrap();
+    for (key, marker, value) in [
+        ("OPENAI_API_KEY", "<openai>", &openai),
+        ("OPENCODE_API_KEY", "<opencode>", &opencode),
+        ("DISCORD_TOKEN", "<discord>", &discord),
+    ] {
+        let saved = expected.get_mut("saved.env").unwrap().get_mut(key).unwrap();
+        *saved = saved.replace(marker, value);
+    }
+    fs::write(
+        dir.join("handwritten.env"),
+        fixture["handwritten"].as_str().unwrap(),
+    )
+    .unwrap();
     for file in ["saved.env", "handwritten.env"] {
         let actual = parse(&fs::read(dir.join(file)).unwrap());
         assert!(actual == expected[file], "{file} differs from npm dotenv");

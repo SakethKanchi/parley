@@ -1,11 +1,7 @@
 use rusqlite::params;
 use serde::Serialize;
 use serde_json::{Value, json};
-use std::{
-    fs,
-    path::{Path, PathBuf},
-    process::Command,
-};
+use std::{fs, path::PathBuf};
 use store::{
     ActionItem, NewUser, Store, TodoAssignee, TodoFilter, TodoPatch, UtteranceContent,
     config::{get_guild_config, set_guild_config},
@@ -15,23 +11,16 @@ use store::{
 const STARTED: &str = "2026-06-12T10:00:00.000Z";
 const ENDED: &str = "2026-06-12T10:30:00.000Z";
 
-fn run_node(args: &[&str]) -> String {
-    let output = Command::new("node")
-        .current_dir(Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."))
-        .arg("test/fixtures/store/golden.mjs")
-        .args(args)
-        .output()
-        .expect("launch Node fixture script");
-    assert!(
-        output.status.success(),
-        "Node fixture script failed: {}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    String::from_utf8(output.stdout).unwrap()
-}
-
-fn json_file(path: &Path) -> Value {
-    serde_json::from_slice(&fs::read(path).unwrap()).unwrap()
+// Keep the fixture meeting and the timeline window relative to the test date.
+fn golden(json: &str, today: chrono::NaiveDate) -> Value {
+    serde_json::from_str(
+        &json
+            .replace("<local-noon>", &format!("{today}T12:00:00"))
+            .replace("<day-2>", &(today - chrono::Days::new(2)).to_string())
+            .replace("<day-1>", &(today - chrono::Days::new(1)).to_string())
+            .replace("<day-0>", &today.to_string()),
+    )
+    .unwrap()
 }
 
 fn value(result: store::Result<impl Serialize>) -> Value {
@@ -101,6 +90,62 @@ fn string<'a>(value: &'a Value, key: &str) -> &'a str {
     value[key].as_str().unwrap()
 }
 
+struct FixtureAuth {
+    password: String,
+    hash: String,
+    session: String,
+    expired: String,
+}
+
+impl FixtureAuth {
+    fn new() -> Self {
+        let password = format!("{:032x}", rand::random::<u128>());
+        let hash = store::users::hash_password(&password);
+        let token = || {
+            format!(
+                "{:032x}{:032x}",
+                rand::random::<u128>(),
+                rand::random::<u128>()
+            )
+        };
+        Self {
+            password,
+            hash,
+            session: token(),
+            expired: token(),
+        }
+    }
+
+    fn hydrate(&self, golden: &str) -> String {
+        golden
+            .replace("{{password}}", &self.password)
+            .replace("{{passwordHash}}", &self.hash)
+            .replace("{{session}}", &self.session)
+            .replace("{{expired}}", &self.expired)
+    }
+
+    fn restore(&self, store: &Store, user_id: i64) {
+        store
+            .with_connection(|db| {
+                assert_eq!(
+                    db.execute(
+                        "UPDATE users SET password_hash = ? WHERE id = ?",
+                        params![self.hash, user_id],
+                    )?,
+                    1
+                );
+                // The frozen active session has a distant expiration so it survives fixture aging.
+                assert_eq!(db.execute(
+                "UPDATE sessions SET token = CASE WHEN expires_at = '9999-12-31T00:00:00.000Z'
+                    THEN ?1 ELSE ?2 END WHERE user_id = ?3",
+                params![self.session, self.expired, user_id],
+            )?, 2);
+                Ok(())
+            })
+            .unwrap();
+    }
+}
+
 fn session_exists(store: &Store, token: &str) -> bool {
     store
         .with_connection(|db| {
@@ -126,13 +171,45 @@ fn assert_pragmas(store: &Store) {
 }
 
 #[test]
-fn node_goldens_and_cross_runtime_writes() {
-    let dir = PathBuf::from(run_node(&["--generate"]));
-    let expected = json_file(&dir.join("goldens.json"));
+fn frozen_node_reads_migrations_and_rust_writes() {
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(format!(
+        "../../target/store-parity/{:032x}",
+        rand::random::<u128>()
+    ));
+    fs::create_dir_all(&dir).unwrap();
+    for (file, bytes) in [
+        ("node.db", include_bytes!("fixtures/node.sqlite").as_slice()),
+        (
+            "legacy.db",
+            include_bytes!("fixtures/legacy.sqlite").as_slice(),
+        ),
+        (
+            "interrupted.db",
+            include_bytes!("fixtures/interrupted.sqlite").as_slice(),
+        ),
+        (
+            "node-write.db",
+            include_bytes!("fixtures/node-write.sqlite").as_slice(),
+        ),
+    ] {
+        fs::write(dir.join(file), bytes).unwrap();
+    }
+    let today = chrono::Local::now().date_naive();
+    let auth = FixtureAuth::new();
+    let expected = golden(&auth.hydrate(include_str!("fixtures/goldens.json")), today);
     let ids = &expected["ids"];
     let node = Store::open(dir.join("node.db")).unwrap();
     node.install_users().unwrap();
+    auth.restore(&node, id(ids, "userId"));
     assert_pragmas(&node);
+    node.with_connection(|db| {
+        db.execute(
+            "UPDATE meetings SET started_at = ? WHERE id = ?",
+            params![format!("{today}T12:00:00"), id(ids, "second")],
+        )?;
+        Ok(())
+    })
+    .unwrap();
     let first = id(ids, "first");
     compare(&snapshot(&node, "fixture", first), &expected["modern"]);
     assert!(
@@ -333,21 +410,78 @@ fn node_goldens_and_cross_runtime_writes() {
     let session = rust.create_session(user.id, None).unwrap();
     let expired = rust.create_session(user.id, Some(-1000)).unwrap();
     assert!(session_exists(&rust, &expired.token));
-    fs::write(
-        dir.join("rust-write.json"),
-        json!({
-            "id": first, "source": source, "removed": removed, "todo": todo,
-            "session": session.token, "expired": expired.token, "password": password,
-        })
-        .to_string(),
-    )
-    .unwrap();
-    drop(rust);
+    let meeting = value(rust.get_meeting(first));
+    assert_eq!(
+        meeting,
+        json!({"id": first, "guild_id": "cross", "channel_id": "voice", "channel_name": "Rust meeting",
+            "started_at": STARTED, "ended_at": ENDED, "status": "done", "transcription_complete": 1})
+    );
+    assert_eq!(
+        value(rust.list_attendees(first))
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|a| &a["display_name"])
+            .collect::<Vec<_>>(),
+        ["Dana", "Omar"]
+    );
+    assert_eq!(
+        value(rust.list_utterances(first))
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|u| &u["text"])
+            .collect::<Vec<_>>(),
+        ["rust launch", "merged launch"]
+    );
+    assert_eq!(rust.search_utterances("cross", "launch").unwrap().len(), 2);
+    assert!(
+        rust.search_utterances("cross", "discarded")
+            .unwrap()
+            .is_empty()
+    );
+    let summary = value(rust.get_summary(first));
+    assert_eq!(summary["notes"]["title"], "Rust title");
+    assert_eq!(summary["timings"]["tracks"], 1);
+    assert_eq!(
+        rust.list_todos("cross", TodoFilter::default())
+            .unwrap()
+            .len(),
+        1
+    );
+    let edited = value(rust.get_todo(todo));
+    assert_eq!(edited["task"], "rust edited");
+    assert_eq!(edited["touched"], 1);
+    assert_eq!(edited["done"], 1);
+    assert_eq!(
+        edited["assignees"],
+        json!([{"userId": "dana", "name": "Dana"}])
+    );
+    assert!(rust.get_meeting(removed).unwrap().is_none());
+    assert!(rust.get_meeting(source).unwrap().is_none());
+    assert_eq!(
+        value(get_guild_config(&rust, "cross"))["summaryLanguage"],
+        "fr"
+    );
+    assert_eq!(
+        value(rust.authenticate(" RUST ", &password))["username"],
+        "rust"
+    );
+    assert_eq!(
+        value(rust.get_session_user(&session.token))["username"],
+        "rust"
+    );
+    assert!(rust.get_session_user(&expired.token).unwrap().is_none());
+    assert!(!session_exists(&rust, &expired.token));
 
-    run_node(&["--cross-runtime", dir.to_str().unwrap()]);
-    let output = json_file(&dir.join("node-write.json"));
+    let auth = FixtureAuth::new();
+    let output = golden(
+        &auth.hydrate(include_str!("fixtures/node-write.json")),
+        today,
+    );
     let cross = &output["cross"];
-    let rust = Store::open(dir.join("rust.db")).unwrap();
+    let rust = Store::open(dir.join("node-write.db")).unwrap();
+    auth.restore(&rust, id(&output["publicUser"], "id"));
     let written = id(cross, "id");
     compare(&snapshot(&rust, "cross", written), &output["expected"]);
     assert_eq!(

@@ -1,6 +1,5 @@
 //! Parley's recorded-track format, shared by `voice-capture` (writes tracks)
-//! and `pipeline` (reads them). Node uses the same format (`src/voice/audio.js`),
-//! so either runtime can retry a meeting the other one recorded.
+//! and `pipeline` (reads them). The rollback release uses the same format.
 
 use std::path::PathBuf;
 

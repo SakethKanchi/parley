@@ -1,0 +1,1790 @@
+{
+  "ids": {
+    "first": 1,
+    "second": 2,
+    "source": 3,
+    "removed": 4,
+    "userId": 2,
+    "session": "{{session}}",
+    "expired": "{{expired}}"
+  },
+  "modern": {
+    "meeting": {
+      "id": 1,
+      "guild_id": "fixture",
+      "channel_id": "voice",
+      "channel_name": "Planning",
+      "started_at": "2026-06-12T10:00:00.000Z",
+      "ended_at": "2026-06-12T10:30:00.000Z",
+      "status": "done",
+      "transcription_complete": 1
+    },
+    "recent": [
+      {
+        "id": 2,
+        "guild_id": "fixture",
+        "channel_id": "voice",
+        "channel_name": "Rename",
+        "started_at": "<local-noon>",
+        "ended_at": null,
+        "status": "summary_failed",
+        "transcription_complete": 0,
+        "utterance_count": 0
+      },
+      {
+        "id": 1,
+        "guild_id": "fixture",
+        "channel_id": "voice",
+        "channel_name": "Planning",
+        "started_at": "2026-06-12T10:00:00.000Z",
+        "ended_at": "2026-06-12T10:30:00.000Z",
+        "status": "done",
+        "transcription_complete": 1,
+        "utterance_count": 3
+      }
+    ],
+    "orphaned": [
+      {
+        "id": 5,
+        "guild_id": "other",
+        "channel_id": "voice",
+        "channel_name": "In progress",
+        "started_at": "2026-06-12T10:00:00.000Z",
+        "ended_at": null,
+        "status": "recording",
+        "transcription_complete": null
+      },
+      {
+        "id": 6,
+        "guild_id": "other",
+        "channel_id": "voice",
+        "channel_name": "Wrapping up",
+        "started_at": "2026-06-12T10:00:00.000Z",
+        "ended_at": null,
+        "status": "processing",
+        "transcription_complete": null
+      }
+    ],
+    "attendees": [
+      {
+        "meeting_id": 1,
+        "user_id": "a",
+        "display_name": "alice"
+      },
+      {
+        "meeting_id": 1,
+        "user_id": "b",
+        "display_name": "Alice"
+      },
+      {
+        "meeting_id": 1,
+        "user_id": "dana",
+        "display_name": "Dana Reyes"
+      },
+      {
+        "meeting_id": 1,
+        "user_id": "luis",
+        "display_name": "Luis"
+      },
+      {
+        "meeting_id": 1,
+        "user_id": "omar",
+        "display_name": "Omar"
+      },
+      {
+        "meeting_id": 1,
+        "user_id": "z",
+        "display_name": "Zed"
+      }
+    ],
+    "utterances": [
+      {
+        "id": 4,
+        "meeting_id": 1,
+        "user_id": "luis",
+        "display_name": "Luis",
+        "start_ms": 0,
+        "end_ms": 1000,
+        "text": "merged fixture utterance"
+      },
+      {
+        "id": 3,
+        "meeting_id": 1,
+        "user_id": "dana",
+        "display_name": "Dana Reyes",
+        "start_ms": 10,
+        "end_ms": 100,
+        "text": "make a launch plan"
+      },
+      {
+        "id": 2,
+        "meeting_id": 1,
+        "user_id": "omar",
+        "display_name": "Omar",
+        "start_ms": 150,
+        "end_ms": 500,
+        "text": "agree to launch"
+      }
+    ],
+    "search": [
+      {
+        "id": 2,
+        "meeting_id": 1,
+        "user_id": "omar",
+        "display_name": "Omar",
+        "start_ms": 150,
+        "end_ms": 500,
+        "text": "agree to launch",
+        "meeting_started_at": "2026-06-12T10:00:00.000Z",
+        "meeting_channel": "Planning",
+        "meeting_title": "Launch"
+      },
+      {
+        "id": 3,
+        "meeting_id": 1,
+        "user_id": "dana",
+        "display_name": "Dana Reyes",
+        "start_ms": 10,
+        "end_ms": 100,
+        "text": "make a launch plan",
+        "meeting_started_at": "2026-06-12T10:00:00.000Z",
+        "meeting_channel": "Planning",
+        "meeting_title": "Launch"
+      }
+    ],
+    "summary": {
+      "meeting_id": 1,
+      "model_used": "fixture:model",
+      "created_at": "2026-06-12T10:30:00.000Z",
+      "notes": {
+        "title": "Launch",
+        "tldr": "A fixture summary.",
+        "topics": [
+          {
+            "title": "Planning"
+          }
+        ],
+        "decisions": [
+          "Ship it"
+        ],
+        "actionItems": [
+          {
+            "assignee": "Dana",
+            "task": "write notes"
+          },
+          {
+            "assignee": "Dana & Omar",
+            "task": "pair on tests"
+          },
+          {
+            "assignee": "Guest",
+            "task": "remove me"
+          },
+          {
+            "assignee": null,
+            "task": "pick a name"
+          },
+          {
+            "assignee": "Omar",
+            "task": "auto task"
+          }
+        ]
+      },
+      "talktime": [
+        {
+          "displayName": "Dana Reyes",
+          "ms": 500,
+          "words": 12
+        },
+        {
+          "displayName": "Omar",
+          "ms": 300,
+          "words": 6
+        },
+        {
+          "displayName": "Guest",
+          "ms": 25,
+          "words": 1
+        }
+      ],
+      "timings": {
+        "transcribeMs": 20,
+        "summarizeMs": 4,
+        "tracks": 2
+      }
+    },
+    "todos": [
+      {
+        "id": 6,
+        "guild_id": "fixture",
+        "meeting_id": 1,
+        "assignee": "Luis",
+        "task": "keep me",
+        "done": 1,
+        "created_at": "2026-06-12T10:30:00.000Z",
+        "source_task": "keep me",
+        "touched": 1,
+        "deleted_at": null,
+        "meeting_title": "Launch",
+        "assignees": [
+          {
+            "userId": "luis",
+            "name": "Luis"
+          }
+        ]
+      },
+      {
+        "id": 5,
+        "guild_id": "fixture",
+        "meeting_id": 1,
+        "assignee": "Omar",
+        "task": "auto task",
+        "done": 0,
+        "created_at": "2026-06-12T10:30:00.000Z",
+        "source_task": "auto task",
+        "touched": 0,
+        "deleted_at": null,
+        "meeting_title": "Launch",
+        "assignees": [
+          {
+            "userId": "omar",
+            "name": "Omar"
+          }
+        ]
+      },
+      {
+        "id": 4,
+        "guild_id": "fixture",
+        "meeting_id": 1,
+        "assignee": null,
+        "task": "pick a name",
+        "done": 0,
+        "created_at": "2026-06-12T10:30:00.000Z",
+        "source_task": "pick a name",
+        "touched": 0,
+        "deleted_at": null,
+        "meeting_title": "Launch",
+        "assignees": []
+      },
+      {
+        "id": 2,
+        "guild_id": "fixture",
+        "meeting_id": 1,
+        "assignee": "Dana & Omar",
+        "task": "pair on tests",
+        "done": 1,
+        "created_at": "2026-06-12T10:30:00.000Z",
+        "source_task": "pair on tests",
+        "touched": 1,
+        "deleted_at": null,
+        "meeting_title": "Launch",
+        "assignees": [
+          {
+            "userId": "dana",
+            "name": "Dee R"
+          },
+          {
+            "userId": "omar",
+            "name": "Omar"
+          }
+        ]
+      },
+      {
+        "id": 1,
+        "guild_id": "fixture",
+        "meeting_id": 1,
+        "assignee": "Dana Reyes, Guest",
+        "task": "publish notes",
+        "done": 0,
+        "created_at": "2026-06-12T10:30:00.000Z",
+        "source_task": "write notes",
+        "touched": 1,
+        "deleted_at": null,
+        "meeting_title": "Launch",
+        "assignees": [
+          {
+            "userId": "dana",
+            "name": "Dee R"
+          },
+          {
+            "userId": null,
+            "name": "Guest"
+          }
+        ]
+      }
+    ],
+    "open": [
+      {
+        "id": 5,
+        "guild_id": "fixture",
+        "meeting_id": 1,
+        "assignee": "Omar",
+        "task": "auto task",
+        "done": 0,
+        "created_at": "2026-06-12T10:30:00.000Z",
+        "source_task": "auto task",
+        "touched": 0,
+        "deleted_at": null,
+        "meeting_title": "Launch",
+        "assignees": [
+          {
+            "userId": "omar",
+            "name": "Omar"
+          }
+        ]
+      },
+      {
+        "id": 4,
+        "guild_id": "fixture",
+        "meeting_id": 1,
+        "assignee": null,
+        "task": "pick a name",
+        "done": 0,
+        "created_at": "2026-06-12T10:30:00.000Z",
+        "source_task": "pick a name",
+        "touched": 0,
+        "deleted_at": null,
+        "meeting_title": "Launch",
+        "assignees": []
+      },
+      {
+        "id": 1,
+        "guild_id": "fixture",
+        "meeting_id": 1,
+        "assignee": "Dana Reyes, Guest",
+        "task": "publish notes",
+        "done": 0,
+        "created_at": "2026-06-12T10:30:00.000Z",
+        "source_task": "write notes",
+        "touched": 1,
+        "deleted_at": null,
+        "meeting_title": "Launch",
+        "assignees": [
+          {
+            "userId": "dana",
+            "name": "Dee R"
+          },
+          {
+            "userId": null,
+            "name": "Guest"
+          }
+        ]
+      }
+    ],
+    "filtered": [
+      {
+        "id": 2,
+        "guild_id": "fixture",
+        "meeting_id": 1,
+        "assignee": "Dana & Omar",
+        "task": "pair on tests",
+        "done": 1,
+        "created_at": "2026-06-12T10:30:00.000Z",
+        "source_task": "pair on tests",
+        "touched": 1,
+        "deleted_at": null,
+        "meeting_title": "Launch",
+        "assignees": [
+          {
+            "userId": "dana",
+            "name": "Dee R"
+          },
+          {
+            "userId": "omar",
+            "name": "Omar"
+          }
+        ]
+      }
+    ],
+    "unassigned": [
+      {
+        "id": 4,
+        "guild_id": "fixture",
+        "meeting_id": 1,
+        "assignee": null,
+        "task": "pick a name",
+        "done": 0,
+        "created_at": "2026-06-12T10:30:00.000Z",
+        "source_task": "pick a name",
+        "touched": 0,
+        "deleted_at": null,
+        "meeting_title": "Launch",
+        "assignees": []
+      }
+    ],
+    "deleted": [
+      {
+        "id": 6,
+        "guild_id": "fixture",
+        "meeting_id": 1,
+        "assignee": "Luis",
+        "task": "keep me",
+        "done": 1,
+        "created_at": "2026-06-12T10:30:00.000Z",
+        "source_task": "keep me",
+        "touched": 1,
+        "deleted_at": null,
+        "meeting_title": "Launch",
+        "assignees": [
+          {
+            "userId": "luis",
+            "name": "Luis"
+          }
+        ]
+      },
+      {
+        "id": 5,
+        "guild_id": "fixture",
+        "meeting_id": 1,
+        "assignee": "Omar",
+        "task": "auto task",
+        "done": 0,
+        "created_at": "2026-06-12T10:30:00.000Z",
+        "source_task": "auto task",
+        "touched": 0,
+        "deleted_at": null,
+        "meeting_title": "Launch",
+        "assignees": [
+          {
+            "userId": "omar",
+            "name": "Omar"
+          }
+        ]
+      },
+      {
+        "id": 4,
+        "guild_id": "fixture",
+        "meeting_id": 1,
+        "assignee": null,
+        "task": "pick a name",
+        "done": 0,
+        "created_at": "2026-06-12T10:30:00.000Z",
+        "source_task": "pick a name",
+        "touched": 0,
+        "deleted_at": null,
+        "meeting_title": "Launch",
+        "assignees": []
+      },
+      {
+        "id": 3,
+        "guild_id": "fixture",
+        "meeting_id": 1,
+        "assignee": "Guest",
+        "task": "remove me",
+        "done": 0,
+        "created_at": "2026-06-12T10:30:00.000Z",
+        "source_task": "remove me",
+        "touched": 1,
+        "deleted_at": "2026-12-09T00:28:42.447Z",
+        "meeting_title": "Launch",
+        "assignees": [
+          {
+            "userId": null,
+            "name": "Guest"
+          }
+        ]
+      },
+      {
+        "id": 2,
+        "guild_id": "fixture",
+        "meeting_id": 1,
+        "assignee": "Dana & Omar",
+        "task": "pair on tests",
+        "done": 1,
+        "created_at": "2026-06-12T10:30:00.000Z",
+        "source_task": "pair on tests",
+        "touched": 1,
+        "deleted_at": null,
+        "meeting_title": "Launch",
+        "assignees": [
+          {
+            "userId": "dana",
+            "name": "Dee R"
+          },
+          {
+            "userId": "omar",
+            "name": "Omar"
+          }
+        ]
+      },
+      {
+        "id": 1,
+        "guild_id": "fixture",
+        "meeting_id": 1,
+        "assignee": "Dana Reyes, Guest",
+        "task": "publish notes",
+        "done": 0,
+        "created_at": "2026-06-12T10:30:00.000Z",
+        "source_task": "write notes",
+        "touched": 1,
+        "deleted_at": null,
+        "meeting_title": "Launch",
+        "assignees": [
+          {
+            "userId": "dana",
+            "name": "Dee R"
+          },
+          {
+            "userId": null,
+            "name": "Guest"
+          }
+        ]
+      }
+    ],
+    "todo": {
+      "id": 1,
+      "guild_id": "fixture",
+      "meeting_id": 1,
+      "assignee": "Dana Reyes, Guest",
+      "task": "publish notes",
+      "done": 0,
+      "created_at": "2026-06-12T10:30:00.000Z",
+      "source_task": "write notes",
+      "touched": 1,
+      "deleted_at": null,
+      "meeting_title": "Launch",
+      "assignees": [
+        {
+          "userId": "dana",
+          "name": "Dee R"
+        },
+        {
+          "userId": null,
+          "name": "Guest"
+        }
+      ]
+    },
+    "assignees": [
+      {
+        "assignee": null
+      },
+      {
+        "assignee": "Dana & Omar"
+      },
+      {
+        "assignee": "Dana Reyes, Guest"
+      },
+      {
+        "assignee": "Luis"
+      },
+      {
+        "assignee": "Omar"
+      }
+    ],
+    "people": [
+      {
+        "userId": "a",
+        "name": "alice"
+      },
+      {
+        "userId": "b",
+        "name": "Alice"
+      },
+      {
+        "userId": "dana",
+        "name": "Dee R"
+      },
+      {
+        "userId": "luis",
+        "name": "Luis"
+      },
+      {
+        "userId": "omar",
+        "name": "Omar"
+      },
+      {
+        "userId": "z",
+        "name": "Zed"
+      }
+    ],
+    "guilds": [
+      {
+        "guild_id": "config-only"
+      },
+      {
+        "guild_id": "fixture"
+      },
+      {
+        "guild_id": "names-only"
+      },
+      {
+        "guild_id": "other"
+      },
+      {
+        "guild_id": "unnamed"
+      }
+    ],
+    "guildNames": {
+      "fixture": "Fixture Guild",
+      "names-only": "Names Only"
+    },
+    "rich": [
+      {
+        "id": 2,
+        "guild_id": "fixture",
+        "channel_id": "voice",
+        "channel_name": "Rename",
+        "started_at": "<local-noon>",
+        "ended_at": null,
+        "status": "summary_failed",
+        "transcription_complete": 0,
+        "utterance_count": 0,
+        "attendee_count": 1,
+        "action_count": 0,
+        "open_action_count": 0,
+        "title": null,
+        "tldr": null,
+        "topic_count": 0,
+        "decision_count": 0,
+        "talktime": [
+          {
+            "displayName": "Dee R",
+            "ms": 250,
+            "words": 7
+          }
+        ],
+        "attendee_names": [
+          "Dee R"
+        ],
+        "has_summary": true,
+        "failed": true
+      },
+      {
+        "id": 1,
+        "guild_id": "fixture",
+        "channel_id": "voice",
+        "channel_name": "Planning",
+        "started_at": "2026-06-12T10:00:00.000Z",
+        "ended_at": "2026-06-12T10:30:00.000Z",
+        "status": "done",
+        "transcription_complete": 1,
+        "utterance_count": 3,
+        "attendee_count": 6,
+        "action_count": 5,
+        "open_action_count": 3,
+        "title": "Launch",
+        "tldr": "A fixture summary.",
+        "topic_count": 1,
+        "decision_count": 1,
+        "talktime": [
+          {
+            "displayName": "Dana Reyes",
+            "ms": 500,
+            "words": 12
+          },
+          {
+            "displayName": "Omar",
+            "ms": 300,
+            "words": 6
+          },
+          {
+            "displayName": "Guest",
+            "ms": 25,
+            "words": 1
+          }
+        ],
+        "attendee_names": [
+          "Alice",
+          "Dana Reyes",
+          "Luis",
+          "Omar",
+          "Zed",
+          "alice"
+        ],
+        "has_summary": true,
+        "failed": false
+      }
+    ],
+    "stats": {
+      "totalMeetings": 2,
+      "doneMeetings": 1,
+      "firstMeeting": "2026-06-12T10:00:00.000Z",
+      "lastMeeting": "<local-noon>",
+      "totalUtterances": 3,
+      "totalTalkMs": 1075,
+      "people": 6,
+      "todos": {
+        "total": 5,
+        "open": 3,
+        "done": 2
+      }
+    },
+    "emptyStats": {
+      "totalMeetings": 0,
+      "doneMeetings": 0,
+      "firstMeeting": null,
+      "lastMeeting": null,
+      "totalUtterances": 0,
+      "totalTalkMs": 0,
+      "people": 0,
+      "todos": {
+        "total": 0,
+        "open": 0,
+        "done": 0
+      }
+    },
+    "leaderboard": [
+      {
+        "userId": "dana",
+        "displayName": "Dee R",
+        "ms": 750,
+        "words": 19,
+        "meetings": 2
+      },
+      {
+        "userId": "omar",
+        "displayName": "Omar",
+        "ms": 300,
+        "words": 6,
+        "meetings": 1
+      },
+      {
+        "userId": null,
+        "displayName": "Guest",
+        "ms": 25,
+        "words": 1,
+        "meetings": 1
+      }
+    ],
+    "timeline": [
+      {
+        "date": "<day-2>",
+        "count": 0
+      },
+      {
+        "date": "<day-1>",
+        "count": 0
+      },
+      {
+        "date": "<day-0>",
+        "count": 1
+      }
+    ],
+    "config": {
+      "guildId": "fixture",
+      "summarizerProvider": "ollama",
+      "summarizerModel": "example",
+      "summarizerFallbackProvider": "gemini",
+      "summarizerFallbackModel": "fallback",
+      "sttProvider": "openai",
+      "sttModel": "whisper-1",
+      "whisperModel": "small",
+      "notesChannelId": "notes",
+      "useThread": false,
+      "autoJoin": false,
+      "language": "es",
+      "summaryLanguage": "de",
+      "summaryPrompt": "Summarize the fixture."
+    },
+    "defaults": {
+      "guildId": "missing",
+      "summarizerProvider": "gemini",
+      "summarizerModel": "gemini-2.5-flash",
+      "summarizerFallbackProvider": null,
+      "summarizerFallbackModel": null,
+      "sttProvider": "sidecar",
+      "sttModel": null,
+      "whisperModel": "small",
+      "notesChannelId": null,
+      "useThread": true,
+      "autoJoin": true,
+      "language": "auto",
+      "summaryLanguage": "en",
+      "summaryPrompt": null
+    }
+  },
+  "legacy": {
+    "meeting": {
+      "id": 1,
+      "guild_id": "legacy",
+      "channel_id": "voice",
+      "channel_name": "Archive",
+      "started_at": "2026-06-12T10:00:00.000Z",
+      "ended_at": null,
+      "status": "done",
+      "transcription_complete": null
+    },
+    "recent": [
+      {
+        "id": 1,
+        "guild_id": "legacy",
+        "channel_id": "voice",
+        "channel_name": "Archive",
+        "started_at": "2026-06-12T10:00:00.000Z",
+        "ended_at": null,
+        "status": "done",
+        "transcription_complete": null,
+        "utterance_count": 0
+      }
+    ],
+    "orphaned": [],
+    "attendees": [
+      {
+        "meeting_id": 1,
+        "user_id": "dana",
+        "display_name": "Dana Reyes"
+      },
+      {
+        "meeting_id": 1,
+        "user_id": "omar",
+        "display_name": "Omar"
+      }
+    ],
+    "utterances": [],
+    "search": [],
+    "summary": {
+      "meeting_id": 1,
+      "model_used": "fixture:model",
+      "created_at": "2026-06-12T10:00:00.000Z",
+      "notes": {
+        "title": "Archive"
+      },
+      "talktime": [],
+      "timings": null
+    },
+    "todos": [
+      {
+        "id": 2,
+        "guild_id": "legacy",
+        "meeting_id": 1,
+        "assignee": "Guest",
+        "task": "host",
+        "done": 0,
+        "created_at": "2026-06-12",
+        "source_task": "host",
+        "touched": 0,
+        "deleted_at": null,
+        "meeting_title": "Archive",
+        "assignees": [
+          {
+            "userId": null,
+            "name": "Guest"
+          }
+        ]
+      },
+      {
+        "id": 1,
+        "guild_id": "legacy",
+        "meeting_id": 1,
+        "assignee": "Dana and Omar",
+        "task": "paired",
+        "done": 1,
+        "created_at": "2026-06-12",
+        "source_task": "paired",
+        "touched": 1,
+        "deleted_at": null,
+        "meeting_title": "Archive",
+        "assignees": [
+          {
+            "userId": "dana",
+            "name": "Dana Reyes"
+          },
+          {
+            "userId": "omar",
+            "name": "Omar"
+          }
+        ]
+      }
+    ],
+    "open": [
+      {
+        "id": 2,
+        "guild_id": "legacy",
+        "meeting_id": 1,
+        "assignee": "Guest",
+        "task": "host",
+        "done": 0,
+        "created_at": "2026-06-12",
+        "source_task": "host",
+        "touched": 0,
+        "deleted_at": null,
+        "meeting_title": "Archive",
+        "assignees": [
+          {
+            "userId": null,
+            "name": "Guest"
+          }
+        ]
+      }
+    ],
+    "filtered": [],
+    "unassigned": [],
+    "deleted": [
+      {
+        "id": 2,
+        "guild_id": "legacy",
+        "meeting_id": 1,
+        "assignee": "Guest",
+        "task": "host",
+        "done": 0,
+        "created_at": "2026-06-12",
+        "source_task": "host",
+        "touched": 0,
+        "deleted_at": null,
+        "meeting_title": "Archive",
+        "assignees": [
+          {
+            "userId": null,
+            "name": "Guest"
+          }
+        ]
+      },
+      {
+        "id": 1,
+        "guild_id": "legacy",
+        "meeting_id": 1,
+        "assignee": "Dana and Omar",
+        "task": "paired",
+        "done": 1,
+        "created_at": "2026-06-12",
+        "source_task": "paired",
+        "touched": 1,
+        "deleted_at": null,
+        "meeting_title": "Archive",
+        "assignees": [
+          {
+            "userId": "dana",
+            "name": "Dana Reyes"
+          },
+          {
+            "userId": "omar",
+            "name": "Omar"
+          }
+        ]
+      }
+    ],
+    "todo": {
+      "id": 1,
+      "guild_id": "legacy",
+      "meeting_id": 1,
+      "assignee": "Dana and Omar",
+      "task": "paired",
+      "done": 1,
+      "created_at": "2026-06-12",
+      "source_task": "paired",
+      "touched": 1,
+      "deleted_at": null,
+      "meeting_title": "Archive",
+      "assignees": [
+        {
+          "userId": "dana",
+          "name": "Dana Reyes"
+        },
+        {
+          "userId": "omar",
+          "name": "Omar"
+        }
+      ]
+    },
+    "assignees": [
+      {
+        "assignee": "Dana and Omar"
+      },
+      {
+        "assignee": "Guest"
+      }
+    ],
+    "people": [
+      {
+        "userId": "dana",
+        "name": "Dana Reyes"
+      },
+      {
+        "userId": "omar",
+        "name": "Omar"
+      }
+    ],
+    "guilds": [
+      {
+        "guild_id": "legacy"
+      }
+    ],
+    "guildNames": {},
+    "rich": [
+      {
+        "id": 1,
+        "guild_id": "legacy",
+        "channel_id": "voice",
+        "channel_name": "Archive",
+        "started_at": "2026-06-12T10:00:00.000Z",
+        "ended_at": null,
+        "status": "done",
+        "transcription_complete": null,
+        "utterance_count": 0,
+        "attendee_count": 2,
+        "action_count": 2,
+        "open_action_count": 1,
+        "title": "Archive",
+        "tldr": null,
+        "topic_count": 0,
+        "decision_count": 0,
+        "talktime": [],
+        "attendee_names": [
+          "Dana Reyes",
+          "Omar"
+        ],
+        "has_summary": true,
+        "failed": false
+      }
+    ],
+    "stats": {
+      "totalMeetings": 1,
+      "doneMeetings": 1,
+      "firstMeeting": "2026-06-12T10:00:00.000Z",
+      "lastMeeting": "2026-06-12T10:00:00.000Z",
+      "totalUtterances": 0,
+      "totalTalkMs": 0,
+      "people": 2,
+      "todos": {
+        "total": 2,
+        "open": 1,
+        "done": 1
+      }
+    },
+    "emptyStats": {
+      "totalMeetings": 0,
+      "doneMeetings": 0,
+      "firstMeeting": null,
+      "lastMeeting": null,
+      "totalUtterances": 0,
+      "totalTalkMs": 0,
+      "people": 0,
+      "todos": {
+        "total": 0,
+        "open": 0,
+        "done": 0
+      }
+    },
+    "leaderboard": [],
+    "timeline": [
+      {
+        "date": "<day-2>",
+        "count": 0
+      },
+      {
+        "date": "<day-1>",
+        "count": 0
+      },
+      {
+        "date": "<day-0>",
+        "count": 0
+      }
+    ],
+    "config": {
+      "guildId": "legacy",
+      "summarizerProvider": "ollama",
+      "summarizerModel": "gemini-2.5-flash",
+      "summarizerFallbackProvider": null,
+      "summarizerFallbackModel": null,
+      "sttProvider": "sidecar",
+      "sttModel": null,
+      "whisperModel": "small",
+      "notesChannelId": null,
+      "useThread": false,
+      "autoJoin": true,
+      "language": "auto",
+      "summaryLanguage": "en",
+      "summaryPrompt": null
+    },
+    "defaults": {
+      "guildId": "missing",
+      "summarizerProvider": "gemini",
+      "summarizerModel": "gemini-2.5-flash",
+      "summarizerFallbackProvider": null,
+      "summarizerFallbackModel": null,
+      "sttProvider": "sidecar",
+      "sttModel": null,
+      "whisperModel": "small",
+      "notesChannelId": null,
+      "useThread": true,
+      "autoJoin": true,
+      "language": "auto",
+      "summaryLanguage": "en",
+      "summaryPrompt": null
+    }
+  },
+  "schema": [
+    {
+      "type": "index",
+      "name": "meetings_guild",
+      "tbl_name": "meetings",
+      "sql": "CREATE INDEX meetings_guild ON meetings(guild_id)"
+    },
+    {
+      "type": "index",
+      "name": "sessions_user",
+      "tbl_name": "sessions",
+      "sql": "CREATE INDEX sessions_user ON sessions(user_id)"
+    },
+    {
+      "type": "index",
+      "name": "sqlite_autoindex_attendees_1",
+      "tbl_name": "attendees",
+      "sql": null
+    },
+    {
+      "type": "index",
+      "name": "sqlite_autoindex_guild_config_1",
+      "tbl_name": "guild_config",
+      "sql": null
+    },
+    {
+      "type": "index",
+      "name": "sqlite_autoindex_guilds_1",
+      "tbl_name": "guilds",
+      "sql": null
+    },
+    {
+      "type": "index",
+      "name": "sqlite_autoindex_sessions_1",
+      "tbl_name": "sessions",
+      "sql": null
+    },
+    {
+      "type": "index",
+      "name": "sqlite_autoindex_users_1",
+      "tbl_name": "users",
+      "sql": null
+    },
+    {
+      "type": "index",
+      "name": "todo_assignees_todo",
+      "tbl_name": "todo_assignees",
+      "sql": "CREATE INDEX todo_assignees_todo ON todo_assignees(todo_id)"
+    },
+    {
+      "type": "index",
+      "name": "todos_dedup",
+      "tbl_name": "todos",
+      "sql": "CREATE UNIQUE INDEX todos_dedup ON todos(meeting_id, COALESCE(assignee, ''), task)"
+    },
+    {
+      "type": "index",
+      "name": "todos_guild",
+      "tbl_name": "todos",
+      "sql": "CREATE INDEX todos_guild ON todos(guild_id)"
+    },
+    {
+      "type": "index",
+      "name": "todos_meeting",
+      "tbl_name": "todos",
+      "sql": "CREATE INDEX todos_meeting ON todos(meeting_id)"
+    },
+    {
+      "type": "index",
+      "name": "utterances_meeting",
+      "tbl_name": "utterances",
+      "sql": "CREATE INDEX utterances_meeting ON utterances(meeting_id)"
+    },
+    {
+      "type": "table",
+      "name": "attendees",
+      "tbl_name": "attendees",
+      "sql": "CREATE TABLE attendees (\n  meeting_id INTEGER, user_id TEXT, display_name TEXT,\n  UNIQUE(meeting_id, user_id)\n)"
+    },
+    {
+      "type": "table",
+      "name": "guild_config",
+      "tbl_name": "guild_config",
+      "sql": "CREATE TABLE guild_config (\n  guild_id TEXT PRIMARY KEY,\n  summarizer_provider TEXT, summarizer_model TEXT,\n  summarizer_fallback_provider TEXT, summarizer_fallback_model TEXT,\n  stt_provider TEXT, stt_model TEXT,\n  whisper_model TEXT, notes_channel_id TEXT,\n  use_thread INTEGER, auto_join INTEGER, language TEXT, summary_language TEXT,\n  summary_prompt TEXT\n)"
+    },
+    {
+      "type": "table",
+      "name": "guilds",
+      "tbl_name": "guilds",
+      "sql": "CREATE TABLE guilds (\n  guild_id TEXT PRIMARY KEY,\n  name TEXT,\n  updated_at TEXT\n)"
+    },
+    {
+      "type": "table",
+      "name": "meetings",
+      "tbl_name": "meetings",
+      "sql": "CREATE TABLE meetings (\n  id INTEGER PRIMARY KEY AUTOINCREMENT,\n  guild_id TEXT, channel_id TEXT, channel_name TEXT,\n  started_at TEXT, ended_at TEXT,\n  status TEXT NOT NULL DEFAULT 'recording',\n  transcription_complete INTEGER\n)"
+    },
+    {
+      "type": "table",
+      "name": "sessions",
+      "tbl_name": "sessions",
+      "sql": "CREATE TABLE sessions (\n  token TEXT PRIMARY KEY,\n  user_id INTEGER NOT NULL,\n  created_at TEXT NOT NULL,\n  expires_at TEXT NOT NULL\n)"
+    },
+    {
+      "type": "table",
+      "name": "sqlite_sequence",
+      "tbl_name": "sqlite_sequence",
+      "sql": "CREATE TABLE sqlite_sequence(name,seq)"
+    },
+    {
+      "type": "table",
+      "name": "summaries",
+      "tbl_name": "summaries",
+      "sql": "CREATE TABLE summaries (\n  meeting_id INTEGER PRIMARY KEY,\n  notes_json TEXT, talktime_json TEXT, model_used TEXT, created_at TEXT\n, timings_json TEXT)"
+    },
+    {
+      "type": "table",
+      "name": "todo_assignees",
+      "tbl_name": "todo_assignees",
+      "sql": "CREATE TABLE todo_assignees (\n  todo_id INTEGER NOT NULL,\n  user_id TEXT,\n  display_name TEXT NOT NULL\n)"
+    },
+    {
+      "type": "table",
+      "name": "todos",
+      "tbl_name": "todos",
+      "sql": "CREATE TABLE todos (\n  id INTEGER PRIMARY KEY AUTOINCREMENT,\n  guild_id TEXT NOT NULL,\n  meeting_id INTEGER,\n  assignee TEXT,\n  task TEXT NOT NULL,\n  done INTEGER NOT NULL DEFAULT 0,\n  created_at TEXT NOT NULL,\n  source_task TEXT,\n  touched INTEGER NOT NULL DEFAULT 0,\n  deleted_at TEXT\n)"
+    },
+    {
+      "type": "table",
+      "name": "users",
+      "tbl_name": "users",
+      "sql": "CREATE TABLE users (\n  id INTEGER PRIMARY KEY AUTOINCREMENT,\n  username TEXT NOT NULL UNIQUE,\n  email TEXT,\n  password_hash TEXT NOT NULL,\n  is_admin INTEGER NOT NULL DEFAULT 0,\n  must_change_password INTEGER NOT NULL DEFAULT 0,\n  created_at TEXT NOT NULL\n)"
+    },
+    {
+      "type": "table",
+      "name": "utterances",
+      "tbl_name": "utterances",
+      "sql": "CREATE TABLE utterances (\n  id INTEGER PRIMARY KEY AUTOINCREMENT,\n  meeting_id INTEGER, user_id TEXT, display_name TEXT,\n  start_ms INTEGER, end_ms INTEGER, text TEXT\n)"
+    },
+    {
+      "type": "table",
+      "name": "utterances_fts",
+      "tbl_name": "utterances_fts",
+      "sql": "CREATE VIRTUAL TABLE utterances_fts USING fts5(\n  text, meeting_id UNINDEXED, content='utterances', content_rowid='id'\n)"
+    },
+    {
+      "type": "table",
+      "name": "utterances_fts_config",
+      "tbl_name": "utterances_fts_config",
+      "sql": "CREATE TABLE 'utterances_fts_config'(k PRIMARY KEY, v) WITHOUT ROWID"
+    },
+    {
+      "type": "table",
+      "name": "utterances_fts_data",
+      "tbl_name": "utterances_fts_data",
+      "sql": "CREATE TABLE 'utterances_fts_data'(id INTEGER PRIMARY KEY, block BLOB)"
+    },
+    {
+      "type": "table",
+      "name": "utterances_fts_docsize",
+      "tbl_name": "utterances_fts_docsize",
+      "sql": "CREATE TABLE 'utterances_fts_docsize'(id INTEGER PRIMARY KEY, sz BLOB)"
+    },
+    {
+      "type": "table",
+      "name": "utterances_fts_idx",
+      "tbl_name": "utterances_fts_idx",
+      "sql": "CREATE TABLE 'utterances_fts_idx'(segid, term, pgno, PRIMARY KEY(segid, term)) WITHOUT ROWID"
+    },
+    {
+      "type": "trigger",
+      "name": "utterances_ad",
+      "tbl_name": "utterances",
+      "sql": "CREATE TRIGGER utterances_ad AFTER DELETE ON utterances BEGIN\n  INSERT INTO utterances_fts(utterances_fts, rowid, text, meeting_id) VALUES ('delete', old.id, old.text, old.meeting_id);\nEND"
+    },
+    {
+      "type": "trigger",
+      "name": "utterances_ai",
+      "tbl_name": "utterances",
+      "sql": "CREATE TRIGGER utterances_ai AFTER INSERT ON utterances BEGIN\n  INSERT INTO utterances_fts(rowid, text, meeting_id) VALUES (new.id, new.text, new.meeting_id);\nEND"
+    }
+  ],
+  "legacySchema": [
+    {
+      "type": "index",
+      "name": "meetings_guild",
+      "tbl_name": "meetings",
+      "sql": "CREATE INDEX meetings_guild ON meetings(guild_id)"
+    },
+    {
+      "type": "index",
+      "name": "sessions_user",
+      "tbl_name": "sessions",
+      "sql": "CREATE INDEX sessions_user ON sessions(user_id)"
+    },
+    {
+      "type": "index",
+      "name": "sqlite_autoindex_attendees_1",
+      "tbl_name": "attendees",
+      "sql": null
+    },
+    {
+      "type": "index",
+      "name": "sqlite_autoindex_guild_config_1",
+      "tbl_name": "guild_config",
+      "sql": null
+    },
+    {
+      "type": "index",
+      "name": "sqlite_autoindex_guilds_1",
+      "tbl_name": "guilds",
+      "sql": null
+    },
+    {
+      "type": "index",
+      "name": "sqlite_autoindex_sessions_1",
+      "tbl_name": "sessions",
+      "sql": null
+    },
+    {
+      "type": "index",
+      "name": "sqlite_autoindex_users_1",
+      "tbl_name": "users",
+      "sql": null
+    },
+    {
+      "type": "index",
+      "name": "todo_assignees_todo",
+      "tbl_name": "todo_assignees",
+      "sql": "CREATE INDEX todo_assignees_todo ON todo_assignees(todo_id)"
+    },
+    {
+      "type": "index",
+      "name": "todos_dedup",
+      "tbl_name": "todos",
+      "sql": "CREATE UNIQUE INDEX todos_dedup ON todos(meeting_id, COALESCE(assignee, ''), task)"
+    },
+    {
+      "type": "index",
+      "name": "todos_guild",
+      "tbl_name": "todos",
+      "sql": "CREATE INDEX todos_guild ON todos(guild_id)"
+    },
+    {
+      "type": "index",
+      "name": "todos_meeting",
+      "tbl_name": "todos",
+      "sql": "CREATE INDEX todos_meeting ON todos(meeting_id)"
+    },
+    {
+      "type": "index",
+      "name": "utterances_meeting",
+      "tbl_name": "utterances",
+      "sql": "CREATE INDEX utterances_meeting ON utterances(meeting_id)"
+    },
+    {
+      "type": "table",
+      "name": "attendees",
+      "tbl_name": "attendees",
+      "sql": "CREATE TABLE attendees (\n      meeting_id INTEGER, user_id TEXT, display_name TEXT,\n      UNIQUE(meeting_id, user_id)\n    )"
+    },
+    {
+      "type": "table",
+      "name": "guild_config",
+      "tbl_name": "guild_config",
+      "sql": "CREATE TABLE guild_config (\n      guild_id TEXT PRIMARY KEY,\n      summarizer_provider TEXT, summarizer_model TEXT,\n      whisper_model TEXT, notes_channel_id TEXT,\n      use_thread INTEGER, auto_join INTEGER, language TEXT\n    , summary_language TEXT, summary_prompt TEXT, stt_provider TEXT, stt_model TEXT, summarizer_fallback_provider TEXT, summarizer_fallback_model TEXT)"
+    },
+    {
+      "type": "table",
+      "name": "guilds",
+      "tbl_name": "guilds",
+      "sql": "CREATE TABLE guilds (\n  guild_id TEXT PRIMARY KEY,\n  name TEXT,\n  updated_at TEXT\n)"
+    },
+    {
+      "type": "table",
+      "name": "meetings",
+      "tbl_name": "meetings",
+      "sql": "CREATE TABLE meetings (\n      id INTEGER PRIMARY KEY AUTOINCREMENT,\n      guild_id TEXT, channel_id TEXT, channel_name TEXT,\n      started_at TEXT, ended_at TEXT,\n      status TEXT NOT NULL DEFAULT 'recording'\n    , transcription_complete INTEGER)"
+    },
+    {
+      "type": "table",
+      "name": "sessions",
+      "tbl_name": "sessions",
+      "sql": "CREATE TABLE sessions (\n  token TEXT PRIMARY KEY,\n  user_id INTEGER NOT NULL,\n  created_at TEXT NOT NULL,\n  expires_at TEXT NOT NULL\n)"
+    },
+    {
+      "type": "table",
+      "name": "sqlite_sequence",
+      "tbl_name": "sqlite_sequence",
+      "sql": "CREATE TABLE sqlite_sequence(name,seq)"
+    },
+    {
+      "type": "table",
+      "name": "summaries",
+      "tbl_name": "summaries",
+      "sql": "CREATE TABLE summaries (\n      meeting_id INTEGER PRIMARY KEY,\n      notes_json TEXT, talktime_json TEXT, model_used TEXT, created_at TEXT\n    , timings_json TEXT)"
+    },
+    {
+      "type": "table",
+      "name": "todo_assignees",
+      "tbl_name": "todo_assignees",
+      "sql": "CREATE TABLE todo_assignees (\n  todo_id INTEGER NOT NULL,\n  user_id TEXT,\n  display_name TEXT NOT NULL\n)"
+    },
+    {
+      "type": "table",
+      "name": "todos",
+      "tbl_name": "todos",
+      "sql": "CREATE TABLE todos (\n      id INTEGER PRIMARY KEY AUTOINCREMENT,\n      guild_id TEXT NOT NULL,\n      meeting_id INTEGER,\n      assignee TEXT,\n      task TEXT NOT NULL,\n      done INTEGER NOT NULL DEFAULT 0,\n      created_at TEXT NOT NULL\n    , source_task TEXT, touched INTEGER NOT NULL DEFAULT 0, deleted_at TEXT)"
+    },
+    {
+      "type": "table",
+      "name": "users",
+      "tbl_name": "users",
+      "sql": "CREATE TABLE users (\n  id INTEGER PRIMARY KEY AUTOINCREMENT,\n  username TEXT NOT NULL UNIQUE,\n  email TEXT,\n  password_hash TEXT NOT NULL,\n  is_admin INTEGER NOT NULL DEFAULT 0,\n  must_change_password INTEGER NOT NULL DEFAULT 0,\n  created_at TEXT NOT NULL\n)"
+    },
+    {
+      "type": "table",
+      "name": "utterances",
+      "tbl_name": "utterances",
+      "sql": "CREATE TABLE utterances (\n  id INTEGER PRIMARY KEY AUTOINCREMENT,\n  meeting_id INTEGER, user_id TEXT, display_name TEXT,\n  start_ms INTEGER, end_ms INTEGER, text TEXT\n)"
+    },
+    {
+      "type": "table",
+      "name": "utterances_fts",
+      "tbl_name": "utterances_fts",
+      "sql": "CREATE VIRTUAL TABLE utterances_fts USING fts5(\n  text, meeting_id UNINDEXED, content='utterances', content_rowid='id'\n)"
+    },
+    {
+      "type": "table",
+      "name": "utterances_fts_config",
+      "tbl_name": "utterances_fts_config",
+      "sql": "CREATE TABLE 'utterances_fts_config'(k PRIMARY KEY, v) WITHOUT ROWID"
+    },
+    {
+      "type": "table",
+      "name": "utterances_fts_data",
+      "tbl_name": "utterances_fts_data",
+      "sql": "CREATE TABLE 'utterances_fts_data'(id INTEGER PRIMARY KEY, block BLOB)"
+    },
+    {
+      "type": "table",
+      "name": "utterances_fts_docsize",
+      "tbl_name": "utterances_fts_docsize",
+      "sql": "CREATE TABLE 'utterances_fts_docsize'(id INTEGER PRIMARY KEY, sz BLOB)"
+    },
+    {
+      "type": "table",
+      "name": "utterances_fts_idx",
+      "tbl_name": "utterances_fts_idx",
+      "sql": "CREATE TABLE 'utterances_fts_idx'(segid, term, pgno, PRIMARY KEY(segid, term)) WITHOUT ROWID"
+    },
+    {
+      "type": "trigger",
+      "name": "utterances_ad",
+      "tbl_name": "utterances",
+      "sql": "CREATE TRIGGER utterances_ad AFTER DELETE ON utterances BEGIN\n  INSERT INTO utterances_fts(utterances_fts, rowid, text, meeting_id) VALUES ('delete', old.id, old.text, old.meeting_id);\nEND"
+    },
+    {
+      "type": "trigger",
+      "name": "utterances_ai",
+      "tbl_name": "utterances",
+      "sql": "CREATE TRIGGER utterances_ai AFTER INSERT ON utterances BEGIN\n  INSERT INTO utterances_fts(rowid, text, meeting_id) VALUES (new.id, new.text, new.meeting_id);\nEND"
+    }
+  ],
+  "interruptedSchema": [
+    {
+      "type": "index",
+      "name": "meetings_guild",
+      "tbl_name": "meetings",
+      "sql": "CREATE INDEX meetings_guild ON meetings(guild_id)"
+    },
+    {
+      "type": "index",
+      "name": "sessions_user",
+      "tbl_name": "sessions",
+      "sql": "CREATE INDEX sessions_user ON sessions(user_id)"
+    },
+    {
+      "type": "index",
+      "name": "sqlite_autoindex_attendees_1",
+      "tbl_name": "attendees",
+      "sql": null
+    },
+    {
+      "type": "index",
+      "name": "sqlite_autoindex_guild_config_1",
+      "tbl_name": "guild_config",
+      "sql": null
+    },
+    {
+      "type": "index",
+      "name": "sqlite_autoindex_guilds_1",
+      "tbl_name": "guilds",
+      "sql": null
+    },
+    {
+      "type": "index",
+      "name": "sqlite_autoindex_sessions_1",
+      "tbl_name": "sessions",
+      "sql": null
+    },
+    {
+      "type": "index",
+      "name": "sqlite_autoindex_users_1",
+      "tbl_name": "users",
+      "sql": null
+    },
+    {
+      "type": "index",
+      "name": "todo_assignees_todo",
+      "tbl_name": "todo_assignees",
+      "sql": "CREATE INDEX todo_assignees_todo ON todo_assignees(todo_id)"
+    },
+    {
+      "type": "index",
+      "name": "todos_dedup",
+      "tbl_name": "todos",
+      "sql": "CREATE UNIQUE INDEX todos_dedup ON todos(meeting_id, COALESCE(assignee, ''), task)"
+    },
+    {
+      "type": "index",
+      "name": "todos_guild",
+      "tbl_name": "todos",
+      "sql": "CREATE INDEX todos_guild ON todos(guild_id)"
+    },
+    {
+      "type": "index",
+      "name": "todos_meeting",
+      "tbl_name": "todos",
+      "sql": "CREATE INDEX todos_meeting ON todos(meeting_id)"
+    },
+    {
+      "type": "index",
+      "name": "utterances_meeting",
+      "tbl_name": "utterances",
+      "sql": "CREATE INDEX utterances_meeting ON utterances(meeting_id)"
+    },
+    {
+      "type": "table",
+      "name": "attendees",
+      "tbl_name": "attendees",
+      "sql": "CREATE TABLE attendees (\n      meeting_id INTEGER, user_id TEXT, display_name TEXT,\n      UNIQUE(meeting_id, user_id)\n    )"
+    },
+    {
+      "type": "table",
+      "name": "guild_config",
+      "tbl_name": "guild_config",
+      "sql": "CREATE TABLE guild_config (\n      guild_id TEXT PRIMARY KEY,\n      summarizer_provider TEXT, summarizer_model TEXT,\n      whisper_model TEXT, notes_channel_id TEXT,\n      use_thread INTEGER, auto_join INTEGER, language TEXT\n    , summary_language TEXT, summary_prompt TEXT, stt_provider TEXT, stt_model TEXT, summarizer_fallback_provider TEXT, summarizer_fallback_model TEXT)"
+    },
+    {
+      "type": "table",
+      "name": "guilds",
+      "tbl_name": "guilds",
+      "sql": "CREATE TABLE guilds (\n  guild_id TEXT PRIMARY KEY,\n  name TEXT,\n  updated_at TEXT\n)"
+    },
+    {
+      "type": "table",
+      "name": "meetings",
+      "tbl_name": "meetings",
+      "sql": "CREATE TABLE meetings (\n      id INTEGER PRIMARY KEY AUTOINCREMENT,\n      guild_id TEXT, channel_id TEXT, channel_name TEXT,\n      started_at TEXT, ended_at TEXT,\n      status TEXT NOT NULL DEFAULT 'recording'\n    , transcription_complete INTEGER)"
+    },
+    {
+      "type": "table",
+      "name": "sessions",
+      "tbl_name": "sessions",
+      "sql": "CREATE TABLE sessions (\n  token TEXT PRIMARY KEY,\n  user_id INTEGER NOT NULL,\n  created_at TEXT NOT NULL,\n  expires_at TEXT NOT NULL\n)"
+    },
+    {
+      "type": "table",
+      "name": "sqlite_sequence",
+      "tbl_name": "sqlite_sequence",
+      "sql": "CREATE TABLE sqlite_sequence(name,seq)"
+    },
+    {
+      "type": "table",
+      "name": "summaries",
+      "tbl_name": "summaries",
+      "sql": "CREATE TABLE summaries (\n      meeting_id INTEGER PRIMARY KEY,\n      notes_json TEXT, talktime_json TEXT, model_used TEXT, created_at TEXT\n    , timings_json TEXT)"
+    },
+    {
+      "type": "table",
+      "name": "todo_assignees",
+      "tbl_name": "todo_assignees",
+      "sql": "CREATE TABLE todo_assignees (todo_id INTEGER NOT NULL, user_id TEXT, display_name TEXT NOT NULL)"
+    },
+    {
+      "type": "table",
+      "name": "todos",
+      "tbl_name": "todos",
+      "sql": "CREATE TABLE todos (\n      id INTEGER PRIMARY KEY AUTOINCREMENT,\n      guild_id TEXT NOT NULL,\n      meeting_id INTEGER,\n      assignee TEXT,\n      task TEXT NOT NULL,\n      done INTEGER NOT NULL DEFAULT 0,\n      created_at TEXT NOT NULL\n    , source_task TEXT, touched INTEGER NOT NULL DEFAULT 0, deleted_at TEXT)"
+    },
+    {
+      "type": "table",
+      "name": "users",
+      "tbl_name": "users",
+      "sql": "CREATE TABLE users (\n  id INTEGER PRIMARY KEY AUTOINCREMENT,\n  username TEXT NOT NULL UNIQUE,\n  email TEXT,\n  password_hash TEXT NOT NULL,\n  is_admin INTEGER NOT NULL DEFAULT 0,\n  must_change_password INTEGER NOT NULL DEFAULT 0,\n  created_at TEXT NOT NULL\n)"
+    },
+    {
+      "type": "table",
+      "name": "utterances",
+      "tbl_name": "utterances",
+      "sql": "CREATE TABLE utterances (\n  id INTEGER PRIMARY KEY AUTOINCREMENT,\n  meeting_id INTEGER, user_id TEXT, display_name TEXT,\n  start_ms INTEGER, end_ms INTEGER, text TEXT\n)"
+    },
+    {
+      "type": "table",
+      "name": "utterances_fts",
+      "tbl_name": "utterances_fts",
+      "sql": "CREATE VIRTUAL TABLE utterances_fts USING fts5(\n  text, meeting_id UNINDEXED, content='utterances', content_rowid='id'\n)"
+    },
+    {
+      "type": "table",
+      "name": "utterances_fts_config",
+      "tbl_name": "utterances_fts_config",
+      "sql": "CREATE TABLE 'utterances_fts_config'(k PRIMARY KEY, v) WITHOUT ROWID"
+    },
+    {
+      "type": "table",
+      "name": "utterances_fts_data",
+      "tbl_name": "utterances_fts_data",
+      "sql": "CREATE TABLE 'utterances_fts_data'(id INTEGER PRIMARY KEY, block BLOB)"
+    },
+    {
+      "type": "table",
+      "name": "utterances_fts_docsize",
+      "tbl_name": "utterances_fts_docsize",
+      "sql": "CREATE TABLE 'utterances_fts_docsize'(id INTEGER PRIMARY KEY, sz BLOB)"
+    },
+    {
+      "type": "table",
+      "name": "utterances_fts_idx",
+      "tbl_name": "utterances_fts_idx",
+      "sql": "CREATE TABLE 'utterances_fts_idx'(segid, term, pgno, PRIMARY KEY(segid, term)) WITHOUT ROWID"
+    },
+    {
+      "type": "trigger",
+      "name": "utterances_ad",
+      "tbl_name": "utterances",
+      "sql": "CREATE TRIGGER utterances_ad AFTER DELETE ON utterances BEGIN\n  INSERT INTO utterances_fts(utterances_fts, rowid, text, meeting_id) VALUES ('delete', old.id, old.text, old.meeting_id);\nEND"
+    },
+    {
+      "type": "trigger",
+      "name": "utterances_ai",
+      "tbl_name": "utterances",
+      "sql": "CREATE TRIGGER utterances_ai AFTER INSERT ON utterances BEGIN\n  INSERT INTO utterances_fts(rowid, text, meeting_id) VALUES (new.id, new.text, new.meeting_id);\nEND"
+    }
+  ],
+  "split": [
+    "Dana",
+    "Dana Reyes",
+    "Guest",
+    "Omar"
+  ],
+  "match": {
+    "userId": "dana",
+    "displayName": "Dana Reyes"
+  },
+  "resolve": [
+    {
+      "userId": "dana",
+      "displayName": "Dana Reyes"
+    },
+    {
+      "userId": null,
+      "displayName": "Guest"
+    },
+    {
+      "userId": "omar",
+      "displayName": "Omar"
+    }
+  ],
+  "fixturePassword": "{{password}}",
+  "userCount": 2,
+  "adminCount": 1,
+  "defaultPassword": true,
+  "users": [
+    {
+      "id": 1,
+      "username": "admin",
+      "email": null,
+      "isAdmin": true,
+      "mustChangePassword": true,
+      "createdAt": "2026-12-09T00:28:42.330Z"
+    },
+    {
+      "id": 2,
+      "username": "fixture",
+      "email": "test@example.invalid",
+      "isAdmin": false,
+      "mustChangePassword": true,
+      "createdAt": "2026-12-09T00:28:42.665Z"
+    }
+  ],
+  "user": {
+    "id": 2,
+    "username": "fixture",
+    "email": "test@example.invalid",
+    "isAdmin": false,
+    "mustChangePassword": true,
+    "createdAt": "2026-12-09T00:28:42.665Z"
+  },
+  "rawUser": {
+    "id": 2,
+    "username": "fixture",
+    "email": "test@example.invalid",
+    "password_hash": "{{passwordHash}}",
+    "is_admin": 0,
+    "must_change_password": 1,
+    "created_at": "2026-12-09T00:28:42.665Z"
+  },
+  "auth": {
+    "id": 2,
+    "username": "fixture",
+    "email": "test@example.invalid",
+    "isAdmin": false,
+    "mustChangePassword": true,
+    "createdAt": "2026-12-09T00:28:42.665Z"
+  },
+  "sessionUser": {
+    "id": 2,
+    "username": "fixture",
+    "email": "test@example.invalid",
+    "isAdmin": false,
+    "mustChangePassword": true,
+    "createdAt": "2026-12-09T00:28:42.665Z"
+  },
+  "settings": {
+    "initial": {
+      "providers": {
+        "gemini": false,
+        "openai": false,
+        "opencode": false,
+        "openrouter": false
+      },
+      "connection": {
+        "discordToken": {
+          "set": false
+        },
+        "discordClientId": {
+          "set": false,
+          "value": ""
+        },
+        "sttUrl": {
+          "set": true,
+          "value": "http://127.0.0.1:8000"
+        }
+      }
+    },
+    "providers": {
+      "gemini": false,
+      "openai": true,
+      "opencode": false,
+      "openrouter": false
+    },
+    "connection": {
+      "discordToken": {
+        "set": true
+      },
+      "discordClientId": {
+        "set": true,
+        "value": "42"
+      },
+      "sttUrl": {
+        "set": true,
+        "value": "http://192.168.1.2:8000/"
+      }
+    },
+    "upsert": "# APP.X=comment\nAPP.X=updated\nOTHER=value",
+    "providerNames": [
+      true,
+      false,
+      true,
+      false
+    ]
+  },
+  "missing": {
+    "meeting": null,
+    "merged": null,
+    "todo": null,
+    "summary": null,
+    "user": null,
+    "rawUser": null,
+    "expired": null,
+    "session": null
+  }
+}

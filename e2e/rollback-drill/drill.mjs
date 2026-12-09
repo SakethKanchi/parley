@@ -4,10 +4,6 @@ import { randomBytes } from 'node:crypto';
 import { copyFileSync, existsSync, mkdirSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
-import { openDb } from '../../src/store/db.js';
-import { setGuildConfig } from '../../src/store/config.js';
-import { installUsers } from '../../src/store/users.js';
-import { seedModern, startedAt } from '../../test/fixtures/store/seed.mjs';
 
 const guild = 'rollback-drill';
 const username = 'rollback-drill';
@@ -17,9 +13,14 @@ const editedTask = 'Check the rollback';
 // is made once here and passed to it by name through the environment.
 const passwordVar = 'PARLEY_DRILL_PASSWORD';
 
-function seed(dbPath) {
+async function seed(dbPath) {
   assert.ok(!existsSync(dbPath), 'Expected a new fixture database');
-  seedModern(dbPath);
+  // The archived Node image supplies its own schema, migrations, and password hashing.
+  const legacyStore = new URL('file:///app/src/');
+  const { openDb } = await import(new URL('store/db.js', legacyStore));
+  const { setGuildConfig } = await import(new URL('store/config.js', legacyStore));
+  const { installUsers } = await import(new URL('store/users.js', legacyStore));
+  const startedAt = '2026-06-12T10:00:00.000Z';
   const db = openDb(dbPath);
   const password = process.env[passwordVar];
   assert.ok(password, `${passwordVar} is required to seed`);
@@ -35,7 +36,7 @@ function seed(dbPath) {
   const pcm = '123456789012345678_1796688000123.pcm';
   const audio = join(dirname(dbPath), 'audio', String(id));
   mkdirSync(audio, { recursive: true });
-  copyFileSync(new URL(`../../test/fixtures/capture-spike/${pcm}`, import.meta.url), join(audio, pcm));
+  copyFileSync(new URL(`./capture-spike/${pcm}`, import.meta.url), join(audio, pcm));
   db.sql.close();
   return id;
 }
@@ -107,10 +108,9 @@ async function run(rustImage, [docker, ...composeArgs]) {
   const worktree = process.cwd();
   const seedOutput = compose([
     'run', '--rm', '--no-deps', '-T', '--entrypoint', 'node', '-e', passwordVar,
-    '-v', `${resolve(worktree, 'src/store')}:/fixture/src/store:ro`,
-    '-v', `${resolve(worktree, 'test/fixtures')}:/fixture/test/fixtures:ro`,
-    '-v', `${resolve(worktree, 'e2e/rollback-drill')}:/fixture/e2e/rollback-drill:ro`,
-    'bot', '/fixture/e2e/rollback-drill/drill.mjs', 'seed', '/data/meetings.db',
+    '-v', `${resolve(worktree, 'e2e/rollback-drill/drill.mjs')}:/fixture/drill.mjs:ro`,
+    '-v', `${resolve(worktree, 'test/fixtures/capture-spike')}:/fixture/capture-spike:ro`,
+    'bot', '/fixture/drill.mjs', 'seed', '/data/meetings.db',
   ], true);
   assert.match(seedOutput, /^[1-9]\d*$/, 'Expected the seeded meeting ID');
   const meetingId = Number(seedOutput);
@@ -166,7 +166,7 @@ async function run(rustImage, [docker, ...composeArgs]) {
 
 const [mode, first, ...rest] = process.argv.slice(2);
 if (mode === 'seed') {
-  console.log(seed(first));
+  console.log(await seed(first));
 } else if (mode === 'run') {
   await run(first, rest);
 } else {

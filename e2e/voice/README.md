@@ -1,18 +1,17 @@
 # Voice e2e suite
 
 Checks the full recording path against a real Discord voice channel. Three
-feeder bots join a test channel and play known speech. The recorder under test
-(the Node bot today, the Rust bot later) records it. The runner then scores the
-transcripts in the recorder's database per speaker: word error rate (WER) and
-words credited to the wrong speaker.
+feeder bots join a test channel and play known speech. The Rust recorder
+writes each speaker's transcript to SQLite. The runner scores word error
+rate (WER) and counts words credited to the wrong speaker.
 
 ```
-npm run e2e:voice                               # every scenario, Node recorder
+npm run e2e:voice                               # every scenario with the parley binary
 npm run e2e:voice -- --scenario fast-rejoin     # one scenario (repeat the flag for more)
 npm run e2e:voice -- --soak                     # only the 30-minute soak
 npm run e2e:voice -- --soak --soak-minutes 12   # a shorter soak (2 rejoins)
 npm run e2e:voice -- --runtime rust             # Rust recorder (E2E_RUST_BIN or target/release/parley)
-npm run e2e:voice -- --runtime rust-capture     # Rust recorder example; Node transcribes its audio
+npm run e2e:voice -- --runtime rust-capture     # recorder example plus the Rust retry pipeline
 npm run e2e:voice -- --runtime rust-capture --keep-audio  # copy PCM before transcription
 npm run e2e:voice -- --repeat 3                 # run the chosen scenarios 3 times
 npm run e2e:voice -- --keep                     # keep the temp data dir for debugging
@@ -30,9 +29,16 @@ words land on the wrong speaker (`--max-wer`, `--max-misattribution` override
 these). Reports and the recorder log go to `e2e/voice/reports/` (gitignored).
 The exit code is non-zero when any scenario fails.
 
-Build the capture-only recorder with `cargo build --release -p voice-capture
---example e2e_recorder`. Its report includes PCM seconds and turn counts per
-speaker. With `--keep-audio`, the runner copies each scenario's tracks to
+Build the default recorder with `cargo build --release --locked -p parley`.
+For capture diagnostics, build the recorder and transcriber examples.
+
+```sh
+cargo build --release --locked -p voice-capture --example e2e_recorder
+cargo build --release --locked -p parley --example e2e_transcribe
+```
+
+Capture diagnostics include PCM seconds and turn counts per speaker. With
+`--keep-audio`, the runner copies each scenario's tracks to
 `e2e/voice/reports/<run>-audio/<scenario>/` before transcription.
 
 ## One-time setup

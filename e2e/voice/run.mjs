@@ -2,9 +2,8 @@
 // Voice e2e runner: starts the recorder under test with the e2e bot token and a
 // throwaway DATA_DIR, plays each scenario through the feeder bots, waits for the
 // meeting to finish processing, and scores the transcripts in its database.
-// Usage: npm run e2e:voice -- [--scenario name ...] [--runtime node|rust-capture|rust] [--soak [--soak-minutes N]] [--repeat N] [--keep-audio]
-// rust-capture runs the Rust recorder example and transcribes its audio with
-// the Node pipeline (e2e/voice/transcribe.mjs), so only capture differs.
+// Usage: npm run e2e:voice -- [--scenario name ...] [--runtime rust|rust-capture] [--soak [--soak-minutes N]] [--repeat N] [--keep-audio]
+// rust-capture runs the recorder example and uses the Rust retry pipeline.
 import { spawn } from 'node:child_process';
 import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync, createWriteStream } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -12,8 +11,6 @@ import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { parseArgs, parseEnv } from 'node:util';
 import { DatabaseSync } from 'node:sqlite';
-import { openDb } from '../../src/store/db.js';
-import { setGuildConfig } from '../../src/store/config.js';
 import { Feeders } from './feeders.mjs';
 import { SCENARIOS, soakScenario, expectedSpeech } from './scenarios.mjs';
 import { scoreMeeting, passes } from './score.mjs';
@@ -26,7 +23,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 const { values: args } = parseArgs({ options: {
   scenario: { type: 'string', multiple: true },
-  runtime: { type: 'string', default: 'node' },
+  runtime: { type: 'string', default: 'rust' },
   soak: { type: 'boolean', default: false },
   'soak-minutes': { type: 'string', default: '30' },
   'max-wer': { type: 'string', default: '0.25' },
@@ -56,7 +53,6 @@ function loadE2eEnv() {
 }
 
 function recorderCommand(runtime) {
-  if (runtime === 'node') return [process.execPath, [join(ROOT, 'src/index.js')]];
   if (runtime === 'rust' || runtime === 'rust-capture') {
     const bin = process.env.E2E_RUST_BIN || join(ROOT, 'target/release', runtime === 'rust' ? 'parley' : 'examples/e2e_recorder');
     if (!existsSync(bin)) throw new Error(`Rust recorder not found at ${bin}; build it or set E2E_RUST_BIN.`);
@@ -65,9 +61,7 @@ function recorderCommand(runtime) {
   throw new Error(`unknown --runtime ${runtime}`);
 }
 
-// Starts the recorder in the empty DATA_DIR. Its cwd is DATA_DIR too, because
-// src/config/env.js loads ./.env with override, and the repo .env holds the
-// production token.
+// A temporary working directory keeps the recorder away from the production .env.
 async function startRecorder({ e2e, dataDir, feederIds, logPath }) {
   const [cmd, cmdArgs] = recorderCommand(args.runtime);
   const env = {
@@ -95,6 +89,19 @@ async function startRecorder({ e2e, dataDir, feederIds, logPath }) {
   return child;
 }
 
+function seedConfig(dbPath, e2e) {
+  const db = new DatabaseSync(dbPath);
+  try {
+    db.exec(readFileSync(join(ROOT, 'crates/store/src/schema.sql'), 'utf8'));
+    db.prepare(`INSERT INTO guild_config
+      (guild_id, auto_join, stt_provider, whisper_model, language, notes_channel_id, summarizer_provider)
+      VALUES (?, 1, 'sidecar', 'base', 'en', ?, 'fake')`)
+      .run(e2e.E2E_GUILD_ID, e2e.E2E_TEXT_CHANNEL_ID || null);
+  } finally {
+    db.close();
+  }
+}
+
 function latestMeeting(dbPath) {
   const db = new DatabaseSync(dbPath, { readOnly: true });
   try { return db.prepare('SELECT id, status, ended_at FROM meetings ORDER BY id DESC LIMIT 1').get(); } finally { db.close(); }
@@ -105,15 +112,19 @@ function utterancesOf(dbPath, meetingId) {
   try { return db.prepare('SELECT user_id, start_ms, text FROM utterances WHERE meeting_id = ?').all(meetingId); } finally { db.close(); }
 }
 
-// Runs the Node pipeline on a meeting a capture-only recorder finished, with the
-// same isolation as the recorder: temp cwd and DATA_DIR, minimal env.
 function transcribeCaptured(meetingId, dataDir) {
+  const bin = join(ROOT, 'target/release/examples/e2e_transcribe');
   return new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, [join(HERE, 'transcribe.mjs'), String(meetingId)], {
-      cwd: dataDir, stdio: 'inherit',
+    // The Rust example reads only the explicit test settings and finds the sidecar in ROOT.
+    const child = spawn(bin, [String(meetingId)], {
+      cwd: ROOT, stdio: 'inherit',
       env: { PATH: process.env.PATH, HOME: process.env.HOME, DATA_DIR: dataDir, STT_URL: 'http://127.0.0.1:8765' },
     });
-    child.on('exit', (code) => (code === 0 ? resolve() : reject(new Error(`transcribe meeting ${meetingId} exited ${code}`))));
+    child.on('error', reject);
+    child.on('exit', (code, signal) => {
+      if (code === 0) resolve();
+      else reject(new Error(`transcribe meeting ${meetingId} exited with ${signal ?? code}`));
+    });
   });
 }
 
@@ -177,6 +188,9 @@ function printTable(results) {
 
 async function main() {
   const e2e = loadE2eEnv();
+  if (args.runtime === 'rust-capture' && !existsSync(join(ROOT, 'target/release/examples/e2e_transcribe'))) {
+    throw new Error('Build the e2e_transcribe example for --runtime rust-capture.');
+  }
   // The sidecar needs about 1.2 GB while transcribing; refuse to start on a
   // machine that is already short, instead of pushing it into the OOM killer.
   const freeMb = parseMemAvailableMb(readFileSync('/proc/meminfo', 'utf8'));
@@ -198,14 +212,7 @@ async function main() {
   const dataDir = mkdtempSync(join(tmpdir(), 'parley-e2e-'));
   const dbPath = join(dataDir, 'meetings.db');
 
-  // Seed the test server's config: auto-join, a fast model, and the fake
-  // summarizer (the suite scores transcripts, so it needs no API key).
-  const db = openDb(dbPath);
-  setGuildConfig(db, e2e.E2E_GUILD_ID, {
-    autoJoin: true, whisperModel: 'base', language: 'en', notesChannelId: e2e.E2E_TEXT_CHANNEL_ID || null,
-    summarizerProvider: 'fake', summarizerFallbackProvider: null,
-  });
-  db.sql.close();
+  seedConfig(dbPath, e2e);
 
   const feeders = new Feeders({ tokens: e2e.feederTokens.slice(0, 3), guildId: e2e.E2E_GUILD_ID,
     channelId: e2e.E2E_VOICE_CHANNEL_ID, clipsDir: join(HERE, 'clips') });

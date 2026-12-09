@@ -619,6 +619,19 @@ fn assignee_names_match_by_unambiguous_user() {
 }
 
 #[test]
+fn verifies_a_hash_written_by_the_node_bot() {
+    // Made by Node's `scryptSync(password, salt, 64)` (the v2.x users.js format), so existing
+    // dashboard logins keep working after an upgrade from the Node bot.
+    let node_hash = concat!(
+        "scrypt$00112233445566778899aabbccddeeff$",
+        "68d5ad2e1599bf8dbb37d69e2f9671a36bedb62eec2cb41df2fc47d62ef8b57b",
+        "93409fb7799d5112e2a9b165c69728f5e296cfdbdf8509729c0de208646db015",
+    );
+    assert!(verify_password("node-format-vector", node_hash));
+    assert!(!verify_password("node-format-vectoR", node_hash));
+}
+
+#[test]
 fn users_passwords_and_sessions() {
     let password = format!("test {:032x} password", rand::random::<u128>());
     let hash = hash_password(&password);

@@ -1,8 +1,4 @@
-use std::{
-    path::Path,
-    process::Command,
-    sync::{Arc, LazyLock},
-};
+use std::sync::{Arc, LazyLock};
 
 use axum::Router;
 use serde_json::json;
@@ -27,23 +23,12 @@ pub(crate) fn test_secret() -> &'static str {
 }
 
 pub(super) fn node_golden(name: &str) -> Value {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let output = root.join(format!(
-        "target/discord-bot/goldens-{name}-{}",
-        std::process::id()
-    ));
-    let status = Command::new("node")
-        .arg(root.join("test/fixtures/discord-bot/generate-goldens"))
-        .arg(&output)
-        .env_clear()
-        .envs(std::env::var_os("PATH").map(|path| ("PATH", path)))
-        .env("DATA_DIR", &output)
-        .env("DOTENV_CONFIG_QUIET", "true")
-        .current_dir(root.join("target"))
-        .status()
-        .expect("run Node Discord bot golden generator");
-    assert!(status.success(), "generate {name} golden");
-    serde_json::from_slice(&std::fs::read(output.join(format!("{name}.json"))).unwrap()).unwrap()
+    let bytes = match name {
+        "commands" => include_str!("../../tests/fixtures/commands.json"),
+        "replies" => include_str!("../../tests/fixtures/replies.json"),
+        _ => panic!("unknown golden {name}"),
+    };
+    serde_json::from_str(bytes).unwrap()
 }
 
 pub(crate) struct LocalServer {

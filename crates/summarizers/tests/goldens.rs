@@ -1,5 +1,3 @@
-use std::{fs, path::Path, process::Command};
-
 use serde_json::Value;
 use summarizers::{
     Error, Meta, SUMMARY_PROMPT, build_ask_prompt, describe_summarizer_error, parse_gemini_notes,
@@ -8,22 +6,7 @@ use summarizers::{
 
 #[test]
 fn matches_node_goldens() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let target = root.join("target/summarizers");
-    fs::create_dir_all(&target).unwrap();
-    let status = Command::new("node")
-        .arg(root.join("test/fixtures/summarizers/generate-goldens"))
-        .arg("--write")
-        .env_clear()
-        .envs(std::env::var_os("PATH").map(|path| ("PATH", path)))
-        .env("DATA_DIR", &target)
-        .env("DOTENV_CONFIG_QUIET", "true")
-        .current_dir(&target)
-        .status()
-        .expect("run Node golden generator");
-    assert!(status.success());
-    let goldens: Value =
-        serde_json::from_slice(&fs::read(target.join("node-goldens.json")).unwrap()).unwrap();
+    let goldens: Value = serde_json::from_str(include_str!("fixtures/node-goldens.json")).unwrap();
 
     assert_eq!(SUMMARY_PROMPT, goldens["prompt"]);
     for language in goldens["languages"].as_array().unwrap() {

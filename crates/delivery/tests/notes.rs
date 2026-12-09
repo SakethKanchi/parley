@@ -1,5 +1,3 @@
-use std::{fs, path::Path, process::Command};
-
 use delivery::{
     DEFAULT_CHUNK_LIMIT, Meeting, RenderMeta, chunk, group_action_items, notes_message,
     render_notes, thread_name,
@@ -183,17 +181,9 @@ fn boundaries_keep_surrogate_pairs_whole() {
 
 #[test]
 fn matches_node_goldens() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let status = Command::new("node")
-        .current_dir(&root)
-        .args(["test/fixtures/delivery/generate.mjs", "--write"])
-        .status()
-        .expect("run Node golden generator");
-    assert!(status.success(), "Node golden generator failed");
+    let cases: Vec<Value> =
+        serde_json::from_str(include_str!("fixtures/node-goldens.json")).unwrap();
 
-    let bytes =
-        fs::read(root.join("target/delivery-goldens.json")).expect("read generated goldens");
-    let cases: Vec<Value> = serde_json::from_slice(&bytes).expect("parse generated goldens");
     for case in cases {
         let name = case["name"].as_str().unwrap();
         let notes = &case["notes"];

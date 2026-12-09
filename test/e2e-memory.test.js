@@ -22,7 +22,7 @@ test('recorder and sidecar RSS are separate, including across idle windows', asy
     writeFileSync(join(proc, String(pid), 'status'), `VmRSS:\t${kb} kB\n`);
     writeFileSync(join(proc, String(pid), 'cmdline'), cmd.replaceAll(' ', '\0'));
   };
-  fake(10, 10, 2048, 'node src/index.js');
+  fake(10, 10, 2048, '/repo/target/release/parley');
   fake(11, 10, 4096, '/repo/stt_sidecar/.venv/bin/python /repo/stt_sidecar/server.py');
   fake(12, 99, 8192, 'unrelated');
   try {

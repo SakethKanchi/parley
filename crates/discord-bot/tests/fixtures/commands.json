@@ -1,0 +1,381 @@
+[
+  {
+    "options": [],
+    "name": "join",
+    "description": "Join your voice channel and start recording",
+    "type": 1
+  },
+  {
+    "options": [],
+    "name": "leave",
+    "description": "Stop recording and leave",
+    "type": 1
+  },
+  {
+    "options": [
+      {
+        "type": 4,
+        "name": "meeting",
+        "description": "Meeting id (default: most recent)",
+        "required": false
+      }
+    ],
+    "name": "summary",
+    "description": "Show notes for a meeting",
+    "type": 1
+  },
+  {
+    "options": [
+      {
+        "type": 4,
+        "name": "meeting",
+        "description": "Meeting id (default: most recent)",
+        "required": false
+      }
+    ],
+    "name": "post",
+    "description": "Post a meeting summary publicly in this channel",
+    "type": 1
+  },
+  {
+    "options": [],
+    "name": "history",
+    "description": "List recent meetings",
+    "type": 1
+  },
+  {
+    "options": [],
+    "name": "status",
+    "description": "Check bot status and current recording",
+    "type": 1
+  },
+  {
+    "options": [
+      {
+        "type": 4,
+        "name": "meeting",
+        "description": "Meeting id (default: most recent)",
+        "required": false
+      }
+    ],
+    "name": "raw",
+    "description": "Dump raw meeting data",
+    "type": 1
+  },
+  {
+    "options": [
+      {
+        "type": 3,
+        "name": "keyword",
+        "description": "Word or phrase",
+        "required": true
+      }
+    ],
+    "name": "search",
+    "description": "Search past meetings",
+    "type": 1
+  },
+  {
+    "options": [
+      {
+        "type": 3,
+        "choices": [
+          {
+            "name": "gemini",
+            "value": "gemini"
+          },
+          {
+            "name": "ollama",
+            "value": "ollama"
+          },
+          {
+            "name": "openai",
+            "value": "openai"
+          },
+          {
+            "name": "opencode",
+            "value": "opencode"
+          },
+          {
+            "name": "openrouter",
+            "value": "openrouter"
+          }
+        ],
+        "name": "provider",
+        "description": "Summarizer provider",
+        "required": false
+      },
+      {
+        "autocomplete": true,
+        "type": 3,
+        "name": "model",
+        "description": "Summarizer model — type to search the provider catalog",
+        "required": false
+      },
+      {
+        "type": 3,
+        "choices": [
+          {
+            "name": "gemini",
+            "value": "gemini"
+          },
+          {
+            "name": "ollama",
+            "value": "ollama"
+          },
+          {
+            "name": "openai",
+            "value": "openai"
+          },
+          {
+            "name": "opencode",
+            "value": "opencode"
+          },
+          {
+            "name": "openrouter",
+            "value": "openrouter"
+          },
+          {
+            "name": "none",
+            "value": "none"
+          }
+        ],
+        "name": "fallback_provider",
+        "description": "Backup summarizer used only if the primary fails",
+        "required": false
+      },
+      {
+        "autocomplete": true,
+        "type": 3,
+        "name": "fallback_model",
+        "description": "Backup summarizer model — type to search the provider catalog",
+        "required": false
+      },
+      {
+        "type": 3,
+        "choices": [
+          {
+            "name": "sidecar",
+            "value": "sidecar"
+          },
+          {
+            "name": "openai",
+            "value": "openai"
+          }
+        ],
+        "name": "stt_provider",
+        "description": "Speech-to-text provider",
+        "required": false
+      },
+      {
+        "type": 3,
+        "choices": [
+          {
+            "name": "tiny",
+            "value": "tiny"
+          },
+          {
+            "name": "base",
+            "value": "base"
+          },
+          {
+            "name": "small",
+            "value": "small"
+          },
+          {
+            "name": "medium",
+            "value": "medium"
+          },
+          {
+            "name": "large-v3",
+            "value": "large-v3"
+          },
+          {
+            "name": "large-v3-turbo",
+            "value": "large-v3-turbo"
+          },
+          {
+            "name": "whisper-1",
+            "value": "whisper-1"
+          },
+          {
+            "name": "gpt-transcribe",
+            "value": "gpt-transcribe"
+          },
+          {
+            "name": "gpt-4o-transcribe",
+            "value": "gpt-4o-transcribe"
+          },
+          {
+            "name": "gpt-4o-mini-transcribe",
+            "value": "gpt-4o-mini-transcribe"
+          }
+        ],
+        "name": "stt_model",
+        "description": "Cloud STT model (OpenAI)",
+        "required": false
+      },
+      {
+        "type": 3,
+        "choices": [
+          {
+            "name": "tiny",
+            "value": "tiny"
+          },
+          {
+            "name": "base",
+            "value": "base"
+          },
+          {
+            "name": "small",
+            "value": "small"
+          },
+          {
+            "name": "medium",
+            "value": "medium"
+          },
+          {
+            "name": "large-v3",
+            "value": "large-v3"
+          },
+          {
+            "name": "large-v3-turbo",
+            "value": "large-v3-turbo"
+          }
+        ],
+        "name": "whisper_model",
+        "description": "Whisper model size (local sidecar)",
+        "required": false
+      },
+      {
+        "channel_types": [
+          0
+        ],
+        "name": "notes_channel",
+        "description": "Where to post notes",
+        "required": false,
+        "type": 7
+      },
+      {
+        "name": "thread",
+        "description": "Post notes in a thread",
+        "required": false,
+        "type": 5
+      },
+      {
+        "name": "autojoin",
+        "description": "Auto-join when 2+ people are in voice",
+        "required": false,
+        "type": 5
+      },
+      {
+        "type": 3,
+        "choices": [
+          {
+            "name": "German",
+            "value": "de"
+          },
+          {
+            "name": "English",
+            "value": "en"
+          },
+          {
+            "name": "Spanish",
+            "value": "es"
+          },
+          {
+            "name": "French",
+            "value": "fr"
+          },
+          {
+            "name": "Italian",
+            "value": "it"
+          },
+          {
+            "name": "Portuguese",
+            "value": "pt"
+          },
+          {
+            "name": "Dutch",
+            "value": "nl"
+          },
+          {
+            "name": "Russian",
+            "value": "ru"
+          },
+          {
+            "name": "Japanese",
+            "value": "ja"
+          },
+          {
+            "name": "Chinese",
+            "value": "zh"
+          },
+          {
+            "name": "Auto-detect",
+            "value": "auto"
+          }
+        ],
+        "name": "language",
+        "description": "Spoken language (pick German to fix DE/EN mixing)",
+        "required": false
+      },
+      {
+        "type": 3,
+        "choices": [
+          {
+            "name": "German",
+            "value": "de"
+          },
+          {
+            "name": "English",
+            "value": "en"
+          },
+          {
+            "name": "Spanish",
+            "value": "es"
+          },
+          {
+            "name": "French",
+            "value": "fr"
+          },
+          {
+            "name": "Italian",
+            "value": "it"
+          },
+          {
+            "name": "Portuguese",
+            "value": "pt"
+          },
+          {
+            "name": "Dutch",
+            "value": "nl"
+          },
+          {
+            "name": "Russian",
+            "value": "ru"
+          },
+          {
+            "name": "Japanese",
+            "value": "ja"
+          },
+          {
+            "name": "Chinese",
+            "value": "zh"
+          },
+          {
+            "name": "Match transcription",
+            "value": "match"
+          }
+        ],
+        "name": "summary_language",
+        "description": "Language for the notes/summary",
+        "required": false
+      }
+    ],
+    "name": "setup",
+    "description": "Configure the bot (admin only)",
+    "default_member_permissions": "32",
+    "type": 1
+  }
+]

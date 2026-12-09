@@ -1,0 +1,89 @@
+{
+  "joinNoVoice": [
+    "❌ Join a voice channel first."
+  ],
+  "joinStarted": [
+    "✅ Recording started."
+  ],
+  "leaveInactive": [
+    "❌ I'm not recording here."
+  ],
+  "statusIdle": [
+    "🟢 Not currently recording.\n\n**Recent meetings:**\n#1 • Ops • 2026-06-04T10:00:00.000Z • done"
+  ],
+  "statusOtherGuild": [
+    "🔴 Recording in <#21> (meeting #2)\n\n**Recent meetings:**\n#1 • Ops • 2026-06-04T10:00:00.000Z • done"
+  ],
+  "joinActive": [
+    "✅ Already recording this channel."
+  ],
+  "leaveStopped": [
+    "✅ Stopped. Processing — notes will post shortly."
+  ],
+  "joinConnectMissing": [
+    "❌ Error: Bot lacks **Connect** permission in this voice channel. Check server roles / channel overrides."
+  ],
+  "joinSpeakMissing": [
+    "❌ Error: Bot lacks **Speak** permission in this voice channel. Check server roles / channel overrides."
+  ],
+  "joinTimeout": [
+    "❌ Error: Voice connection failed: The operation was aborted. Final state was destroyed. Common causes: missing Connect/Speak permission, bot role below channel restrictions, or Discord voice region issues. Try moving the bot role higher in Server Settings → Roles."
+  ],
+  "summaryMissing": [
+    "❌ No summary found."
+  ],
+  "postMissing": [
+    "❌ No summary found."
+  ],
+  "summary": [
+    "# 📝 Launch\n_#Ops · 2026-06-04T10:00:00.000Z_\n\n## TL;DR\nReady to ship.\n\n## Decisions\n- Ship\n\n## Action Items\n_None._\n\n## Talk Time\n- Alice: 100% (3 words)"
+  ],
+  "postThread": [
+    "✅ Posted summary for meeting #1 in thread <#99>."
+  ],
+  "postChannel": [
+    "✅ Posted summary for meeting #1 in this channel."
+  ],
+  "postContents": [
+    "# 📝 Launch\n_#Ops · 2026-06-04T10:00:00.000Z_\n\n## TL;DR\nReady to ship.\n\n## Decisions\n- Ship\n\n## Action Items\n_None._\n\n## Talk Time\n- Alice: 100% (3 words)"
+  ],
+  "history": [
+    "#1 • Ops • 2026-06-04T10:00:00.000Z • done"
+  ],
+  "raw": [
+    "```json\n{\n  \"meeting\": {\n    \"id\": 1,\n    \"guild_id\": \"10\",\n    \"channel_id\": \"20\",\n    \"channel_name\": \"Ops\",\n    \"started_at\": \"2026-06-04T10:00:00.000Z\",\n    \"ended_at\": \"2026-06-04T10:00:00.000Z\",\n    \"status\": \"done\",\n    \"transcription_complete\": null\n  },\n  \"attendees\": [\n    {\n      \"user_id\": \"30\",\n      \"display_name\": \"Alice\"\n    }\n  ],\n  \"utteranceCount\": 1,\n  \"utterances\": [\n    {\n      \"speaker\": \"Alice\",\n      \"start_ms\": 1000,\n      \"end_ms\": 2000,\n      \"text\": \"Ship the plan.\"\n    }\n  ],\n  \"summary\": {\n    \"model\": \"synthetic\",\n    \"created\": \"2026-06-04T10:00:00.000Z\"\n  }\n}\n```"
+  ],
+  "rawMissing": [
+    "❌ No meeting found."
+  ],
+  "search": [
+    "#1 Alice: Ship the plan."
+  ],
+  "searchMissing": [
+    "No matches for \"missing\"."
+  ],
+  "setupInvalid": [
+    "❌ Unknown provider \"invalid\". Use one of: gemini, ollama, openai, opencode, openrouter."
+  ],
+  "setupUpdated": [
+    "✅ Config updated:\n```json\n{\n  \"guildId\": \"10\",\n  \"summarizerProvider\": \"gemini\",\n  \"summarizerModel\": \"gemini-2.5-flash\",\n  \"summarizerFallbackProvider\": null,\n  \"summarizerFallbackModel\": null,\n  \"sttProvider\": \"sidecar\",\n  \"sttModel\": null,\n  \"whisperModel\": \"small\",\n  \"notesChannelId\": null,\n  \"useThread\": true,\n  \"autoJoin\": false,\n  \"language\": \"de\",\n  \"summaryLanguage\": \"en\",\n  \"summaryPrompt\": null\n}\n```"
+  ],
+  "historyEmpty": [
+    "No meetings yet."
+  ],
+  "statusEmpty": [
+    "🟢 Not currently recording."
+  ],
+  "deliveryFailed": [
+    "⚠️ Meeting 1 notes are ready in the dashboard, but I couldn't post them here: Missing Permissions"
+  ],
+  "meetingFailedNode": [
+    "⚠️ Meeting 1 failed: STT unavailable\nThe transcript is saved — an admin can retry with `node scripts/reprocess-meeting.mjs 1`."
+  ],
+  "meetingFailed": [
+    "⚠️ Meeting 1 failed: STT unavailable\nAn admin can retry it from the dashboard: open meeting #1 and press Retry."
+  ],
+  "joinOtherChannel": [
+    "❌ Already recording another channel in this server."
+  ]
+}

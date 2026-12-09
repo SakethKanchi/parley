@@ -9,7 +9,7 @@ fi
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
 has_node_image() {
-  git show "$1:Dockerfile" 2>/dev/null | grep -Fx 'CMD ["node", "src/index.js"]' >/dev/null
+  git show "$1:Dockerfile" 2>/dev/null | grep -F 'CMD ["node", ' >/dev/null
 }
 
 node_commit=

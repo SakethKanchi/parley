@@ -185,15 +185,22 @@ Secrets go in `.env` only (or the dashboard, which writes to `.env`). `/setup` n
 ## Development
 
 ```bash
-npm ci                                    # dependencies for Node parity fixtures
+npm ci                                    # tooling and voice harness dependencies
 cargo test --workspace --locked
-npm test                                  # Node reference and harness tests
+npm test                                  # tooling and voice harness tests
 (cd stt_sidecar && .venv/bin/pip install --require-hashes -r requirements.txt -r requirements-dev.txt && .venv/bin/python -m pytest test_server.py -q)
 ```
 
 The sidecar's `requirements.txt` files are hash-locked. Edit `requirements.in`, `requirements-gpu.in`, or `requirements-dev.in`, then rerun the `uv pip compile` command in the lockfile's header.
 
-`crates/parley` assembles the runtime. `discord-bot` and `voice-capture` handle Discord and recording. `pipeline`, `stt-client`, and `summarizers` process audio and generate notes. `store` manages SQLite and FTS5, `delivery` posts notes, and `web-api` serves the dashboard. `web/` holds the React dashboard, `stt_sidecar/` holds the Python service, and `src/` is the Node reference for parity tests and harnesses.
+`crates/parley` assembles the runtime. `discord-bot` and `voice-capture` handle Discord and recording. `pipeline`, `stt-client`, and `summarizers` process audio and generate notes. `store` manages SQLite and FTS5, `delivery` posts notes, and `web-api` serves the dashboard. `web/` holds the React dashboard, `stt_sidecar/` holds the Python service, and Rust parity tests use frozen fixtures under each crate.
+
+For a local dashboard demo, build Parley and the dashboard, then seed the sample meetings. Run the binary from `demo/` so it loads the demo settings. Leave Discord credentials unset in the environment and `demo/.env` to run the dashboard by itself.
+
+```sh
+node scripts/seed-demo-db.mjs
+(cd demo && DATA_DIR="$PWD" WEB_UI_PORT=3100 ../target/release/parley)
+```
 
 Contributions are welcome. Open an issue for bugs, and keep the Rust, Node, and sidecar checks green in pull requests.
 

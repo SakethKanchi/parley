@@ -19,7 +19,6 @@ target/
 dist/
 build/
 coverage/
-.nyc_output/
 
 # OS/Editor
 .DS_Store
@@ -29,10 +28,6 @@ Thumbs.db
 *.iml
 
 # Audio & generated content
-PCM_Files/
-Summary/
-Transcripts/
-recordings/
 *.wav
 !/crates/stt-client/tests/fixtures/turn.wav
 *.pcm
@@ -47,9 +42,6 @@ __pycache__/
 .venv/
 venv/
 env/
-
-# Vosk models (optional large assets)
-vosk-model*/
 
 # Logs
 logs/

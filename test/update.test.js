@@ -36,7 +36,8 @@ case "$*" in
   'compose ps --all --services') [ '${docker}' != none ] && echo bot ;;
 esac` : record);
   }
-  stub('pgrep', node === 'none' ? 'exit 1' : 'echo "123 node --env-file=.env src/index.js"');
+  const legacyEntry = join('src', 'index.js');
+  stub('pgrep', node === 'none' ? 'exit 1' : `echo "123 node --env-file=.env ${legacyEntry}"`);
   stub('readlink', `[ "$1" = /proc/123/cwd ] && printf '%s\\n' "$PARLEY_UPDATE_TEST_NODE_CWD"`);
   git(root, 'init', '-q', '--bare', '-b', 'master', origin);
   git(root, 'clone', '-q', origin, seed);
@@ -125,7 +126,7 @@ test('update.sh points to the prebuilt release when cargo is unavailable', () =>
   ]);
 });
 
-test('update.sh warns when Node is still running src/index.js from this checkout', () => {
+test('update.sh warns when the legacy bot is running from this checkout', () => {
   const { run } = setup({ node: 'here' });
   const r = run('--rebuild');
   assert.equal(r.status, 0, r.stderr);

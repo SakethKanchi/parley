@@ -1,0 +1,97 @@
+{
+  "initial": {
+    "state": "stopped",
+    "error": null,
+    "running": false,
+    "managed": true,
+    "external": false,
+    "idleStop": true,
+    "url": "http://127.0.0.1:12345",
+    "log": [],
+    "device": null,
+    "compute": null,
+    "model": null,
+    "batchSize": null
+  },
+  "start": {
+    "ok": true,
+    "state": "running",
+    "external": true
+  },
+  "running": {
+    "state": "running",
+    "error": null,
+    "running": true,
+    "managed": true,
+    "external": true,
+    "idleStop": true,
+    "url": "http://127.0.0.1:12345",
+    "log": [],
+    "device": "cuda",
+    "compute": "float16",
+    "model": "small",
+    "batchSize": 8
+  },
+  "stop": {
+    "ok": true,
+    "state": "stopped",
+    "note": "External sidecar left running (not managed by this process)."
+  },
+  "stopped": {
+    "state": "stopped",
+    "error": null,
+    "running": false,
+    "managed": true,
+    "external": false,
+    "idleStop": true,
+    "url": "http://127.0.0.1:12345",
+    "log": [],
+    "device": "cuda",
+    "compute": "float16",
+    "model": "small",
+    "batchSize": 8
+  },
+  "error": {
+    "ok": false,
+    "error": "Local sidecar is not installed (no Python venv). See README \"Set up the Python STT sidecar\"."
+  },
+  "providers": [
+    {
+      "provider": "sidecar",
+      "label": "Local sidecar (faster-whisper)",
+      "models": [
+        "tiny",
+        "base",
+        "small",
+        "medium",
+        "large-v3",
+        "large-v3-turbo"
+      ],
+      "ok": true,
+      "missing": "STT_URL"
+    },
+    {
+      "provider": "openai",
+      "label": "OpenAI (cloud)",
+      "models": [
+        "whisper-1",
+        "gpt-transcribe",
+        "gpt-4o-transcribe",
+        "gpt-4o-mini-transcribe"
+      ],
+      "ok": true,
+      "missing": "OPENAI_API_KEY"
+    }
+  ],
+  "transcript": {
+    "text": "  fake transcript  ",
+    "words": [
+      {
+        "word": " fake",
+        "start": 0.125,
+        "end": 0.5
+      }
+    ],
+    "language": "en"
+  }
+}

@@ -1,0 +1,447 @@
+{
+  "cross": {
+    "id": 4,
+    "source": 5,
+    "removed": 6,
+    "todo": 3,
+    "session": "{{session}}",
+    "expired": "{{expired}}"
+  },
+  "expected": {
+    "meeting": {
+      "id": 4,
+      "guild_id": "cross",
+      "channel_id": "voice",
+      "channel_name": "Node meeting",
+      "started_at": "2026-06-12T10:00:00.000Z",
+      "ended_at": "2026-06-12T10:30:00.000Z",
+      "status": "done",
+      "transcription_complete": 1
+    },
+    "recent": [
+      {
+        "id": 4,
+        "guild_id": "cross",
+        "channel_id": "voice",
+        "channel_name": "Node meeting",
+        "started_at": "2026-06-12T10:00:00.000Z",
+        "ended_at": "2026-06-12T10:30:00.000Z",
+        "status": "done",
+        "transcription_complete": 1,
+        "utterance_count": 2
+      },
+      {
+        "id": 1,
+        "guild_id": "cross",
+        "channel_id": "voice",
+        "channel_name": "Rust meeting",
+        "started_at": "2026-06-12T10:00:00.000Z",
+        "ended_at": "2026-06-12T10:30:00.000Z",
+        "status": "done",
+        "transcription_complete": 1,
+        "utterance_count": 2
+      }
+    ],
+    "orphaned": [],
+    "attendees": [
+      {
+        "meeting_id": 4,
+        "user_id": "ivy",
+        "display_name": "Ivy"
+      },
+      {
+        "meeting_id": 4,
+        "user_id": "jo",
+        "display_name": "Jo"
+      }
+    ],
+    "utterances": [
+      {
+        "id": 5,
+        "meeting_id": 4,
+        "user_id": "ivy",
+        "display_name": "Ivy",
+        "start_ms": 0,
+        "end_ms": 1,
+        "text": "node launch"
+      },
+      {
+        "id": 6,
+        "meeting_id": 4,
+        "user_id": "jo",
+        "display_name": "Jo",
+        "start_ms": 1,
+        "end_ms": 2,
+        "text": "node merged"
+      }
+    ],
+    "search": [
+      {
+        "id": 5,
+        "meeting_id": 4,
+        "user_id": "ivy",
+        "display_name": "Ivy",
+        "start_ms": 0,
+        "end_ms": 1,
+        "text": "node launch",
+        "meeting_started_at": "2026-06-12T10:00:00.000Z",
+        "meeting_channel": "Node meeting",
+        "meeting_title": "Node title"
+      },
+      {
+        "id": 2,
+        "meeting_id": 1,
+        "user_id": null,
+        "display_name": null,
+        "start_ms": 0,
+        "end_ms": 1,
+        "text": "rust launch",
+        "meeting_started_at": "2026-06-12T10:00:00.000Z",
+        "meeting_channel": "Rust meeting",
+        "meeting_title": "Rust title"
+      },
+      {
+        "id": 3,
+        "meeting_id": 1,
+        "user_id": null,
+        "display_name": null,
+        "start_ms": 1,
+        "end_ms": 2,
+        "text": "merged launch",
+        "meeting_started_at": "2026-06-12T10:00:00.000Z",
+        "meeting_channel": "Rust meeting",
+        "meeting_title": "Rust title"
+      }
+    ],
+    "summary": {
+      "meeting_id": 4,
+      "model_used": "node:model",
+      "created_at": "2026-06-12T10:30:00.000Z",
+      "notes": {
+        "title": "Node title"
+      },
+      "talktime": [
+        {
+          "displayName": "Ivy",
+          "ms": 1,
+          "words": 2
+        }
+      ],
+      "timings": {
+        "tracks": 2
+      }
+    },
+    "todos": [
+      {
+        "id": 3,
+        "guild_id": "cross",
+        "meeting_id": 4,
+        "assignee": "Ivy",
+        "task": "node edited",
+        "done": 1,
+        "created_at": "2026-06-12T10:30:00.000Z",
+        "source_task": "node task",
+        "touched": 1,
+        "deleted_at": null,
+        "meeting_title": "Node title",
+        "assignees": [
+          {
+            "userId": "ivy",
+            "name": "Ivy"
+          }
+        ]
+      },
+      {
+        "id": 1,
+        "guild_id": "cross",
+        "meeting_id": 1,
+        "assignee": "Dana",
+        "task": "rust edited",
+        "done": 1,
+        "created_at": "2026-06-12T10:30:00.000Z",
+        "source_task": "rust task",
+        "touched": 1,
+        "deleted_at": null,
+        "meeting_title": "Rust title",
+        "assignees": [
+          {
+            "userId": "dana",
+            "name": "Dana"
+          }
+        ]
+      }
+    ],
+    "open": [],
+    "filtered": [],
+    "unassigned": [],
+    "deleted": [
+      {
+        "id": 4,
+        "guild_id": "cross",
+        "meeting_id": 4,
+        "assignee": null,
+        "task": "node hidden",
+        "done": 0,
+        "created_at": "2026-06-12T10:30:00.000Z",
+        "source_task": "node hidden",
+        "touched": 1,
+        "deleted_at": "2026-12-09T00:28:51.346Z",
+        "meeting_title": "Node title",
+        "assignees": []
+      },
+      {
+        "id": 3,
+        "guild_id": "cross",
+        "meeting_id": 4,
+        "assignee": "Ivy",
+        "task": "node edited",
+        "done": 1,
+        "created_at": "2026-06-12T10:30:00.000Z",
+        "source_task": "node task",
+        "touched": 1,
+        "deleted_at": null,
+        "meeting_title": "Node title",
+        "assignees": [
+          {
+            "userId": "ivy",
+            "name": "Ivy"
+          }
+        ]
+      },
+      {
+        "id": 2,
+        "guild_id": "cross",
+        "meeting_id": 1,
+        "assignee": null,
+        "task": "hide me",
+        "done": 0,
+        "created_at": "2026-06-12T10:30:00.000Z",
+        "source_task": "hide me",
+        "touched": 1,
+        "deleted_at": "2026-12-09T00:28:49.850Z",
+        "meeting_title": "Rust title",
+        "assignees": []
+      },
+      {
+        "id": 1,
+        "guild_id": "cross",
+        "meeting_id": 1,
+        "assignee": "Dana",
+        "task": "rust edited",
+        "done": 1,
+        "created_at": "2026-06-12T10:30:00.000Z",
+        "source_task": "rust task",
+        "touched": 1,
+        "deleted_at": null,
+        "meeting_title": "Rust title",
+        "assignees": [
+          {
+            "userId": "dana",
+            "name": "Dana"
+          }
+        ]
+      }
+    ],
+    "todo": {
+      "id": 1,
+      "guild_id": "cross",
+      "meeting_id": 1,
+      "assignee": "Dana",
+      "task": "rust edited",
+      "done": 1,
+      "created_at": "2026-06-12T10:30:00.000Z",
+      "source_task": "rust task",
+      "touched": 1,
+      "deleted_at": null,
+      "meeting_title": "Rust title",
+      "assignees": [
+        {
+          "userId": "dana",
+          "name": "Dana"
+        }
+      ]
+    },
+    "assignees": [
+      {
+        "assignee": "Dana"
+      },
+      {
+        "assignee": "Ivy"
+      }
+    ],
+    "people": [
+      {
+        "userId": "dana",
+        "name": "Dana"
+      },
+      {
+        "userId": "ivy",
+        "name": "Ivy"
+      },
+      {
+        "userId": "jo",
+        "name": "Jo"
+      },
+      {
+        "userId": "omar",
+        "name": "Omar"
+      }
+    ],
+    "guilds": [
+      {
+        "guild_id": "cross"
+      }
+    ],
+    "guildNames": {},
+    "rich": [
+      {
+        "id": 4,
+        "guild_id": "cross",
+        "channel_id": "voice",
+        "channel_name": "Node meeting",
+        "started_at": "2026-06-12T10:00:00.000Z",
+        "ended_at": "2026-06-12T10:30:00.000Z",
+        "status": "done",
+        "transcription_complete": 1,
+        "utterance_count": 2,
+        "attendee_count": 2,
+        "action_count": 1,
+        "open_action_count": 0,
+        "title": "Node title",
+        "tldr": null,
+        "topic_count": 0,
+        "decision_count": 0,
+        "talktime": [
+          {
+            "displayName": "Ivy",
+            "ms": 1,
+            "words": 2
+          }
+        ],
+        "attendee_names": [
+          "Ivy",
+          "Jo"
+        ],
+        "has_summary": true,
+        "failed": false
+      },
+      {
+        "id": 1,
+        "guild_id": "cross",
+        "channel_id": "voice",
+        "channel_name": "Rust meeting",
+        "started_at": "2026-06-12T10:00:00.000Z",
+        "ended_at": "2026-06-12T10:30:00.000Z",
+        "status": "done",
+        "transcription_complete": 1,
+        "utterance_count": 2,
+        "attendee_count": 2,
+        "action_count": 1,
+        "open_action_count": 0,
+        "title": "Rust title",
+        "tldr": null,
+        "topic_count": 0,
+        "decision_count": 0,
+        "talktime": [],
+        "attendee_names": [
+          "Dana",
+          "Omar"
+        ],
+        "has_summary": true,
+        "failed": false
+      }
+    ],
+    "stats": {
+      "totalMeetings": 2,
+      "doneMeetings": 2,
+      "firstMeeting": "2026-06-12T10:00:00.000Z",
+      "lastMeeting": "2026-06-12T10:00:00.000Z",
+      "totalUtterances": 4,
+      "totalTalkMs": 1,
+      "people": 4,
+      "todos": {
+        "total": 2,
+        "open": 0,
+        "done": 2
+      }
+    },
+    "emptyStats": {
+      "totalMeetings": 0,
+      "doneMeetings": 0,
+      "firstMeeting": null,
+      "lastMeeting": null,
+      "totalUtterances": 0,
+      "totalTalkMs": 0,
+      "people": 0,
+      "todos": {
+        "total": 0,
+        "open": 0,
+        "done": 0
+      }
+    },
+    "leaderboard": [
+      {
+        "userId": "ivy",
+        "displayName": "Ivy",
+        "ms": 1,
+        "words": 2,
+        "meetings": 1
+      }
+    ],
+    "timeline": [
+      {
+        "date": "<day-2>",
+        "count": 0
+      },
+      {
+        "date": "<day-1>",
+        "count": 0
+      },
+      {
+        "date": "<day-0>",
+        "count": 0
+      }
+    ],
+    "config": {
+      "guildId": "cross",
+      "summarizerProvider": "gemini",
+      "summarizerModel": "gemini-2.5-flash",
+      "summarizerFallbackProvider": null,
+      "summarizerFallbackModel": null,
+      "sttProvider": "sidecar",
+      "sttModel": null,
+      "whisperModel": "small",
+      "notesChannelId": null,
+      "useThread": true,
+      "autoJoin": true,
+      "language": "auto",
+      "summaryLanguage": "de",
+      "summaryPrompt": null
+    },
+    "defaults": {
+      "guildId": "missing",
+      "summarizerProvider": "gemini",
+      "summarizerModel": "gemini-2.5-flash",
+      "summarizerFallbackProvider": null,
+      "summarizerFallbackModel": null,
+      "sttProvider": "sidecar",
+      "sttModel": null,
+      "whisperModel": "small",
+      "notesChannelId": null,
+      "useThread": true,
+      "autoJoin": true,
+      "language": "auto",
+      "summaryLanguage": "en",
+      "summaryPrompt": null
+    }
+  },
+  "publicUser": {
+    "id": 3,
+    "username": "node",
+    "email": "node@example.invalid",
+    "isAdmin": false,
+    "mustChangePassword": false,
+    "createdAt": "2026-12-09T00:28:51.400Z"
+  },
+  "password": "{{password}}"
+}

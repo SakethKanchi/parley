@@ -220,17 +220,7 @@ fn available_providers_reflects_which_keys_are_set() {
 
 #[test]
 fn catalog_and_validation_match_node() {
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let output = std::process::Command::new("node")
-        .arg("test/fixtures/setup/record.mjs")
-        .current_dir(&root)
-        .output()
-        .unwrap();
-    assert!(output.status.success(), "Node fixture recorder failed");
-    let fixture: Value = serde_json::from_slice(
-        &std::fs::read(root.join("target/setup-fixtures/expected.json")).unwrap(),
-    )
-    .unwrap();
+    let fixture: Value = serde_json::from_str(include_str!("fixtures/expected.json")).unwrap();
     assert_eq!(json!(setup::COMMAND_CATALOG), fixture["commands"]);
     let mut env = Env::default();
     env.gemini.api_key = Some("synthetic".into());

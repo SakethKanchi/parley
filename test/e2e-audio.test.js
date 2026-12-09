@@ -4,7 +4,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { capturedAudio } from '../e2e/voice/captured-audio.mjs';
-import { pcmName } from '../src/voice/audio.js';
+
+const pcmName = (userId, startMs) => `${userId}_${startMs}.pcm`;
 
 test('groups finalized PCM per speaker and optionally keeps the original files', async (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'parley-e2e-audio-'));

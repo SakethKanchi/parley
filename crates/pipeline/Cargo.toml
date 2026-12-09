@@ -14,8 +14,10 @@ store = { path = "../store" }
 stt-client = { path = "../stt-client" }
 summarizers = { path = "../summarizers" }
 tokio = { version = "1", features = ["fs", "io-util"] }
+tracing = "0.1"
 
 [dev-dependencies]
 async-trait = "0.1"
 axum = { version = "0.8", features = ["multipart"] }
 tokio = { version = "1", features = ["macros", "net", "rt", "sync", "time"] }
+tracing-subscriber = "0.3"

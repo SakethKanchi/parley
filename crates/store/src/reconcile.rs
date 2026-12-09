@@ -38,8 +38,11 @@ pub fn reconcile_on_boot(store: &Store, audio_root: &Path) -> Result<ReconcileRe
             )
         });
         if !keep {
-            let _ = fs::remove_dir_all(entry.path());
-            result.swept_dirs += 1;
+            let path = entry.path();
+            match fs::remove_dir_all(&path) {
+                Ok(()) => result.swept_dirs += 1,
+                Err(error) => eprintln!("[reconcile] could not remove {}: {error}", path.display()),
+            }
         }
     }
     if result.swept_dirs > 0 {

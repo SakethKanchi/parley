@@ -1,10 +1,22 @@
 use std::{fs, path::Path, process::Command};
 
 use delivery::{
-    DEFAULT_CHUNK_LIMIT, Meeting, RenderMeta, chunk, group_action_items, render_notes, thread_name,
+    DEFAULT_CHUNK_LIMIT, Meeting, RenderMeta, chunk, group_action_items, notes_message,
+    render_notes, thread_name,
 };
 use serde_json::{Value, json};
 use serenity::model::id::ChannelId;
+
+#[test]
+fn notes_message_only_allows_user_mentions() {
+    let content = "<@123> <@&456> @everyone @here";
+    let payload = serde_json::to_value(notes_message(content)).unwrap();
+    assert_eq!(
+        payload["allowed_mentions"],
+        json!({"parse":["users"], "users":[], "roles":[]})
+    );
+    assert_eq!(payload["content"], content);
+}
 
 fn launch_notes() -> Value {
     json!({

@@ -736,6 +736,43 @@ fn reconciliation_keeps_retryable_audio() {
     );
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+fn reconciliation_does_not_count_a_failed_directory_removal() {
+    let root = test_dir();
+    let orphan = root.join("999999999");
+    fs::create_dir(&orphan).unwrap();
+    // Linux accepts the parent path, but appending the entry exceeds PATH_MAX.
+    let audio_root = root.join("./".repeat((4094 - root.as_os_str().len()) / 2));
+    assert_eq!(fs::read_dir(&audio_root).unwrap().count(), 1);
+    let store = Store::open(":memory:").unwrap();
+
+    let result = reconcile_on_boot(&store, &audio_root).unwrap();
+    assert_eq!(result.swept_dirs, 0);
+    assert!(orphan.is_dir());
+    fs::remove_dir(orphan).unwrap();
+    fs::remove_dir(root).unwrap();
+}
+
+#[test]
+fn replacing_an_env_token_preserves_dollar_patterns() {
+    let path = test_dir().join("fixture-settings.txt");
+    fs::write(&path, "A=1\nDISCORD_TOKEN=previous\nB=2\n").unwrap();
+    let token = "synthetic-$$-$&-$`-$'";
+    set_connection(
+        &mut Settings::default(),
+        &path,
+        &[("discordToken", Some(token))],
+    )
+    .unwrap();
+
+    let contents = fs::read_to_string(&path).unwrap();
+    assert!(
+        contents == format!("A=1\nDISCORD_TOKEN={token}\nB=2\n"),
+        "saved .env value changed"
+    );
+}
+
 #[test]
 fn settings_show_presence_and_validate_before_writing() {
     assert_eq!(

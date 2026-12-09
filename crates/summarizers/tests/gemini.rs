@@ -7,7 +7,7 @@ use summarizers::{Config, Gemini, Meta, Summarizer, get_summarizer};
 #[tokio::test]
 async fn summary_posts_schema_to_plain_model_and_joins_first_candidate_parts() {
     let server = Server::start(|_, _| Reply::json(json!({"candidates":[
-        {"finishReason":"STOP","content":{"parts":[{"text":"{\"tldr\":"},{"text":"\"joined\"}"}]}},
+        {"finishReason":"STOP","content":{"parts":[{"text":"{\"title\":\"Launch\",\"tldr\":"},{"text":"\"joined\"}"}]}},
         {"finishReason":"STOP","content":{"parts":[{"text":"wrong candidate"}]}},
     ]}))).await;
     let adapter = Gemini::new(Some("gemini-test"), &server.env()).unwrap();
@@ -19,6 +19,7 @@ async fn summary_posts_schema_to_plain_model_and_joins_first_candidate_parts() {
         summary_prompt: Some("Custom notes.".into()),
     };
     let out = adapter.summarize("Alice: Ship it.", &meta).await.unwrap();
+    assert_eq!(out.title, "Launch");
     assert_eq!(out.tldr, "joined");
     let calls = server.calls();
     assert_eq!(calls.len(), 1);
@@ -38,6 +39,7 @@ async fn summary_posts_schema_to_plain_model_and_joins_first_candidate_parts() {
                 "responseSchema": {
                     "type": "object",
                     "properties": {
+                        "title": {"type": "string"},
                         "tldr": {"type": "string"},
                         "topics": {"type": "array", "items": {
                             "type": "object",
@@ -55,7 +57,7 @@ async fn summary_posts_schema_to_plain_model_and_joins_first_candidate_parts() {
                             "required": ["task"]
                         }}
                     },
-                    "required": ["tldr", "topics", "decisions", "openQuestions", "actionItems"]
+                    "required": ["title", "tldr", "topics", "decisions", "openQuestions", "actionItems"]
                 }
             },
             "safetySettings": [],

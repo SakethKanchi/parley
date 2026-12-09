@@ -358,7 +358,8 @@ impl Store {
         created_at: Option<&str>,
         timings: Option<&Value>,
     ) -> Result<()> {
-        self.with_connection(|db| {
+        // REPLACE deletes the old row first; the transaction restores it if the insert fails.
+        self.with_connection(|db| transaction(db, |db| {
             db.execute(
                 "INSERT OR REPLACE INTO summaries (meeting_id, notes_json, talktime_json, model_used, timings_json, created_at)
                  VALUES (?, ?, ?, ?, ?, ?)",
@@ -367,7 +368,7 @@ impl Store {
                     created_at.map_or_else(timestamp, str::to_owned)],
             )?;
             Ok(())
-        })
+        }))
     }
 
     pub fn get_summary(&self, meeting_id: i64) -> Result<Option<Summary>> {

@@ -1,7 +1,7 @@
 use anyhow::{Result, anyhow};
 use serde_json::Value;
 use serenity::{
-    builder::{CreateMessage, CreateThread},
+    builder::{CreateAllowedMentions, CreateMessage, CreateThread},
     http::{Http, HttpError},
     model::{channel::ChannelType, id::ChannelId},
 };
@@ -33,6 +33,12 @@ pub fn thread_name(notes: &Value, meeting: &Meeting<'_>) -> String {
         format!("Notes — {} {date}", meeting.channel_name)
     };
     utf16_prefix(&name, 100).0.into()
+}
+
+pub fn notes_message(content: impl Into<String>) -> CreateMessage {
+    CreateMessage::new()
+        .content(content)
+        .allowed_mentions(CreateAllowedMentions::new().all_users(true))
 }
 
 /// Delivers notes in order and returns the channel that received them.
@@ -73,7 +79,7 @@ pub async fn post_notes(
 
     for part in parts {
         target
-            .send_message(http, CreateMessage::new().content(part))
+            .send_message(http, notes_message(part))
             .await
             .map_err(discord_message_error)?;
     }

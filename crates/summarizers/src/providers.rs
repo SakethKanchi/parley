@@ -354,6 +354,7 @@ fn notes_config() -> Value {
         "responseSchema": {
             "type": "object",
             "properties": {
+                "title": {"type": "string"},
                 "tldr": {"type": "string"},
                 "topics": {
                     "type": "array",
@@ -380,7 +381,7 @@ fn notes_config() -> Value {
                     }
                 }
             },
-            "required": ["tldr", "topics", "decisions", "openQuestions", "actionItems"]
+            "required": ["title", "tldr", "topics", "decisions", "openQuestions", "actionItems"]
         }
     })
 }

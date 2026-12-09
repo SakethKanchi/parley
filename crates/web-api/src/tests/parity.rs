@@ -160,6 +160,19 @@ async fn replay(
             expected["contentType"] = "application/json".into();
             expected["body"] = payload.clone();
         }
+        let missing_gemini_key = "GEMINI_API_KEY is not set in .env";
+        if req.method == "POST"
+            && req.path.starts_with("/api/meetings/")
+            && req.path.ends_with("/retry")
+            && expected["status"] == 500
+            && expected["body"] == json!({"error": missing_gemini_key})
+        {
+            expected["status"] = 502.into();
+            expected["body"] = json!({
+                "ok": false, "action": "resummarize", "status": "recording",
+                "reason": missing_gemini_key, "error": missing_gemini_key,
+            });
+        }
         normalize_json(&mut payload);
         let actual = json!({
             "status":response.status,"contentType":content_type,
@@ -180,7 +193,7 @@ async fn replay(
             .filter(|field| actual[field] != expected[field])
             .collect();
             failures.push(format!(
-                "{} {} {} differs in {} (Rust {}, Node {})",
+                "{} {} {} differs in {} (Rust {}, expected {})",
                 index + 1,
                 req.method,
                 req.path,

@@ -139,8 +139,14 @@ fn retry_plan_unrecoverable_when_no_utterances_and_no_audio() {
 }
 
 #[tokio::test]
-async fn retry_meeting_re_summarizes_a_summary_failed_meeting_via_the_fake_provider() {
+async fn retry_resummarizes_and_logs_delivery_failure() {
     let dir = TestDir::new();
+    let log = dir.path().join("retry.log");
+    let subscriber = tracing_subscriber::fmt()
+        .with_ansi(false)
+        .with_writer(fs::File::create(&log).unwrap())
+        .finish();
+    let _guard = tracing::subscriber::set_default(subscriber);
     let (store, id) = seed();
     save_transcript(&store, id, None, "ship on friday");
     set_guild_config(
@@ -149,6 +155,8 @@ async fn retry_meeting_re_summarizes_a_summary_failed_meeting_via_the_fake_provi
         json!({"summarizerProvider": "fake"}).as_object().unwrap(),
     )
     .unwrap();
+    let deliver: &crate::Delivery<'_> =
+        &|_, _, _| Box::pin(async { Err(crate::Error::new("Missing Permissions")) });
 
     let result = retry_meeting(
         &store,
@@ -157,7 +165,7 @@ async fn retry_meeting_re_summarizes_a_summary_failed_meeting_via_the_fake_provi
             data_dir: dir.path(),
             env: &Env::default(),
             stt_env: &SttEnv::default(),
-            deliver: None,
+            deliver: Some(deliver),
         },
     )
     .await
@@ -170,6 +178,10 @@ async fn retry_meeting_re_summarizes_a_summary_failed_meeting_via_the_fake_provi
     let summary = store.get_summary(id).unwrap().unwrap();
     assert_eq!(summary.notes["tldr"], "Fake summary.");
     assert!(summary.timings.is_null());
+    let logs = fs::read_to_string(log).unwrap();
+    assert!(logs.contains("Could not post meeting notes"));
+    assert!(logs.contains(&format!("meeting_id={id}")));
+    assert!(logs.contains("Missing Permissions"));
 }
 
 #[test]
@@ -209,7 +221,7 @@ async fn retry_meeting_missing_meeting_omits_status_and_empty_from_json() {
 }
 
 #[tokio::test]
-async fn retry_meeting_preserves_processing_status_if_summarizer_creation_fails() {
+async fn retry_preserves_status_when_the_summarizer_key_is_missing() {
     let dir = TestDir::new();
     let (store, id) = seed();
     save_transcript(&store, id, None, "existing");
@@ -220,7 +232,7 @@ async fn retry_meeting_preserves_processing_status_if_summarizer_creation_fails(
     )
     .unwrap();
 
-    let error = retry_meeting(
+    let result = retry_meeting(
         &store,
         id,
         RetryOptions {
@@ -231,9 +243,18 @@ async fn retry_meeting_preserves_processing_status_if_summarizer_creation_fails(
         },
     )
     .await
-    .unwrap_err();
-    assert!(error.message.contains("OPENAI_API_KEY"));
-    assert_eq!(store.get_meeting(id).unwrap().unwrap().status, "processing");
+    .unwrap();
+    assert_eq!(
+        json!(result),
+        json!({
+            "ok": false, "action": "resummarize", "status": "summary_failed",
+            "reason": "OPENAI_API_KEY is not set in .env",
+        })
+    );
+    assert_eq!(
+        store.get_meeting(id).unwrap().unwrap().status,
+        "summary_failed"
+    );
 }
 
 #[tokio::test]
@@ -261,6 +282,50 @@ async fn summarize_saved_transcript_replaces_the_summary_without_changing_status
     let summary = store.get_summary(id).unwrap().unwrap();
     assert_eq!(summary.notes["tldr"], "Fake summary.");
     assert!(summary.timings.is_null());
+}
+
+#[tokio::test]
+async fn retry_preserves_the_previous_summary_if_the_insert_fails() {
+    let dir = TestDir::new();
+    let (store, id) = seed();
+    save_transcript(&store, id, Some(true), "already stored");
+    set_guild_config(
+        &store,
+        "g",
+        json!({"summarizerProvider": "fake"}).as_object().unwrap(),
+    )
+    .unwrap();
+    store
+        .save_summary(id, &json!({"tldr":"old"}), &json!([]), None, None, None)
+        .unwrap();
+    store
+        .with_connection(|db| {
+            db.execute_batch(
+                "CREATE TEMP TRIGGER fail_summary_insert AFTER INSERT ON summaries
+                 BEGIN SELECT RAISE(FAIL, 'forced summary write failure'); END;",
+            )?;
+            Ok(())
+        })
+        .unwrap();
+
+    let error = retry_meeting(
+        &store,
+        id,
+        RetryOptions {
+            data_dir: dir.path(),
+            env: &Env::default(),
+            stt_env: &SttEnv::default(),
+            deliver: None,
+        },
+    )
+    .await
+    .unwrap_err();
+    assert!(error.message.contains("forced summary write failure"));
+    assert_eq!(store.get_summary(id).unwrap().unwrap().notes["tldr"], "old");
+    assert_eq!(
+        store.get_meeting(id).unwrap().unwrap().status,
+        "summary_failed"
+    );
 }
 
 #[tokio::test]

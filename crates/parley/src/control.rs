@@ -25,7 +25,6 @@ impl Bot {
                 BotConfig {
                     summarizers: current.summarizers.clone(),
                     stt_url: Some(current.settings.stt_url.clone()),
-                    ..BotConfig::default()
                 }
             }
         });
@@ -39,6 +38,10 @@ impl Bot {
             token: settings.discord_token().to_owned(),
             client_id: settings.discord_client_id.clone(),
         })
+    }
+
+    pub(crate) async fn shutdown(&self) {
+        self.controller.shutdown().await;
     }
 }
 
@@ -174,6 +177,10 @@ impl SidecarControl for Sidecar {
 
     fn managed(&self) -> bool {
         self.0.managed()
+    }
+
+    async fn set_url(&self, url: &str) -> Result<(), String> {
+        self.0.set_url(url).await
     }
 
     async fn start(&self) -> Result<Value, String> {

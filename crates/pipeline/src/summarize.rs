@@ -1,9 +1,7 @@
 use std::collections::HashMap;
 
 use serde::Serialize;
-use store::UtteranceContent;
-
-use crate::is_js_whitespace;
+use store::{UtteranceContent, javascript::is_js_whitespace};
 
 #[derive(Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]

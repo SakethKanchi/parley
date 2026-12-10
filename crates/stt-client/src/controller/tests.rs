@@ -37,7 +37,7 @@ fn local_url() -> String {
 
 fn settings(url: impl Into<String>, idle: Duration) -> Settings {
     Settings {
-        url: url.into(),
+        url: Mutex::new(url.into()),
         python: PYTHON.into(),
         python_args: vec!["-I".into()],
         server: FIXTURE.into(),
@@ -132,6 +132,17 @@ fn default_url_bind_rules_and_idle_unload_setting_match_node() {
 }
 
 #[tokio::test]
+async fn updating_the_url_changes_which_endpoint_the_controller_serves() {
+    let old = "http://127.0.0.1:8000";
+    let new = "http://127.0.0.1:8001";
+    let c = controller(old, Duration::ZERO);
+    c.set_url(new).await.unwrap();
+    assert!(c.serves(new));
+    assert!(!c.serves(old));
+    assert_eq!(c.status()["url"], new);
+}
+
+#[tokio::test]
 async fn start_adopts_an_already_healthy_sidecar_without_spawning() {
     let (url, child) = external_sidecar().await;
     let c = controller(&url, Duration::ZERO);
@@ -213,6 +224,31 @@ async fn stop_kills_a_spawned_child() {
     })
     .await;
     assert_eq!(c.status()["state"], "stopped");
+}
+
+#[tokio::test]
+#[cfg(target_os = "linux")]
+async fn stop_reaps_a_child_that_ignores_sigterm_and_allows_a_restart() {
+    let url = local_url();
+    let mut config = settings(&url, Duration::ZERO);
+    config.python = "/bin/sh".into();
+    config.python_args = vec![
+        "-c".into(),
+        format!("trap '' TERM; exec {PYTHON} -I \"$1\""),
+        "sidecar-test".into(),
+    ];
+    let c = SidecarController::with_settings(config).unwrap();
+    timeout(Duration::from_secs(9), async {
+        c.start().await.unwrap();
+        let pid = c.snapshot.lock().unwrap().child_pid.unwrap();
+        c.stop().await.unwrap();
+        assert!(process_exited(pid));
+        assert!(c.snapshot.lock().unwrap().child_pid.is_none());
+        assert_eq!(c.start().await.unwrap()["state"], "running");
+        assert_ne!(c.snapshot.lock().unwrap().child_pid, Some(pid));
+    })
+    .await
+    .expect("sidecar stopped and restarted within nine seconds");
 }
 
 #[tokio::test]
@@ -588,7 +624,7 @@ async fn real_sidecar_meets_word_error_rate_and_stops_when_idle() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let url = local_url();
     let c = SidecarController::with_settings(Settings {
-        url: url.clone(),
+        url: Mutex::new(url.clone()),
         python: root.join("stt_sidecar/.venv/bin/python"),
         python_args: Vec::new(),
         server: root.join("stt_sidecar/server.py"),

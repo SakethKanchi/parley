@@ -1,4 +1,4 @@
-import ctypes, gc, glob, logging, os, sysconfig, tempfile, threading, time
+import ctypes, gc, glob, logging, os, shutil, sysconfig, tempfile, threading, time
 
 import numpy as np
 from fastapi import FastAPI, UploadFile, File, Form
@@ -6,7 +6,7 @@ from fastapi import FastAPI, UploadFile, File, Form
 log = logging.getLogger("stt_sidecar")
 
 # Device selection (audit B2): STT_DEVICE=auto tries cuda/float16 first and falls
-# back to cpu/int8 on any init failure. Explicit values are used as-is.
+# back to cpu/int8 on any init failure. An explicit device uses its own default.
 STT_DEVICE = os.environ.get("STT_DEVICE", "auto")
 STT_COMPUTE = os.environ.get("STT_COMPUTE", "auto")
 # Batched inference (faster-whisper 1.1+) transcribes a clip's VAD segments in
@@ -69,12 +69,11 @@ def _candidates():
     if _state["device"] is not None:
         # A device already worked once; don't retry cuda on every model rebuild.
         return [(_state["device"], _state["compute"])]
-    if STT_DEVICE != "auto":
-        compute = STT_COMPUTE if STT_COMPUTE != "auto" else "default"
-        return [(STT_DEVICE, compute)]
+    devices = ["cuda", "cpu"] if STT_DEVICE == "auto" else [STT_DEVICE]
+    defaults = {"cuda": "float16", "cpu": "int8"}
     return [
-        ("cuda", STT_COMPUTE if STT_COMPUTE != "auto" else "float16"),
-        ("cpu", STT_COMPUTE if STT_COMPUTE != "auto" else "int8"),
+        (device, STT_COMPUTE if STT_COMPUTE != "auto" else defaults.get(device, "default"))
+        for device in devices
     ]
 
 def get_model(name: str):
@@ -194,7 +193,7 @@ def _transcribe(file, model, language):
     m = get_model(model)
     suffix = os.path.splitext(file.filename or "a.wav")[1] or ".wav"
     with tempfile.NamedTemporaryFile(suffix=suffix, delete=False) as tmp:
-        tmp.write(file.file.read())
+        shutil.copyfileobj(file.file, tmp)
         path = tmp.name
     try:
         lang = None if language == "auto" else language

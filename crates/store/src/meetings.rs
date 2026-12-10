@@ -1,5 +1,6 @@
 use crate::{
-    Error, Result, Store, all, one, placeholders, sql_json, timestamp, transaction, truthy,
+    ActionItem, Error, Result, Store, all, one, placeholders, sql_json, timestamp,
+    todos::replace_auto_todos, transaction, truthy,
 };
 use rusqlite::{Connection, Row, params, params_from_iter};
 use serde::Serialize;
@@ -130,6 +131,25 @@ fn require_inactive_meeting(db: &Connection, id: i64) -> Result<()> {
     if get_meeting(db, id)?.is_some_and(|meeting| meeting.is_active()) {
         return Err(Error::MeetingBusy);
     }
+    Ok(())
+}
+
+fn insert_summary(
+    db: &Connection,
+    meeting_id: i64,
+    notes: &Value,
+    talktime: &Value,
+    model_used: Option<&str>,
+    created_at: Option<&str>,
+    timings: Option<&Value>,
+) -> Result<()> {
+    db.execute(
+        "INSERT OR REPLACE INTO summaries (meeting_id, notes_json, talktime_json, model_used, timings_json, created_at)
+         VALUES (?, ?, ?, ?, ?, ?)",
+        params![meeting_id, notes.to_string(), talktime.to_string(), model_used,
+            timings.filter(|value| truthy(value)).map(Value::to_string),
+            created_at.map_or_else(timestamp, str::to_owned)],
+    )?;
     Ok(())
 }
 
@@ -366,16 +386,37 @@ impl Store {
         timings: Option<&Value>,
     ) -> Result<()> {
         // REPLACE deletes the old row first; the transaction restores it if the insert fails.
-        self.with_connection(|db| transaction(db, |db| {
-            db.execute(
-                "INSERT OR REPLACE INTO summaries (meeting_id, notes_json, talktime_json, model_used, timings_json, created_at)
-                 VALUES (?, ?, ?, ?, ?, ?)",
-                params![meeting_id, notes.to_string(), talktime.to_string(), model_used,
-                    timings.filter(|value| truthy(value)).map(Value::to_string),
-                    created_at.map_or_else(timestamp, str::to_owned)],
-            )?;
-            Ok(())
-        }))
+        self.with_connection(|db| {
+            transaction(db, |db| {
+                insert_summary(
+                    db, meeting_id, notes, talktime, model_used, created_at, timings,
+                )
+            })
+        })
+    }
+
+    pub fn save_summary_with_auto_todos(
+        &self,
+        meeting: &Meeting,
+        notes: &Value,
+        talktime: &Value,
+        model_used: Option<&str>,
+        timings: Option<&Value>,
+        items: &[ActionItem],
+    ) -> Result<()> {
+        self.with_connection(|db| {
+            transaction(db, |db| {
+                insert_summary(db, meeting.id, notes, talktime, model_used, None, timings)?;
+                replace_auto_todos(
+                    db,
+                    meeting.id,
+                    meeting.guild_id.as_deref().unwrap_or_default(),
+                    items,
+                    meeting.started_at.as_deref(),
+                )?;
+                Ok(())
+            })
+        })
     }
 
     pub fn get_summary(&self, meeting_id: i64) -> Result<Option<Summary>> {

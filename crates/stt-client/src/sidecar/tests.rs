@@ -142,6 +142,13 @@ async fn transcribe_file_returns_parsed_body_on_success() {
 }
 
 #[tokio::test]
+async fn transcribe_accepts_a_base_url_with_a_trailing_slash() {
+    let server = Server::start(vec![outcome("heard")], false).await;
+    let client = SidecarTranscriber::new(Some(&format!("{}/", server.url))).unwrap();
+    assert_eq!(transcribe(&client).await.unwrap().text, "heard");
+}
+
+#[tokio::test]
 async fn transcribe_file_retries_once_then_succeeds() {
     let mut server = Server::start(vec![outcome("recovered")], true).await;
     assert_eq!(

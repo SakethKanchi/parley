@@ -336,6 +336,10 @@ impl SidecarControl for FakeSidecar {
         json!({"state":if running {"running"}else{"stopped"},"error":null,"running":running,"managed":true,
             "external":false,"url":"http://127.0.0.1:8000","log":[]})
     }
+    async fn set_url(&self, _url: &str) -> Result<(), String> {
+        self.0.lock().unwrap().push("set_url");
+        Ok(())
+    }
     async fn start(&self) -> Result<Value, String> {
         Ok(self.act("start"))
     }

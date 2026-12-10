@@ -23,6 +23,7 @@ use crate::{
 
 const PASSWORD_MIN: usize = 8;
 const MAX_LOCKOUT_MS: u64 = 15 * 60_000;
+const MAX_LOGIN_ENTRIES: usize = 10_000;
 
 #[derive(Default)]
 pub(crate) struct LoginLimiter(HashMap<String, Entry>);
@@ -33,6 +34,25 @@ struct Entry {
     strikes: u32,
     locked_until: u64,
     last_failure: u64,
+}
+
+#[cfg(test)]
+#[test]
+fn login_rate_limiter_caps_unlocked_entries_and_preserves_lockouts() {
+    let mut limiter = LoginLimiter::default();
+    for _ in 0..5 {
+        limiter.fail("locked".into(), 1);
+    }
+    for i in 0..MAX_LOGIN_ENTRIES + 10 {
+        limiter.fail(i.to_string(), 2 + i as u64);
+    }
+    assert!(limiter.0.len() <= MAX_LOGIN_ENTRIES);
+    assert!(
+        limiter
+            .retry_after("locked", MAX_LOGIN_ENTRIES as u64 + 12)
+            .is_some()
+    );
+    assert!(!limiter.0.contains_key("0"));
 }
 
 impl LoginLimiter {
@@ -59,6 +79,16 @@ impl LoginLimiter {
             entry.failures = 0;
             entry.locked_until = now + (30_000_u64 << entry.strikes.min(5)).min(MAX_LOCKOUT_MS);
             entry.strikes = entry.strikes.saturating_add(1);
+        }
+        if self.0.len() > MAX_LOGIN_ENTRIES
+            && let Some(key) = self
+                .0
+                .iter()
+                .filter(|(_, entry)| entry.locked_until <= now)
+                .min_by_key(|(_, entry)| entry.last_failure)
+                .map(|(key, _)| key.clone())
+        {
+            self.0.remove(&key);
         }
     }
 }
@@ -124,15 +154,17 @@ pub(crate) async fn api_missing(Extension(session): Extension<SessionUser>) -> R
     Err(Error::missing("Not Found"))
 }
 
-pub(crate) fn routes() -> Router<AppState> {
-    let users = Router::new()
+pub(crate) fn users_routes() -> Router<AppState> {
+    Router::new()
         .route("/users", get(list_users).post(create_user))
         .route("/users/{id}/password", post(reset_password))
         .route("/users/{id}", patch(update_user).delete(delete_user))
-        .route_layer(middleware::from_fn(require_admin));
+        .route_layer(middleware::from_fn(require_admin))
+}
+
+pub(crate) fn routes() -> Router<AppState> {
     Router::new()
         .route("/auth/password", post(change_password))
-        .merge(users)
         .route_layer(middleware::from_fn(require_auth))
         .route("/auth/login", post(login))
         .route("/auth/logout", post(logout))

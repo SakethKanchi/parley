@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Voice e2e runner: starts the recorder under test with the e2e bot token and a
 // throwaway DATA_DIR, plays each scenario through the feeder bots, waits for the
-// meeting to finish processing, and scores the transcripts in its database.
+// meetings to finish processing, and scores the transcripts in its database.
 // Usage: npm run e2e:voice -- [--scenario name ...] [--runtime rust|rust-capture] [--soak [--soak-minutes N]] [--repeat N] [--keep-audio]
 // rust-capture runs the recorder example and uses the Rust retry pipeline.
 import { spawn } from 'node:child_process';
@@ -42,6 +42,7 @@ function loadE2eEnv() {
   const required = ['E2E_GUILD_ID', 'E2E_VOICE_CHANNEL_ID', 'E2E_RECORDER_TOKEN', 'E2E_RECORDER_CLIENT_ID', 'E2E_FEEDER_TOKENS'];
   const missing = required.filter((k) => !env[k]);
   if (missing.length) throw new Error(`.env.e2e is missing: ${missing.join(', ')}`);
+  env.channelIds = [env.E2E_VOICE_CHANNEL_ID, env.E2E_VOICE_CHANNEL_2_ID];
   // Never record with the production bot: refuse if the e2e recorder token is the repo's DISCORD_TOKEN.
   const repoEnv = join(ROOT, '.env');
   if (existsSync(repoEnv) && parseEnv(readFileSync(repoEnv, 'utf8')).DISCORD_TOKEN === env.E2E_RECORDER_TOKEN) {
@@ -102,9 +103,16 @@ function seedConfig(dbPath, e2e) {
   }
 }
 
-function latestMeeting(dbPath) {
+function latestMeetingId(dbPath) {
   const db = new DatabaseSync(dbPath, { readOnly: true });
-  try { return db.prepare('SELECT id, status, ended_at FROM meetings ORDER BY id DESC LIMIT 1').get(); } finally { db.close(); }
+  try { return db.prepare('SELECT COALESCE(MAX(id), 0) AS id FROM meetings').get().id; } finally { db.close(); }
+}
+
+function meetingsAfter(dbPath, id) {
+  const db = new DatabaseSync(dbPath, { readOnly: true });
+  try {
+    return db.prepare('SELECT id, channel_id, status, ended_at FROM meetings WHERE id > ? ORDER BY id').all(id);
+  } finally { db.close(); }
 }
 
 function utterancesOf(dbPath, meetingId) {
@@ -129,14 +137,17 @@ function transcribeCaptured(meetingId, dataDir) {
 }
 
 async function runScenario(name, scenario, { feeders, dbPath, dataDir, references, recorder, memory, keepAudioDir }) {
-  const before = latestMeeting(dbPath)?.id ?? 0;
+  const before = latestMeetingId(dbPath);
+  const expected = [...expectedSpeech(scenario, references)];
+  const steps = [...scenario.steps].sort((a, b) => a.at - b.at);
   const healsBefore = recorder.heals;
   memory.scenario = [];
   const t0 = Date.now();
   const plays = [];
-  for (const step of [...scenario.steps].sort((a, b) => a.at - b.at)) {
+  for (const step of steps) {
     await sleep(Math.max(0, t0 + step.at * 1000 - Date.now()));
     if (step.do === 'join') await feeders.join(step.f);
+    else if (step.do === 'move') await feeders.move(step.f, step.channel);
     else if (step.do === 'leave') feeders.leave(step.f);
     else plays.push(feeders.play(step.f, step.seg));
   }
@@ -144,50 +155,98 @@ async function runScenario(name, scenario, { feeders, dbPath, dataDir, reference
 
   // Wait for the recorder to finish transcribing (CPU transcription can take minutes).
   const deadline = Date.now() + 20 * 60_000;
-  let meeting;
-  let audio = new Map();
+  const errors = [];
+  const audio = new Map();
+  const finished = (m) => !['recording', 'processing'].includes(m.status);
+  let meetings;
   for (;;) {
-    meeting = latestMeeting(dbPath);
-    if (meeting && meeting.id > before && !['recording', 'processing'].includes(meeting.status)) break;
-    if (args.runtime === 'rust-capture' && meeting?.id > before && meeting.status === 'processing' && meeting.ended_at) {
-      audio = await capturedAudio(join(dataDir, 'audio', String(meeting.id)), keepAudioDir && join(keepAudioDir, name));
-      await transcribeCaptured(meeting.id, dataDir);
+    meetings = meetingsAfter(dbPath, before);
+    if (meetings.length && meetings.every(finished)) break;
+    if (Date.now() > deadline) {
+      errors.push('Timed out after 20 min waiting for new meetings to finish.');
+      break;
+    }
+    const captured = args.runtime === 'rust-capture' && meetings.find((m) => m.status === 'processing' && m.ended_at);
+    if (captured) {
+      const id = String(captured.id);
+      const keepDir = keepAudioDir && (expected.length > 1 ? join(keepAudioDir, name, id) : join(keepAudioDir, name));
+      audio.set(captured.id, await capturedAudio(join(dataDir, 'audio', id), keepDir));
+      await transcribeCaptured(captured.id, dataDir);
       continue;
     }
-    if (Date.now() > deadline) throw new Error(`${name}: no finished meeting after 20 min (last: ${JSON.stringify(meeting)})`);
     await sleep(2000);
   }
 
-  const expected = expectedSpeech(scenario, references);
-  const speakers = [...expected].map(([f, reference]) => ({ f, userId: feeders.userId(f), reference }));
-  const score = scoreMeeting({ speakers, utterances: utterancesOf(dbPath, meeting.id) });
+  if (meetings.length !== expected.length) {
+    errors.push(`Expected ${expected.length} new meeting(s), found ${meetings.length}.`);
+  }
+  const lastStepTime = t0 + steps.at(-1).at * 1000;
   const unscored = new Set((scenario.unscored || []).map((f) => feeders.userId(f)));
-  const gated = { ...score, perSpeaker: score.perSpeaker.filter((p) => !unscored.has(p.userId)) };
-  const ok = passes(gated, { maxWer: Number(args['max-wer']), maxMisattribution: Number(args['max-misattribution']) });
-  const peak = (k) => Math.round(Math.max(0, ...memory.scenario.map((s) => s[k])));
-  return { name, about: scenario.about, meetingId: meeting.id, status: meeting.status, ok, ...score,
-    heals: recorder.heals - healsBefore, peakRecorderMb: peak('recorderMb'), peakSidecarMb: peak('sidecarMb'),
-    perSpeaker: score.perSpeaker.map((p) => ({
+  const thresholds = { maxWer: Number(args['max-wer']), maxMisattribution: Number(args['max-misattribution']) };
+  const scores = meetings.map((meeting, i) => {
+    const result = { meetingId: meeting.id, status: meeting.status, channelId: meeting.channel_id };
+    if (i >= expected.length) return result;
+    const [channel, speech] = expected[i];
+    const channelId = feeders.channelIds[channel - 1];
+    if (meeting.channel_id !== channelId) {
+      errors.push(`Meeting ${meeting.id} used channel ${meeting.channel_id}, expected ${channelId}.`);
+    }
+    if (i < expected.length - 1 && !(Date.parse(meeting.ended_at) < lastStepTime)) {
+      errors.push(`Meeting ${meeting.id} did not end before the final step.`);
+    }
+    if (!finished(meeting)) return result;
+    const speakers = [...speech].map(([f, reference]) => ({ f, userId: feeders.userId(f), reference }));
+    const score = scoreMeeting({ speakers, utterances: utterancesOf(dbPath, meeting.id) });
+    const gated = { ...score, perSpeaker: score.perSpeaker.filter((p) => !unscored.has(p.userId)) };
+    if (!passes(gated, thresholds)) errors.push(`Meeting ${meeting.id} did not meet the speech thresholds.`);
+    return { ...result, ...score, perSpeaker: score.perSpeaker.map((p) => ({
       ...p,
       feeder: speakers.find((s) => s.userId === p.userId).f,
       gated: !unscored.has(p.userId),
-      ...(args.runtime === 'rust-capture' && (audio.get(p.userId) ?? { pcmSeconds: 0, turns: 0 })),
+      ...(args.runtime === 'rust-capture' && (audio.get(meeting.id)?.get(p.userId) ?? { pcmSeconds: 0, turns: 0 })),
     })) };
+  });
+  const peak = (k) => Math.round(Math.max(0, ...memory.scenario.map((s) => s[k])));
+  return { name, about: scenario.about, ok: errors.length === 0, errors,
+    heals: recorder.heals - healsBefore, peakRecorderMb: peak('recorderMb'), peakSidecarMb: peak('sidecarMb'),
+    ...(expected.length === 1 && scores.length === 1 ? scores[0] : { meetings: scores }) };
 }
 
 function printTable(results) {
   for (const r of results) {
-    console.log(`\n${r.ok ? 'PASS' : 'FAIL'}  ${r.name}: ${r.about} (meeting ${r.meetingId}, ${r.status})`);
-    console.log(`      misattributed words: ${(r.misattributionRate * 100).toFixed(1)}%, heals: ${r.heals}, peak RSS recorder ${r.peakRecorderMb} MB, sidecar ${r.peakSidecarMb} MB`);
-    for (const p of r.perSpeaker) {
-      const audio = p.pcmSeconds === undefined ? '' : `, ${p.pcmSeconds.toFixed(2)} s PCM in ${p.turns} turns`;
-      console.log(`      feeder ${p.feeder}: WER ${(p.wer * 100).toFixed(1)}%, ${p.recordedWords}/${p.referenceWords} words${audio}${p.gated ? '' : ' (not gated)'}`);
+    const single = r.meetings ? '' : ` (meeting ${r.meetingId}, ${r.status})`;
+    console.log(`\n${r.ok ? 'PASS' : 'FAIL'}  ${r.name}: ${r.about}${single}`);
+    const resources = `heals: ${r.heals}, peak RSS recorder ${r.peakRecorderMb} MB, sidecar ${r.peakSidecarMb} MB`;
+    if (r.meetings || !r.perSpeaker) console.log(`      ${resources}`);
+    for (const error of r.errors) console.log(`      ${error}`);
+    for (const m of r.meetings ?? [r]) {
+      if (r.meetings) console.log(`      meeting ${m.meetingId} (${m.status}), channel ${m.channelId}`);
+      if (!m.perSpeaker) continue;
+      console.log(`      misattributed words: ${(m.misattributionRate * 100).toFixed(1)}%${single ? `, ${resources}` : ''}`);
+      for (const p of m.perSpeaker) {
+        const audio = p.pcmSeconds === undefined ? '' : `, ${p.pcmSeconds.toFixed(2)} s PCM in ${p.turns} turns`;
+        console.log(`      feeder ${p.feeder}: WER ${(p.wer * 100).toFixed(1)}%, ${p.recordedWords}/${p.referenceWords} words${audio}${p.gated ? '' : ' (not gated)'}`);
+      }
     }
   }
 }
 
 async function main() {
   const e2e = loadE2eEnv();
+  // --soak alone runs only the soak; add --scenario flags to run others with it.
+  const names = args.scenario?.length ? args.scenario : args.soak ? [] : Object.keys(SCENARIOS);
+  const once = [];
+  for (const name of names) {
+    const scenario = SCENARIOS[name];
+    if (!scenario) throw new Error(`unknown scenario ${name}`);
+    if (scenario.needsChannel2 && !e2e.channelIds[1]) {
+      console.log(`SKIP  ${name}: E2E_VOICE_CHANNEL_2_ID is not set in .env.e2e`);
+    } else {
+      once.push([name, scenario]);
+    }
+  }
+  if (args.soak) once.push(['soak', soakScenario(Number(args['soak-minutes']))]);
+  if (!once.length) return;
   if (args.runtime === 'rust-capture' && !existsSync(join(ROOT, 'target/release/examples/e2e_transcribe'))) {
     throw new Error('Build the e2e_transcribe example for --runtime rust-capture.');
   }
@@ -197,10 +256,6 @@ async function main() {
   if (freeMb < Number(args['min-free-mb'])) {
     throw new Error(`only ${freeMb} MB available, need ${args['min-free-mb']} (--min-free-mb); stop other heavy jobs first`);
   }
-  // --soak alone runs only the soak; add --scenario flags to run others with it.
-  const names = args.scenario?.length ? args.scenario : args.soak ? [] : Object.keys(SCENARIOS);
-  const once = names.map((n) => [n, SCENARIOS[n] ?? (() => { throw new Error(`unknown scenario ${n}`); })()]);
-  if (args.soak) once.push(['soak', soakScenario(Number(args['soak-minutes']))]);
   const repeat = Math.max(1, Number(args.repeat) || 1);
   const scenarios = Array.from({ length: repeat }, (_, i) => once.map(([n, sc]) => [repeat > 1 ? `${n}#${i + 1}` : n, sc])).flat();
 
@@ -215,7 +270,7 @@ async function main() {
   seedConfig(dbPath, e2e);
 
   const feeders = new Feeders({ tokens: e2e.feederTokens.slice(0, 3), guildId: e2e.E2E_GUILD_ID,
-    channelId: e2e.E2E_VOICE_CHANNEL_ID, clipsDir: join(HERE, 'clips') });
+    channelIds: e2e.channelIds, clipsDir: join(HERE, 'clips') });
   const idleMs = Number(args['idle-seconds']) * 1000;
   let recorder, sampler, idleRecorderMb, idleAfterRecorderMb;
   const results = [];

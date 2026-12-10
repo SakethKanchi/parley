@@ -141,12 +141,7 @@ impl Bot {
         input: &Value,
     ) -> std::result::Result<Map<String, Value>, String> {
         let config = (self.config)();
-        setup::validate_setup(
-            input,
-            &config.summarizers,
-            &config.stt(),
-            config.default_stt_provider.as_deref(),
-        )
+        setup::validate_setup(input, &config.summarizers, &config.stt())
     }
 
     pub(crate) async fn deliver(
@@ -332,15 +327,19 @@ impl Bot {
         let bot = self.myself.clone();
         tokio::spawn(async move {
             if let Some(bot) = bot.upgrade() {
-                let name = bot
-                    .manager
-                    .active_channel(guild)
-                    .map(|_| "[REC] Meeting Bot");
-                if let Err(error) = guild.edit_nickname(&bot.gateway.http, name).await {
-                    tracing::warn!(%guild, %error, "Nickname change failed");
-                }
+                bot.set_nickname(guild).await;
             }
         });
+    }
+
+    async fn set_nickname(&self, guild: GuildId) {
+        let name = self
+            .manager
+            .active_channel(guild)
+            .map(|_| "[REC] Meeting Bot");
+        if let Err(error) = guild.edit_nickname(&self.gateway.http, name).await {
+            tracing::warn!(%guild, %error, "Nickname change failed");
+        }
     }
 
     pub(crate) async fn stop(
@@ -369,13 +368,19 @@ impl Bot {
         Ok(stopped)
     }
 
-    pub(crate) async fn stop_all(&self) {
+    pub(crate) async fn stop_all(&self, finalize: bool) {
         let mut accepting = self.accepting_joins.write().await;
         *accepting = false;
         let active = self.manager.list_active();
         join_all(active.into_iter().map(|meeting| async move {
-            if let Err(error) = self.stop_recording((meeting.guild_id, meeting.channel_id), Some(meeting.meeting_id)).await {
-                tracing::error!(meeting_id = meeting.meeting_id, %error, "failed to stop recording");
+            let room = (meeting.guild_id, meeting.channel_id);
+            if finalize {
+                if let Err(error) = self.stop_recording(room, Some(meeting.meeting_id)).await {
+                    tracing::error!(meeting_id = meeting.meeting_id, %error, "failed to stop recording");
+                }
+            } else {
+                self.manager.flush_for_shutdown(room).await;
+                self.set_nickname(meeting.guild_id).await;
             }
         })).await;
     }
@@ -419,42 +424,48 @@ impl Bot {
             return Ok(());
         };
         let old_channel = old.and_then(|state| state.channel_id);
-        let Some(channel) = new.channel_id.or(old_channel) else {
-            return Ok(());
-        };
-        let room = (guild, channel);
-        let count = {
-            let Some(guild) = self.cache().guild(guild) else {
-                return Ok(());
+        for channel in voice_channels_to_check(old_channel, new.channel_id) {
+            let room = (guild, channel);
+            let count = {
+                let Some(guild) = self.cache().guild(guild) else {
+                    return Ok(());
+                };
+                if guild
+                    .channels
+                    .get(&channel)
+                    .is_none_or(|channel| channel.kind != ChannelType::Voice)
+                {
+                    continue;
+                }
+                guild
+                    .voice_states
+                    .keys()
+                    .filter(|&&user| {
+                        person(&guild, channel, user, &self.gateway.speaker_bots).is_some()
+                    })
+                    .count()
             };
-            if guild
-                .channels
-                .get(&channel)
-                .is_none_or(|channel| channel.kind != ChannelType::Voice)
-            {
-                return Ok(());
+            let cfg = get_guild_config(&self.store, &guild.to_string())?;
+            let connected = self.manager.is_active(room);
+            let auto_join = cfg.auto_join.unwrap_or_default();
+            if self.gateway.debug_voice {
+                tracing::info!(%guild, %channel, user = %new.user_id, ?old_channel, new_channel = ?new.channel_id, count, connected, auto_join, "[vSU]");
             }
-            guild
-                .voice_states
-                .keys()
-                .filter(|&&user| {
-                    person(&guild, channel, user, &self.gateway.speaker_bots).is_some()
-                })
-                .count()
-        };
-        let cfg = get_guild_config(&self.store, &guild.to_string())?;
-        let connected = self.manager.is_active(room);
-        let auto_join = cfg.auto_join.unwrap_or_default();
-        if self.gateway.debug_voice {
-            tracing::info!(%guild, %channel, user = %new.user_id, ?old_channel, new_channel = ?new.channel_id, count, connected, auto_join, "[vSU]");
-        }
-        if should_auto_join(count, auto_join, connected) {
-            self.join(room).await?;
-        } else if should_auto_leave(count, connected) {
-            self.stop(room, None).await?;
+            if should_auto_join(count, auto_join, connected) {
+                self.join(room).await?;
+            } else if should_auto_leave(count, connected) {
+                self.stop(room, None).await?;
+            }
         }
         Ok(())
     }
+}
+
+fn voice_channels_to_check(
+    old: Option<ChannelId>,
+    new: Option<ChannelId>,
+) -> impl Iterator<Item = ChannelId> {
+    [old.filter(|_| old != new), new].into_iter().flatten()
 }
 
 pub(crate) fn discord_http(token: &str, application_id: ApplicationId) -> Arc<Http> {
@@ -692,7 +703,6 @@ async fn finalize(
             if let Ok(channel) = target {
                 send_notice(http, channel, replies::meeting_failed(id, reason)).await;
             }
-            // The pipeline owns status changes for the failures handled here.
         }
     }
     Ok(())

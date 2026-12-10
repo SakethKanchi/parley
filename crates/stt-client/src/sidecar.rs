@@ -21,10 +21,7 @@ static CONTROLLER: Mutex<Weak<SidecarController>> = Mutex::new(Weak::new());
 
 /// Register the bot's managed controller for transcribers created by `get_stt`.
 pub fn use_sidecar_lease(controller: Option<&Arc<SidecarController>>) {
-    *CONTROLLER.lock().unwrap() = controller
-        .filter(|controller| controller.managed())
-        .map(Arc::downgrade)
-        .unwrap_or_default();
+    *CONTROLLER.lock().unwrap() = controller.map(Arc::downgrade).unwrap_or_default();
 }
 
 pub(crate) fn http_client() -> Result<Client, reqwest::Error> {
@@ -46,7 +43,7 @@ impl SidecarTranscriber {
         Ok(Self {
             client: http_client()
                 .map_err(|_| SttError::new("STT sidecar: Could not initialize HTTP client."))?,
-            base_url: base_url.to_owned(),
+            base_url: base_url.trim_end_matches('/').to_owned(),
             timeout: TIMEOUT,
         })
     }
@@ -99,14 +96,17 @@ impl Transcriber for SidecarTranscriber {
             .lock()
             .unwrap()
             .upgrade()
-            .filter(|controller| controller.serves(&self.base_url));
+            .filter(|controller| controller.managed() && controller.serves(&self.base_url));
         let _lease = match controller {
             Some(controller) => Some(controller.acquire().await?),
             None => None,
         };
-        let bytes = tokio::fs::read(wav)
-            .await
-            .map_err(|err| SttError::new(format!("STT sidecar: Could not read audio: {err}")))?;
+        let read_audio = || async {
+            tokio::fs::read(wav)
+                .await
+                .map_err(|err| SttError::new(format!("STT sidecar: Could not read audio: {err}")))
+        };
+        let bytes = read_audio().await?;
         let filename = wav
             .file_name()
             .expect("readable file has a name")
@@ -124,13 +124,13 @@ impl Transcriber for SidecarTranscriber {
                 .text("language", language.to_owned())
         };
 
-        let first = self.request(form(bytes.clone())).await;
+        let first = self.request(form(bytes)).await;
         if first
             .as_ref()
             .is_err_and(|err| !err.status().is_some_and(|status| status.is_client_error()))
         {
             tokio::time::sleep(BACKOFF).await;
-            return self.request(form(bytes)).await;
+            return self.request(form(read_audio().await?)).await;
         }
         first
     }

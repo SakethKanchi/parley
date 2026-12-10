@@ -1,10 +1,10 @@
 use futures_util::{StreamExt, stream};
 use pcm_track::Track;
-use store::{UtteranceContent, config::GuildConfig};
+use store::{UtteranceContent, config::GuildConfig, javascript::is_js_whitespace};
 use stt_client::{SttConfig, TranscribeOptions, Transcriber, resolve_stt_model};
 use tokio::fs;
 
-use crate::{Error, Result, convert_pcm_to_wav, is_js_whitespace, pcm_duration_ms};
+use crate::{Error, Result, convert_pcm_to_wav, pcm_duration_ms};
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct TrackFailure {

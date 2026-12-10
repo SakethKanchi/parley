@@ -671,6 +671,34 @@ fn verifies_a_hash_written_by_the_node_bot() {
 }
 
 #[test]
+fn a_session_with_an_invalid_expiry_is_rejected_and_deleted() {
+    let store = Store::open(":memory:").unwrap();
+    store.install_users().unwrap();
+    let session = store.create_session(1, None).unwrap();
+    store
+        .with_connection(|db| {
+            db.execute(
+                "UPDATE sessions SET expires_at = 'garbage' WHERE token = ?",
+                [&session.token],
+            )?;
+            Ok(())
+        })
+        .unwrap();
+    assert!(store.get_session_user(&session.token).unwrap().is_none());
+    store
+        .with_connection(|db| {
+            let count: i64 = db.query_row(
+                "SELECT COUNT(*) FROM sessions WHERE token = ?",
+                [&session.token],
+                |row| row.get(0),
+            )?;
+            assert_eq!(count, 0);
+            Ok(())
+        })
+        .unwrap();
+}
+
+#[test]
 fn users_passwords_and_sessions() {
     let password = format!("test {:032x} password", rand::random::<u128>());
     let hash = hash_password(&password);
@@ -884,6 +912,46 @@ fn saving_a_provider_key_creates_a_private_env_and_preserves_other_lines() {
         fs::read_to_string(&path).unwrap()
             == format!("# Keep\nOPENAI_API_KEY={next_key}\nWEB_UI=1\n")
     );
+}
+
+#[test]
+fn an_invalid_connection_field_leaves_the_entire_patch_unsaved() {
+    let path = test_dir().join(".env");
+    let original = "DISCORD_CLIENT_ID=41\n";
+    fs::write(&path, original).unwrap();
+    let mut settings = Settings::default();
+    settings.discord_client_id = "41".into();
+    let before = json!(connection_status(&settings));
+    let error = set_connection(
+        &mut settings,
+        &path,
+        &[
+            ("discordClientId", Some("42")),
+            ("sttUrl", Some("file:///tmp/stt")),
+        ],
+    )
+    .unwrap_err();
+    assert!(matches!(error, Error::Invalid(_)));
+    assert_eq!(json!(connection_status(&settings)), before);
+    assert!(fs::read_to_string(&path).unwrap() == original);
+}
+
+#[test]
+fn env_updates_reject_unicode_line_breaks_without_writing() {
+    let path = test_dir().join(".env");
+    let original = "WEB_UI=1\n";
+    fs::write(&path, original).unwrap();
+    let mut settings = Settings::default();
+    for separator in ['\u{2028}', '\u{2029}'] {
+        let key = format!("{:032x}{separator}WEB_UI=0", rand::random::<u128>());
+        assert!(matches!(
+            set_provider_key(&mut settings, &path, "openai", &key),
+            Err(crate::Error::Invalid(
+                "Value contains illegal control characters."
+            ))
+        ));
+        assert!(fs::read_to_string(&path).unwrap() == original);
+    }
 }
 
 #[test]

@@ -302,14 +302,6 @@ impl SavedSummary {
                 cfg.summarizer_model.as_deref().unwrap_or_default()
             )
         });
-        store.save_summary(
-            meeting.id,
-            &json!(self.notes),
-            &json!(self.talktime),
-            Some(&model),
-            None,
-            timings,
-        )?;
         let mut items = Vec::new();
         // SQLite's NOT NULL constraints ignore todos for rows missing a guild or start date.
         if meeting.guild_id.is_some() && meeting.started_at.is_some() {
@@ -320,11 +312,13 @@ impl SavedSummary {
                     .filter_map(|item| serde_json::from_value::<ActionItem>(item.clone()).ok()),
             );
         }
-        store.replace_auto_todos(
-            meeting.id,
-            meeting.guild_id.as_deref().unwrap_or_default(),
+        store.save_summary_with_auto_todos(
+            meeting,
+            &json!(self.notes),
+            &json!(self.talktime),
+            Some(&model),
+            timings,
             &items,
-            meeting.started_at.as_deref(),
         )?;
         Ok(())
     }

@@ -39,7 +39,8 @@ cargo build --release --locked -p parley --example e2e_transcribe
 
 Capture diagnostics include PCM seconds and turn counts per speaker. With
 `--keep-audio`, the runner copies each scenario's tracks to
-`e2e/voice/reports/<run>-audio/<scenario>/` before transcription.
+`e2e/voice/reports/<run>-audio/<scenario>/` before transcription, with a meeting
+ID subdirectory for scenarios with multiple meetings.
 
 ## One-time setup
 
@@ -55,6 +56,7 @@ Capture diagnostics include PCM seconds and turn counts per speaker. With
    ```
    E2E_GUILD_ID=<test server id>
    E2E_VOICE_CHANNEL_ID=<test voice channel id>
+   E2E_VOICE_CHANNEL_2_ID=<optional second voice channel id in the same server>
    E2E_TEXT_CHANNEL_ID=<optional notes channel id>
    E2E_RECORDER_TOKEN=<recorder bot token>
    E2E_RECORDER_CLIENT_ID=<recorder application id>
@@ -79,8 +81,13 @@ Capture diagnostics include PCM seconds and turn counts per speaker. With
 ## Scenarios
 
 Defined as data in `scenarios.mjs`: `solo-pair`, `overlap-3`, `late-join`,
-`fast-rejoin` (a known songbird weak spot), `recorder-joins-last`, and the
+`fast-rejoin` (a known songbird weak spot), `recorder-joins-last`, `channel-move`, and the
 optional soak. `npm test` checks every timeline against the clip lengths.
+
+`channel-move` runs by default when `E2E_VOICE_CHANNEL_2_ID` is set and is
+skipped otherwise. Two feeders speak in each channel and move directly between
+them. The runner scores both meetings separately and checks that the first
+ended before the feeders leave the second channel.
 
 Clips are LibriSpeech (CC BY 4.0); see `clips/ATTRIBUTION.md`.
 

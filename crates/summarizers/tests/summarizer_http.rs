@@ -100,6 +100,16 @@ fn openrouter_explains_missing_key() {
 }
 
 #[tokio::test]
+async fn chat_requests_strip_trailing_slashes_from_the_base_url() {
+    let server = Server::start(|_, _| chat("answer")).await;
+    let mut env = server.env();
+    env.openai.base_url.push('/');
+    let adapter = OpenAi::new(None, &env).unwrap();
+    assert_eq!(adapter.ask("Question").await.unwrap(), "answer");
+    assert_eq!(server.calls()[0].uri.path(), "/openai/v1/chat/completions");
+}
+
+#[tokio::test]
 async fn factory_dispatches_ollama_and_openai_compatible_providers() {
     let server = Server::start(|_, call| match call.uri.path() {
         "/api/chat" => Reply::json(json!({"message":{"content":"ollama"}})),

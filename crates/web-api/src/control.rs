@@ -56,6 +56,7 @@ pub trait BotControl: Send + Sync {
 pub trait SidecarControl: Send + Sync {
     fn status(&self) -> Value;
     fn managed(&self) -> bool;
+    async fn set_url(&self, url: &str) -> Result<(), String>;
     async fn start(&self) -> ControlResult;
     async fn stop(&self) -> ControlResult;
     async fn restart(&self) -> ControlResult;

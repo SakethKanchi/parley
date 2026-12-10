@@ -1,5 +1,6 @@
 // Voice e2e scenarios as data. Each step runs `at` seconds after the scenario
-// starts: feeder `f` (1-3) joins, leaves, or plays clip segment `seg` (0-2).
+// starts: feeder `f` (1-3) joins channel 1, moves to another channel, leaves,
+// or plays clip segment `seg` (0-2).
 // Plays don't block, so overlapping plays overlap in the call. The recorder
 // auto-joins once two feeders are in the channel and auto-leaves (ending the
 // meeting) when fewer than two remain.
@@ -8,6 +9,7 @@
 // recorder can't fully hear by design (it started before the recorder joined).
 
 const join = (at, f) => ({ at, f, do: 'join' });
+const move = (at, f, channel) => ({ at, f, do: 'move', channel });
 const leave = (at, f) => ({ at, f, do: 'leave' });
 const play = (at, f, seg) => ({ at, f, do: 'play', seg });
 
@@ -36,6 +38,12 @@ export const SCENARIOS = {
     unscored: [1],
     steps: [join(0, 1), play(1, 1, 0), join(4, 2), play(26, 2, 0), play(51, 1, 1), leave(76, 1), leave(76, 2)],
   },
+  'channel-move': {
+    about: '2 feeders move from the first channel to the second and speak in both',
+    needsChannel2: true,
+    steps: [join(0, 1), join(0.5, 2), play(6, 1, 0), play(31, 2, 0), move(57, 1, 2), move(61, 2, 2),
+      play(68, 1, 1), play(93, 2, 1), leave(120, 1), leave(120, 2)],
+  },
 };
 
 // 30 minutes: feeders take turns through their segments, and every 5 minutes
@@ -54,12 +62,22 @@ export function soakScenario(minutes = 30) {
   return { about: `${minutes}-minute soak with periodic rejoins`, steps: steps.sort((a, b) => a.at - b.at) };
 }
 
-// Text each feeder is expected to have said: its played segments, in order.
+// Expected text by channel, then feeder, in order of play.
 export function expectedSpeech(scenario, references) {
+  const channels = new Map();
   const out = new Map();
-  for (const s of scenario.steps.filter((x) => x.do === 'play')) {
-    const ref = references[`feeder${s.f}-seg${s.seg}.ogg`];
-    out.set(s.f, [out.get(s.f), ref.text].filter(Boolean).join(' '));
+  for (const s of [...scenario.steps].sort((a, b) => a.at - b.at)) {
+    if (s.do === 'join') channels.set(s.f, 1);
+    else if (s.do === 'move') channels.set(s.f, s.channel);
+    else if (s.do === 'leave') channels.delete(s.f);
+    else if (s.do === 'play') {
+      const channel = channels.get(s.f);
+      if (channel === undefined) throw new Error(`feeder ${s.f} plays while not in the call`);
+      if (!out.has(channel)) out.set(channel, new Map());
+      const speakers = out.get(channel);
+      const ref = references[`feeder${s.f}-seg${s.seg}.ogg`];
+      speakers.set(s.f, [speakers.get(s.f), ref.text].filter(Boolean).join(' '));
+    }
   }
   return out;
 }

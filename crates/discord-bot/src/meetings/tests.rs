@@ -84,7 +84,51 @@ fn list_active_returns_plain_session_data_without_voice_handles() {
 }
 
 #[tokio::test]
-async fn stop_finalizes_and_clears_the_active_key() {
+async fn shutdown_flushes_the_recording_and_boot_reconcile_keeps_its_audio() {
+    use std::{
+        fs,
+        io::{BufWriter, Write},
+    };
+
+    let audio = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../target/discord-bot")
+        .join(format!("shutdown-{}", std::process::id()));
+    let (store, mgr) = new_manager(|_, _| panic!("shutdown launched the finalizer"));
+    let id = mgr
+        .start(ROOM, "general".into(), Vec::new(), |id| {
+            let dir = audio.join(id.to_string());
+            fs::create_dir_all(&dir)?;
+            let file = fs::File::create(dir.join("30_0.pcm"))?;
+            let mut writer = BufWriter::new(file);
+            writer.write_all(&[0, 1, 2, 3])?;
+            Ok(Box::new(|| {
+                async move {
+                    drop(writer);
+                    Vec::new()
+                }
+                .boxed()
+            }))
+        })
+        .unwrap();
+    let path = audio.join(id.to_string()).join("30_0.pcm");
+    assert_eq!(fs::metadata(&path).unwrap().len(), 0);
+    mgr.flush_for_shutdown(ROOM).await;
+    assert!(!mgr.is_active(ROOM));
+    assert_eq!(fs::read(&path).unwrap(), [0, 1, 2, 3]);
+    assert_eq!(store.get_meeting(id).unwrap().unwrap().status, "recording");
+
+    let result = store::reconcile::reconcile_on_boot(&store, &audio).unwrap();
+    assert_eq!(result.orphan_meetings, 1);
+    assert_eq!(result.swept_dirs, 0);
+    assert_eq!(
+        store.get_meeting(id).unwrap().unwrap().status,
+        "transcription_failed"
+    );
+    assert!(path.is_file());
+}
+
+#[tokio::test]
+async fn stop_recovers_when_the_finalizer_returns_ok_and_leaves_processing() {
     let (store, mgr) = fixture();
     let id = start(&mgr, ROOM, "x");
     let stopped = mgr.stop(ROOM, None).await.unwrap().unwrap();
@@ -92,6 +136,10 @@ async fn stop_finalizes_and_clears_the_active_key() {
     assert_eq!(stopped.meeting_id, id);
     assert!(!mgr.is_active(ROOM));
     assert!(store.get_meeting(id).unwrap().is_some());
+    assert_eq!(
+        store.get_meeting(id).unwrap().unwrap().status,
+        "transcription_failed"
+    );
 }
 
 #[tokio::test]
@@ -163,7 +211,10 @@ async fn stop_flushes_via_stop_all_before_harvesting_tracks_and_finalizing() {
         .await
         .unwrap()
         .unwrap();
-    assert_eq!(store.get_meeting(id).unwrap().unwrap().status, "processing");
+    assert_eq!(
+        store.get_meeting(id).unwrap().unwrap().status,
+        "transcription_failed"
+    );
 }
 
 fn deferred_manager(fail: bool) -> (Arc<Store>, MeetingManager, tokio::sync::oneshot::Sender<()>) {

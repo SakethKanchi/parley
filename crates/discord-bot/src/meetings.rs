@@ -197,24 +197,32 @@ impl MeetingManager {
             .collect()
     }
 
+    fn take_recording(&self, room: Room, only_meeting: Option<i64>) -> Option<Recording> {
+        let mut sessions = self.sessions.lock().unwrap();
+        if let Some(id) = only_meeting
+            && sessions
+                .active
+                .get(&room)
+                .is_none_or(|rec| rec.session.meeting_id != id)
+        {
+            return None;
+        }
+        sessions.active.remove(&room)
+    }
+
+    pub(crate) async fn flush_for_shutdown(&self, room: Room) {
+        if let Some(recording) = self.take_recording(room, None) {
+            // Boot reconciliation makes the recording retryable and keeps its audio.
+            (recording.flush)().await;
+        }
+    }
+
     pub(crate) async fn stop(
         &self,
         room: Room,
         only_meeting: Option<i64>,
     ) -> Result<Option<Stopped>> {
-        let recording = {
-            let mut sessions = self.sessions.lock().unwrap();
-            if let Some(id) = only_meeting
-                && sessions
-                    .active
-                    .get(&room)
-                    .is_none_or(|rec| rec.session.meeting_id != id)
-            {
-                return Ok(None);
-            }
-            sessions.active.remove(&room)
-        };
-        let Some(Recording { mut session, flush }) = recording else {
+        let Some(Recording { mut session, flush }) = self.take_recording(room, only_meeting) else {
             return Ok(None);
         };
         let meeting_id = session.meeting_id;
@@ -240,11 +248,12 @@ impl MeetingManager {
                     .unwrap_or_else(|_| Err(anyhow!("Meeting finalizer panicked.")));
             if let Err(error) = &result {
                 tracing::error!(meeting_id, %error, "meeting finalizer failed");
-                if store.get_meeting(meeting_id).is_ok_and(|meeting| {
-                    meeting.is_some_and(|meeting| meeting.status == "processing")
-                }) {
-                    let _ = store.set_meeting_status(meeting_id, "transcription_failed", None);
-                }
+            }
+            if store
+                .get_meeting(meeting_id)
+                .is_ok_and(|meeting| meeting.is_some_and(|meeting| meeting.status == "processing"))
+            {
+                let _ = store.set_meeting_status(meeting_id, "transcription_failed", None);
             }
             sessions.lock().unwrap().processing.remove(&meeting_id);
             result

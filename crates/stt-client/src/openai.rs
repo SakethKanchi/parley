@@ -112,9 +112,12 @@ impl Transcriber for OpenAiCompatibleTranscriber {
             .map_err(|_| SttError::new(format!("{}: Invalid API key.", self.label)))?;
         authorization.set_sensitive(true);
 
-        let bytes = tokio::fs::read(wav)
-            .await
-            .map_err(|err| SttError::new(format!("{}: Could not read audio: {err}", self.label)))?;
+        let read_audio = || async {
+            tokio::fs::read(wav).await.map_err(|err| {
+                SttError::new(format!("{}: Could not read audio: {err}", self.label))
+            })
+        };
+        let bytes = read_audio().await?;
         let filename = wav
             .file_name()
             .expect("readable file has a name")
@@ -156,7 +159,7 @@ impl Transcriber for OpenAiCompatibleTranscriber {
         };
 
         let first = self
-            .request(make_form(bytes.clone()), authorization.clone(), key)
+            .request(make_form(bytes), authorization.clone(), key)
             .await;
         if first.as_ref().is_err_and(|err| {
             err.status().is_none_or(|status| {
@@ -167,7 +170,9 @@ impl Transcriber for OpenAiCompatibleTranscriber {
                     )
             })
         }) {
-            return self.request(make_form(bytes), authorization, key).await;
+            return self
+                .request(make_form(read_audio().await?), authorization, key)
+                .await;
         }
         first
     }

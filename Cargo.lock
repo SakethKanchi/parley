@@ -577,9 +577,9 @@ name = "delivery"
 version = "0.1.0"
 dependencies = [
  "anyhow",
- "ryu-js",
  "serde_json",
  "serenity",
+ "store",
  "tokio",
 ]
 
@@ -3302,9 +3302,9 @@ dependencies = [
 name = "setup"
 version = "0.1.0"
 dependencies = [
- "ryu-js",
  "serde",
  "serde_json",
+ "store",
  "stt-client",
  "summarizers",
 ]
@@ -3529,6 +3529,7 @@ dependencies = [
  "chrono",
  "rand 0.9.5",
  "rusqlite",
+ "ryu-js",
  "scrypt",
  "serde",
  "serde_json",
@@ -3626,6 +3627,7 @@ dependencies = [
  "reqwest",
  "serde",
  "serde_json",
+ "store",
  "tokio",
  "tracing",
  "tracing-subscriber",

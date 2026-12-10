@@ -148,24 +148,29 @@ pub fn upsert_env_line(text: &str, key: &str, value: &str) -> String {
 }
 
 fn assert_env_safe(value: &str) -> Result<()> {
-    if value.bytes().any(|byte| byte < 0x20) {
+    if value
+        .chars()
+        .any(|ch| ch < '\u{20}' || matches!(ch, '\u{2028}' | '\u{2029}'))
+    {
         return Err(Error::Invalid("Value contains illegal control characters."));
     }
     Ok(())
 }
 
-fn persist_env(key: &str, value: &str, path: &Path) -> Result<()> {
+fn persist_env(path: &Path, values: &[(&str, &str)]) -> Result<()> {
     let path = match fs::canonicalize(path) {
         Ok(path) => path,
         Err(err) if err.kind() == ErrorKind::NotFound => path.to_owned(),
         Err(err) => return Err(err.into()),
     };
-    let existing = match fs::read_to_string(&path) {
+    let mut text = match fs::read_to_string(&path) {
         Ok(text) => text,
         Err(err) if err.kind() == ErrorKind::NotFound => String::new(),
         Err(err) => return Err(err.into()),
     };
-    let text = upsert_env_line(&existing, key, value);
+    for &(key, value) in values {
+        text = upsert_env_line(&text, key, value);
+    }
     let temp = path.with_file_name(format!(".env-{:032x}.tmp", rand::random::<u128>()));
     let mut options = fs::OpenOptions::new();
     options.write(true).create_new(true);
@@ -207,8 +212,8 @@ pub fn set_provider_key(
     };
     let value = js_trim(value);
     assert_env_safe(value)?;
+    persist_env(env_path, &[(PROVIDER_SECRETS[index].1, value)])?;
     env.provider_keys[index] = value.to_owned();
-    persist_env(PROVIDER_SECRETS[index].1, value, env_path)?;
     Ok(secret_status(env))
 }
 
@@ -217,20 +222,29 @@ pub fn set_connection(
     env_path: &Path,
     patch: &[(&str, Option<&str>)],
 ) -> Result<ConnectionStatus> {
+    let mut values = Vec::new();
     for &(key, value) in patch {
-        let Some((name, var)) = CONNECTION_SETTINGS.iter().find(|(name, _)| *name == key) else {
+        let Some(&(_, var)) = CONNECTION_SETTINGS.iter().find(|(name, _)| *name == key) else {
             continue;
         };
         let value = js_trim(value.unwrap_or_default());
         assert_env_safe(value)?;
-        match *name {
-            "discordToken" => env.discord_token = value.to_owned(),
-            "discordClientId" => env.discord_client_id = value.to_owned(),
-            "sttUrl" => {
-                assert_stt_url_safe(
-                    value,
-                    std::env::var("ALLOW_REMOTE_STT").as_deref() == Ok("1"),
-                )?;
+        if var == "STT_URL" {
+            assert_stt_url_safe(
+                value,
+                std::env::var("ALLOW_REMOTE_STT").as_deref() == Ok("1"),
+            )?;
+        }
+        values.push((var, value));
+    }
+    if !values.is_empty() {
+        persist_env(env_path, &values)?;
+    }
+    for (var, value) in values {
+        match var {
+            "DISCORD_TOKEN" => env.discord_token = value.to_owned(),
+            "DISCORD_CLIENT_ID" => env.discord_client_id = value.to_owned(),
+            "STT_URL" => {
                 env.stt_url = if value.is_empty() {
                     DEFAULT_STT_URL
                 } else {
@@ -240,7 +254,6 @@ pub fn set_connection(
             }
             _ => unreachable!(),
         }
-        persist_env(var, value, env_path)?;
     }
     Ok(connection_status(env))
 }

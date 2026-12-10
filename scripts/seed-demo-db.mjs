@@ -24,7 +24,7 @@ db.prepare('INSERT INTO guilds (guild_id, name, updated_at) VALUES (?, ?, ?)')
 db.prepare(
   `INSERT OR REPLACE INTO guild_config
    (guild_id, summarizer_provider, summarizer_model, whisper_model, use_thread, auto_join, language, summary_language, stt_provider, stt_model)
-   VALUES (?, 'gemini', 'gemini-2.5-flash', 'large-v3-turbo', 1, 1, 'en', 'en', 'local', 'large-v3-turbo')`
+   VALUES (?, 'gemini', 'gemini-2.5-flash', 'large-v3-turbo', 1, 1, 'en', 'en', 'sidecar', 'large-v3-turbo')`
 ).run(GUILD);
 
 // Fictional gaming studio cast — original handles, no trademarks.

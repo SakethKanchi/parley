@@ -367,7 +367,8 @@ impl Store {
             else {
                 return Ok(None);
             };
-            if DateTime::parse_from_rfc3339(&expires).is_ok_and(|expires| expires <= Utc::now()) {
+            if DateTime::parse_from_rfc3339(&expires).map_or(true, |expires| expires <= Utc::now())
+            {
                 delete_session(db, token)?;
                 return Ok(None);
             }

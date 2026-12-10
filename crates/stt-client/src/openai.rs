@@ -205,6 +205,7 @@ fn normalize_with(body: &Value, text: impl Fn(&str) -> String) -> Transcript {
             .as_str()
             .or_else(|| body["languages"][0]["code"].as_str())
             .map(&text),
+        language_probability: None,
     }
 }
 

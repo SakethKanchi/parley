@@ -11,7 +11,8 @@ def make_silent_wav(seconds=1, rate=16000):
     return buf
 
 class FakeModel:
-    def transcribe(self, path, **kwargs):
+    def transcribe(self, audio, **kwargs):
+        self.audio = audio
         seg = type("S", (), {"text": "hello world", "start": 0.0, "end": 1.0,
                              "words": [type("W", (), {"word": "hello", "start": 0.0, "end": 0.5})()]})()
         info = type("I", (), {"language": "en"})()
@@ -30,6 +31,47 @@ def test_transcribe_returns_text(monkeypatch):
     body = r.json()
     assert body["text"] == "hello world"
     assert body["words"][0]["word"] == "hello"
+
+def test_transcribe_passes_16k_wav_samples_without_pyav(monkeypatch):
+    def no_pyav(_):
+        raise AssertionError("16 kHz mono WAV must not go through PyAV")
+    monkeypatch.setattr("server.decode_audio", no_pyav)
+    _state.update(model=FakeModel(), model_name="small")
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as w:
+        w.setnchannels(1); w.setsampwidth(2); w.setframerate(16000)
+        w.writeframes(struct.pack("<3h", 0, 16384, -32768))
+    r = TestClient(app).post("/transcribe", files={"file": ("a.wav", buf.getvalue(), "audio/wav")})
+    assert r.status_code == 200
+    audio = _state["model"].audio
+    assert audio.dtype.name == "float32" and audio.tolist() == [0.0, 0.5, -1.0]
+
+def test_transcribe_resamples_other_formats_via_pyav():
+    # An 8 kHz WAV takes the PyAV path; this fails if PyAV and faster-whisper's
+    # decode_audio drift apart again (av 19 removed an argument it passes).
+    _state.update(model=FakeModel(), model_name="small")
+    r = TestClient(app).post("/transcribe", files={"file": ("a.wav", make_silent_wav(rate=8000), "audio/wav")})
+    assert r.status_code == 200
+    assert abs(len(_state["model"].audio) - 16000) < 400  # 1s resampled to 16 kHz
+
+def test_transcribe_keeps_whole_samples_of_truncated_wav():
+    # Header promises 3 samples, body is cut mid-way through the second one.
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as w:
+        w.setnchannels(1); w.setsampwidth(2); w.setframerate(16000)
+        w.writeframes(struct.pack("<3h", 0, 16384, -32768))
+    _state.update(model=FakeModel(), model_name="small")
+    r = TestClient(app).post("/transcribe", files={"file": ("a.wav", buf.getvalue()[:-3], "audio/wav")})
+    assert r.status_code == 200
+    assert _state["model"].audio.tolist() == [0.0]
+
+def test_transcribe_decodes_headerless_format_by_filename():
+    # Raw s16le has no header; PyAV only knows how to read it from the .sln name.
+    _state.update(model=FakeModel(), model_name="small")
+    raw = struct.pack("<" + "h" * 8000, *([1000] * 8000))  # 1s at 8 kHz
+    r = TestClient(app).post("/transcribe", files={"file": ("a.sln", raw, "application/octet-stream")})
+    assert r.status_code == 200
+    assert abs(len(_state["model"].audio) - 16000) < 400
 
 def reset_state():
     _state.update(model=None, model_name=None, device=None, compute=None)

@@ -1,4 +1,7 @@
 faster-whisper>=1.1.0
+# faster-whisper 1.2.1 calls av.open(metadata_errors=...), which PyAV 19 removed:
+# with av 19 every non-16kHz-WAV upload fails. Lift once faster-whisper supports it.
+av<19
 fastapi>=0.115.0
 uvicorn>=0.32.0
 python-multipart>=0.0.12

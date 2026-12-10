@@ -1,4 +1,7 @@
 // test/api.test.js
+import { mkdtempSync, mkdirSync, writeFileSync, existsSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import express from 'express';
@@ -478,6 +481,38 @@ test('GET /api/meetings/:id/export returns full JSON with all utterances', async
     assert.equal(body.attendees[0], 'Alice');
     assert.equal(body.summary.notes.tldr, 'did stuff');
   } finally { close(); }
+});
+
+test('DELETE /api/meetings/:id/audio removes the audio directory and updates hasAudio', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'parley-api-audio-test-'));
+  const db = openDb(':memory:');
+  const id = db.createMeeting({ guildId: 'g1', channelId: 'c', channelName: 'gen', startedAt: 'now' });
+  const aDir = join(dir, 'audio', String(id));
+  mkdirSync(aDir, { recursive: true });
+  writeFileSync(join(aDir, 'u1_0.pcm'), 'fake');
+
+  const app = express();
+  app.use(express.json());
+  app.use('/api', apiRouter({ db, client: null, env: { dataDir: dir } }));
+  const { base, close } = await listen(app);
+  try {
+    const pre = await (await fetch(`${base}/api/meetings/${id}`)).json();
+    assert.equal(pre.hasAudio, true);
+    assert.equal(pre.pcmCount, 1);
+
+    const del = await fetch(`${base}/api/meetings/${id}/audio`, { method: 'DELETE' });
+    assert.equal(del.status, 200);
+    assert.equal(existsSync(aDir), false);
+
+    const post = await (await fetch(`${base}/api/meetings/${id}`)).json();
+    assert.equal(post.hasAudio, false);
+    assert.equal(post.pcmCount, 0);
+
+    assert.equal((await fetch(`${base}/api/meetings/9999/audio`, { method: 'DELETE' })).status, 404);
+  } finally {
+    close();
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test('GET /api/meetings/:id/export?format=md returns a markdown download', async () => {

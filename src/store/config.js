@@ -13,9 +13,13 @@ export const DEFAULTS = {
   autoJoin: true,
   language: 'auto',
   summaryLanguage: 'en',
+  recordingRetention: 'immediately',
+  summarizerEnabled: true,
+  autoTranscribe: true,
   // null = the built-in SUMMARY_PROMPT (notes.js), resolved at summarize time so
   // prompt improvements reach every server that hasn't written its own.
   summaryPrompt: null,
+  sttPrompt: null,
 };
 
 const COLS = {
@@ -31,7 +35,11 @@ const COLS = {
   autoJoin: 'auto_join',
   language: 'language',
   summaryLanguage: 'summary_language',
+  recordingRetention: 'recording_retention',
+  summarizerEnabled: 'summarizer_enabled',
+  autoTranscribe: 'auto_transcribe',
   summaryPrompt: 'summary_prompt',
+  sttPrompt: 'stt_prompt',
 };
 
 function fromRow(row) {
@@ -48,7 +56,11 @@ function fromRow(row) {
     autoJoin: row.auto_join == null ? DEFAULTS.autoJoin : !!row.auto_join,
     language: row.language ?? DEFAULTS.language,
     summaryLanguage: row.summary_language ?? DEFAULTS.summaryLanguage,
+    recordingRetention: row.recording_retention ?? DEFAULTS.recordingRetention,
+    summarizerEnabled: row.summarizer_enabled == null ? DEFAULTS.summarizerEnabled : !!row.summarizer_enabled,
+    autoTranscribe: row.auto_transcribe == null ? DEFAULTS.autoTranscribe : !!row.auto_transcribe,
     summaryPrompt: row.summary_prompt ?? DEFAULTS.summaryPrompt,
+    sttPrompt: row.stt_prompt ?? DEFAULTS.sttPrompt,
   };
 }
 
@@ -65,8 +77,8 @@ export function setGuildConfig(db, guildId, patch) {
   const merged = { ...current, ...safePatch, guildId };
   db.sql.prepare(
     `INSERT OR REPLACE INTO guild_config
-       (guild_id, summarizer_provider, summarizer_model, summarizer_fallback_provider, summarizer_fallback_model, stt_provider, stt_model, whisper_model, notes_channel_id, use_thread, auto_join, language, summary_language, summary_prompt)
-     VALUES (@guildId, @summarizerProvider, @summarizerModel, @summarizerFallbackProvider, @summarizerFallbackModel, @sttProvider, @sttModel, @whisperModel, @notesChannelId, @useThread, @autoJoin, @language, @summaryLanguage, @summaryPrompt)`
+       (guild_id, summarizer_provider, summarizer_model, summarizer_fallback_provider, summarizer_fallback_model, stt_provider, stt_model, whisper_model, notes_channel_id, use_thread, auto_join, language, summary_language, recording_retention, summarizer_enabled, auto_transcribe, summary_prompt, stt_prompt)
+     VALUES (@guildId, @summarizerProvider, @summarizerModel, @summarizerFallbackProvider, @summarizerFallbackModel, @sttProvider, @sttModel, @whisperModel, @notesChannelId, @useThread, @autoJoin, @language, @summaryLanguage, @recordingRetention, @summarizerEnabled, @autoTranscribe, @summaryPrompt, @sttPrompt)`
   ).run({
     guildId,
     summarizerProvider: merged.summarizerProvider,
@@ -81,7 +93,11 @@ export function setGuildConfig(db, guildId, patch) {
     autoJoin: merged.autoJoin ? 1 : 0,
     language: merged.language,
     summaryLanguage: merged.summaryLanguage,
+    recordingRetention: merged.recordingRetention,
+    summarizerEnabled: merged.summarizerEnabled ? 1 : 0,
+    autoTranscribe: merged.autoTranscribe ? 1 : 0,
     summaryPrompt: merged.summaryPrompt,
+    sttPrompt: merged.sttPrompt,
   });
   return merged;
 }

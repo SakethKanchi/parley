@@ -89,3 +89,19 @@ test('setGuildConfig persists sttProvider + sttModel', () => {
   assert.equal(c.sttModel, 'whisper-1');
   assert.equal(c.whisperModel, DEFAULTS.whisperModel); // sidecar model untouched
 });
+
+test('setGuildConfig persists recordingRetention, summarizerEnabled, autoTranscribe, and sttPrompt', () => {
+  const db = openDb(':memory:');
+  const def = getGuildConfig(db, 'g');
+  assert.equal(def.recordingRetention, 'immediately');
+  assert.equal(def.summarizerEnabled, true);
+  assert.equal(def.autoTranscribe, true);
+  assert.equal(def.sttPrompt, null);
+
+  setGuildConfig(db, 'g', { recordingRetention: '7d', summarizerEnabled: false, autoTranscribe: false, sttPrompt: 'Parley, Discord' });
+  const c = getGuildConfig(db, 'g');
+  assert.equal(c.recordingRetention, '7d');
+  assert.equal(c.summarizerEnabled, false);
+  assert.equal(c.autoTranscribe, false);
+  assert.equal(c.sttPrompt, 'Parley, Discord');
+});

@@ -1,7 +1,8 @@
-import ctypes, gc, glob, logging, os, shutil, sysconfig, tempfile, threading, time
+import ctypes, gc, glob, io, logging, os, sysconfig, threading, time, wave
 
+import av
 import numpy as np
-from fastapi import FastAPI, UploadFile, File, Form
+from fastapi import FastAPI, UploadFile, File, Form, HTTPException
 
 log = logging.getLogger("stt_sidecar")
 
@@ -46,6 +47,7 @@ if STT_DEVICE in ("auto", "cuda"):
     _preload_cuda_libs()
 
 from faster_whisper import WhisperModel, BatchedInferencePipeline  # noqa: E402 (must follow lib preload above)
+from faster_whisper.audio import decode_audio  # noqa: E402
 
 app = FastAPI()
 _state = {"model": None, "model_name": None, "device": None, "compute": None, "batched": None}
@@ -189,35 +191,44 @@ def transcribe(file: UploadFile = File(...), model: str = Form("small"), languag
             _usage["active"] -= 1
             _usage["last_used"] = time.monotonic()
 
-def _transcribe(file, model, language):
-    m = get_model(model)
-    suffix = os.path.splitext(file.filename or "a.wav")[1] or ".wav"
-    with tempfile.NamedTemporaryFile(suffix=suffix, delete=False) as tmp:
-        shutil.copyfileobj(file.file, tmp)
-        path = tmp.name
+def load_audio(data: bytes, filename: str):
+    audio = io.BytesIO(data)
     try:
-        lang = None if language == "auto" else language
-        # Prefer the batched pipeline (parallel VAD segments, 1.7-2.6x faster);
-        # fall back to the plain model when batching is off/unavailable.
-        batched = get_batched(m)
-        if batched is not None:
-            segments, info = batched.transcribe(
-                path, language=lang, word_timestamps=True, batch_size=_resolve_batch_size())
-        else:
-            segments, info = m.transcribe(path, language=lang, word_timestamps=True)
-        words, texts = [], []
-        for seg in segments:
-            texts.append(seg.text)
-            for w in (getattr(seg, "words", None) or []):
-                words.append({"word": w.word, "start": w.start, "end": w.end})
-        return {"text": " ".join(t.strip() for t in texts).strip(),
-                "words": words,
-                "language": getattr(info, "language", language)}
-    finally:
-        try:
-            os.unlink(path)
-        except OSError:
-            pass  # cleanup failure must not mask a transcription error
+        with wave.open(audio) as wav:
+            if (wav.getframerate(), wav.getnchannels(), wav.getsampwidth()) == (16000, 1, 2):
+                raw = wav.readframes(wav.getnframes())
+                return np.frombuffer(raw, np.int16, count=len(raw) // 2).astype(np.float32) / 32768.0
+    except (wave.Error, EOFError):
+        pass
+
+    audio.seek(0)
+    audio.name = filename  # PyAV uses the extension to identify headerless audio.
+    try:
+        return decode_audio(audio)
+    except (av.FFmpegError, IndexError) as err:  # IndexError: the file has no audio stream
+        raise HTTPException(status_code=422, detail="Could not decode audio.") from err
+
+
+def _transcribe(file, model, language):
+    audio = load_audio(file.file.read(), file.filename or "a.wav")
+    m = get_model(model)
+    lang = None if language == "auto" else language
+    # Prefer the batched pipeline (parallel VAD segments, 1.7-2.6x faster);
+    # fall back to the plain model when batching is off/unavailable.
+    batched = get_batched(m)
+    if batched is not None:
+        # Batched mode defaults to without_timestamps=True, which ends every segment at its
+        # padded VAD chunk boundary. Model timestamps keep talk time to actual speech.
+        segments, info = batched.transcribe(
+            audio, language=lang, batch_size=_resolve_batch_size(), without_timestamps=False)
+    else:
+        segments, info = m.transcribe(audio, language=lang)
+    words = [{"word": text, "start": seg.start, "end": seg.end}
+             for seg in segments if (text := seg.text.strip())]
+    return {"text": " ".join(entry["word"] for entry in words).strip(),
+            "words": words,
+            "language": getattr(info, "language", language),
+            "language_probability": getattr(info, "language_probability", None)}
 
 if __name__ == "__main__":
     import uvicorn

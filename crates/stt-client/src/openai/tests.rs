@@ -125,8 +125,10 @@ impl Drop for Server {
 fn normalize_prefers_top_level_words_and_trims_text() {
     let out = normalize(&json!({
         "text": "  hi there ", "words": [{"word": "hi", "start": 0, "end": 0.5}],
-        "segments": [{"text": "ignored", "start": 0, "end": 1}], "language": "en"
+        "segments": [{"text": "ignored", "start": 0, "end": 1}], "language": "en",
+        "language_probability": 0.95,
     }));
+    assert_eq!(out.language_probability, None);
     assert_eq!(
         serde_json::to_value(out).unwrap(),
         json!({

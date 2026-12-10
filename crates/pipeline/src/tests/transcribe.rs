@@ -139,10 +139,16 @@ async fn transcribe_tracks_respects_the_concurrency_limit_max_simultaneous_in_fl
 #[tokio::test]
 async fn transcribe_tracks_defaults_concurrency_to_4_for_openai_and_2_otherwise() {
     let dir = TestDir::new();
-    let tracks = dir.tracks(&["A", "B", "C", "D", "E", "F"]);
     for (provider, expected) in [("openai", 4), ("sidecar", 2)] {
+        let mut tracks = dir.tracks(&["A", "B", "C", "D", "E", "F"]);
+        if provider == "openai" {
+            for track in &mut tracks {
+                track.user_id = 1;
+            }
+        }
         let cfg = GuildConfig {
             stt_provider: Some(provider.into()),
+            language: Some("auto".into()),
             ..GuildConfig::default()
         };
         let stt = TestStt {
@@ -152,7 +158,124 @@ async fn transcribe_tracks_defaults_concurrency_to_4_for_openai_and_2_otherwise(
         let result = transcribe_tracks(&tracks, &cfg, &stt).await;
         assert_eq!(result.utterances.len(), 6);
         assert_eq!(stt.peak.load(Ordering::Relaxed), expected);
+        assert!(
+            stt.started
+                .lock()
+                .unwrap()
+                .iter()
+                .all(|(_, language)| { language.as_deref() == Some("auto") })
+        );
     }
+}
+
+#[tokio::test]
+async fn sidecar_probes_each_speakers_longest_track_and_pins_their_language() {
+    let dir = TestDir::new();
+    let mut tracks = dir.tracks(&["Alice-short", "Bob-short", "Bob-long", "Alice-long"]);
+    tracks[2].user_id = tracks[1].user_id;
+    tracks[3].user_id = tracks[0].user_id;
+    fs::write(&tracks[2].pcm_path, [0; 320]).unwrap();
+    fs::write(&tracks[3].pcm_path, [0; 640]).unwrap();
+    let stt = TestStt {
+        detections: [("Alice-long", ("fr", 0.8)), ("Bob-long", ("en", 0.95))].into(),
+        ..TestStt::default()
+    };
+    let cfg = GuildConfig {
+        stt_provider: None,
+        language: None,
+        ..GuildConfig::default()
+    };
+
+    let result = transcribe_tracks(&tracks, &cfg, &stt).await;
+
+    let started = stt.started.lock().unwrap();
+    let mut requests: Vec<_> = started
+        .iter()
+        .map(|(name, language)| (name.as_str(), language.as_deref()))
+        .collect();
+    requests[..2].sort_unstable();
+    requests[2..].sort_unstable();
+    assert_eq!(
+        requests,
+        [
+            ("Alice-long", None),
+            ("Bob-long", None),
+            ("Alice-short", Some("fr")),
+            ("Bob-short", Some("en")),
+        ]
+    );
+    assert!(result.failures.is_empty());
+    assert_eq!(
+        result
+            .utterances
+            .iter()
+            .map(|u| u.start_ms)
+            .collect::<Vec<_>>(),
+        [Some(0), Some(1000), Some(2000), Some(3000)]
+    );
+}
+
+#[tokio::test]
+async fn sidecar_keeps_auto_after_low_confidence_silent_or_failed_probes() {
+    let dir = TestDir::new();
+    let mut tracks = dir.tracks(&["Low", "Silent", "Failed", "A", "B", "C"]);
+    for index in 0..3 {
+        fs::write(&tracks[index].pcm_path, [0; 320]).unwrap();
+        tracks[index + 3].user_id = tracks[index].user_id;
+    }
+    let stt = TestStt {
+        detections: [("Low", ("fr", 0.79)), ("Silent", ("de", 0.99))].into(),
+        ..TestStt::replies([
+            ("Silent", Ok((" \t ", &[][..]))),
+            ("Failed", Err("bad audio")),
+        ])
+    };
+    let cfg = GuildConfig {
+        stt_provider: Some("sidecar".into()),
+        language: Some("auto".into()),
+        ..GuildConfig::default()
+    };
+
+    let result = transcribe_tracks(&tracks, &cfg, &stt).await;
+
+    let started = stt.started.lock().unwrap();
+    assert_eq!(started.len(), tracks.len());
+    assert!(
+        started
+            .iter()
+            .all(|(_, language)| language.as_deref() == Some("auto"))
+    );
+    assert_eq!(ids(&result.utterances), ["1", "1", "2", "3"]);
+    assert_eq!(result.failures.len(), 1);
+    assert_eq!(result.failures[0].error, "bad audio");
+}
+
+#[tokio::test]
+async fn sidecar_with_explicit_language_uses_a_single_pool() {
+    let dir = TestDir::new();
+    let mut tracks = dir.tracks(&["First", "Second"]);
+    tracks[1].user_id = tracks[0].user_id;
+    let stt = TestStt {
+        delay: Duration::from_millis(200),
+        ..TestStt::default()
+    };
+    let cfg = GuildConfig {
+        language: Some("ja".into()),
+        ..GuildConfig::default()
+    };
+
+    let result = transcribe_tracks(&tracks, &cfg, &stt).await;
+
+    assert!(result.failures.is_empty());
+    assert_eq!(result.utterances.len(), 2);
+    assert_eq!(stt.peak.load(Ordering::Relaxed), 2);
+    assert!(
+        stt.started
+            .lock()
+            .unwrap()
+            .iter()
+            .all(|(_, language)| { language.as_deref() == Some("ja") })
+    );
 }
 
 #[tokio::test]

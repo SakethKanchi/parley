@@ -479,5 +479,24 @@ export function apiRouter({ db, bot = null, client = null, sidecar = null }) {
     } catch (e) { res.status(502).json({ error: e.message }); }
   });
 
+  // ── Custom display name overrides ────────────────────────────────────────
+  r.get('/guilds/:g/display-names', (req, res) => {
+    const names = db.getGuildCustomDisplayNames(req.params.g);
+    res.json({ displayNames: names });
+  });
+
+  r.put('/guilds/:g/display-names/:userId', requireAdmin, (req, res) => {
+    const displayName = typeof req.body?.displayName === 'string' ? req.body.displayName.trim() : '';
+    if (!displayName) return res.status(400).json({ error: 'displayName is required.' });
+    if (displayName.length > 100) return res.status(400).json({ error: 'displayName must be 100 characters or fewer.' });
+    db.setCustomDisplayName(req.params.g, req.params.userId, displayName);
+    res.json({ ok: true, userId: req.params.userId, displayName });
+  });
+
+  r.delete('/guilds/:g/display-names/:userId', requireAdmin, (req, res) => {
+    db.removeCustomDisplayName(req.params.g, req.params.userId);
+    res.json({ ok: true });
+  });
+
   return r;
 }

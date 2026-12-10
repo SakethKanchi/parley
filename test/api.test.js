@@ -480,6 +480,35 @@ test('GET /api/meetings/:id/export returns full JSON with all utterances', async
   } finally { close(); }
 });
 
+test('GET/PUT/DELETE /api/guilds/:g/display-names manages custom display name overrides', async () => {
+  const db = openDb(':memory:');
+  const { base, close } = await listen(appWith(db));
+  try {
+    const empty = await (await fetch(`${base}/api/guilds/g1/display-names`)).json();
+    assert.deepEqual(empty.displayNames, []);
+
+    const bad = await fetch(`${base}/api/guilds/g1/display-names/u1`, {
+      method: 'PUT', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ displayName: '   ' }),
+    });
+    assert.equal(bad.status, 400);
+
+    const put = await fetch(`${base}/api/guilds/g1/display-names/u1`, {
+      method: 'PUT', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ displayName: 'Thorgar' }),
+    });
+    assert.equal(put.status, 200);
+
+    const list = await (await fetch(`${base}/api/guilds/g1/display-names`)).json();
+    assert.deepEqual(list.displayNames, [{ user_id: 'u1', display_name: 'Thorgar' }]);
+
+    const del = await fetch(`${base}/api/guilds/g1/display-names/u1`, { method: 'DELETE' });
+    assert.equal(del.status, 200);
+    const after = await (await fetch(`${base}/api/guilds/g1/display-names`)).json();
+    assert.deepEqual(after.displayNames, []);
+  } finally { close(); }
+});
+
 test('GET /api/meetings/:id/export?format=md returns a markdown download', async () => {
   const db = openDb(':memory:');
   const id = db.createMeeting({ guildId: 'g1', channelId: 'c', channelName: 'planning', startedAt: '2026-01-02T10:00:00Z' });

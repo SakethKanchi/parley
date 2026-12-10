@@ -1,8 +1,7 @@
 import ctypes, glob, io, logging, os, sysconfig, wave
 
-import av
 import numpy as np
-from fastapi import FastAPI, UploadFile, File, Form, HTTPException
+from fastapi import FastAPI, UploadFile, File, Form
 
 log = logging.getLogger("stt_sidecar")
 
@@ -130,11 +129,7 @@ def load_audio(data: bytes, filename: str):
         pass  # not a plain PCM WAV; let PyAV decode it
     buf = io.BytesIO(data)
     buf.name = filename  # PyAV guesses headerless formats (.sln, .pcm) from the name
-    try:
-        return decode_audio(buf)
-    except av.FFmpegError as err:
-        # 422, not 500: the bot's client retries 5xx, and re-sending bad audio cannot help.
-        raise HTTPException(status_code=422, detail=f"Could not decode audio: {err}")
+    return decode_audio(buf)
 
 @app.get("/health")
 def health():
@@ -153,23 +148,22 @@ def transcribe(file: UploadFile = File(...), model: str = Form("small"), languag
     m = get_model(model)
     audio = load_audio(file.file.read(), file.filename or "a.wav")
     lang = None if language == "auto" else language
-    # Word timestamps are off: they cost ~36% of CPU time, and the bot only
-    # needs where speech ends. Segment ends give that (in batched mode they
-    # are VAD speech boundaries), returned as `words` the same way the OpenAI
-    # adapter derives them from segments.
     # Prefer the batched pipeline (parallel VAD segments, 1.7-2.6x faster);
     # fall back to the plain model when batching is off/unavailable.
     batched = get_batched()
     if batched is not None:
-        segments, info = batched.transcribe(audio, language=lang, batch_size=_resolve_batch_size())
+        segments, info = batched.transcribe(
+            audio, language=lang, word_timestamps=True, batch_size=_resolve_batch_size())
     else:
-        segments, info = m.transcribe(audio, language=lang)
-    words = [{"word": seg.text.strip(), "start": seg.start, "end": seg.end} for seg in segments]
-    return {"text": " ".join(w["word"] for w in words).strip(),
+        segments, info = m.transcribe(audio, language=lang, word_timestamps=True)
+    words, texts = [], []
+    for seg in segments:
+        texts.append(seg.text)
+        for w in (getattr(seg, "words", None) or []):
+            words.append({"word": w.word, "start": w.start, "end": w.end})
+    return {"text": " ".join(t.strip() for t in texts).strip(),
             "words": words,
-            "language": getattr(info, "language", language),
-            # Lets the bot pin a speaker's language once detection is confident.
-            "language_probability": getattr(info, "language_probability", None)}
+            "language": getattr(info, "language", language)}
 
 if __name__ == "__main__":
     import uvicorn

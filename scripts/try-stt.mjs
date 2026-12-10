@@ -75,7 +75,7 @@ try {
   const ms = Math.round(performance.now() - t0);
   console.log(`\n⏱  ${ms} ms`);
   console.log(`🌍 detected language: ${out.language ?? 'n/a'}`);
-  console.log(`📝 words: ${out.words?.length ?? 0}`);
+  console.log(`📝 timed spans: ${out.words?.length ?? 0}`);
   console.log(`\n"${out.text}"\n`);
 } catch (e) {
   console.error(`\n❌ ${e.message}`);

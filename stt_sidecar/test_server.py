@@ -1,4 +1,5 @@
 import io, wave, struct
+import pytest
 from fastapi.testclient import TestClient
 from server import app, _state
 
@@ -13,24 +14,34 @@ def make_silent_wav(seconds=1, rate=16000):
 class FakeModel:
     def transcribe(self, audio, **kwargs):
         self.audio = audio
-        seg = type("S", (), {"text": "hello world", "start": 0.0, "end": 1.0,
-                             "words": [type("W", (), {"word": "hello", "start": 0.0, "end": 0.5})()]})()
-        info = type("I", (), {"language": "en"})()
+        seg = type("S", (), {"text": " hello world ", "start": 0.0, "end": 1.0})()
+        info = type("I", (), {"language": "en", "language_probability": 0.97})()
         return [seg], info
+
+@pytest.fixture(autouse=True)
+def clean_state():
+    reset_state()
+    yield
+    reset_state()
 
 def test_health():
     client = TestClient(app)
     assert client.get("/health").json()["status"] == "ok"
 
-def test_transcribe_returns_text(monkeypatch):
+def test_transcribe_returns_text_and_detected_language(monkeypatch):
     _state["model"] = FakeModel()
     _state["model_name"] = "small"  # match the default so get_model() reuses the fake, never builds a real model
     client = TestClient(app)
     wav = make_silent_wav()
     r = client.post("/transcribe", files={"file": ("a.wav", wav, "audio/wav")})
-    body = r.json()
-    assert body["text"] == "hello world"
-    assert body["words"][0]["word"] == "hello"
+    assert r.json() == {"text": "hello world", "language": "en", "language_probability": 0.97,
+                        "words": [{"word": "hello world", "start": 0.0, "end": 1.0}]}
+
+def test_transcribe_rejects_undecodable_audio_with_422():
+    # 4xx tells the bot's client not to retry: re-sending the same bytes cannot work.
+    _state.update(model=FakeModel(), model_name="small")
+    r = TestClient(app).post("/transcribe", files={"file": ("a.wav", b"not audio", "audio/wav")})
+    assert r.status_code == 422
 
 def test_transcribe_passes_16k_wav_samples_without_pyav(monkeypatch):
     def no_pyav(_):
@@ -74,7 +85,7 @@ def test_transcribe_decodes_headerless_format_by_filename():
     assert abs(len(_state["model"].audio) - 16000) < 400
 
 def reset_state():
-    _state.update(model=None, model_name=None, device=None, compute=None)
+    _state.update(model=None, model_name=None, device=None, compute=None, batched=None)
 
 def test_auto_falls_back_to_cpu_when_cuda_fails(monkeypatch):
     reset_state()

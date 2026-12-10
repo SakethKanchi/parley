@@ -196,3 +196,98 @@ test('transcribeTracks returns all failures (and no utterances) when every track
   assert.equal(utterances.length, 0);
   assert.equal(failures.length, 2);
 });
+
+test('auto language: each speaker\'s longest track goes first and pins a confident language', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'parley-lang-pin-'));
+  try {
+    const track = async (name, userId, seconds) => {
+      const pcmPath = join(dir, `${name}.pcm`);
+      await writeFile(pcmPath, Buffer.alloc(32_000 * seconds));
+      return { userId, displayName: userId, startMs: 0, pcmPath };
+    };
+    const tracks = [
+      await track('a-short', 'anna', 1), await track('a-long', 'anna', 3), await track('a-mid', 'anna', 2),
+      await track('b-long', 'ben', 2), await track('b-short', 'ben', 1),
+    ];
+    const calls = [];
+    const detected = { 'a-long': ['de', 0.95], 'b-long': ['en', 0.4] };
+    const deps = {
+      concurrency: 1,
+      convert: async (p, w) => w,
+      stt: async (wav, language) => {
+        const name = wav.slice(dir.length + 1, -'.wav'.length);
+        calls.push([name, language]);
+        const [lang, prob] = detected[name] ?? [language, 1];
+        return { text: name, language: lang, language_probability: prob };
+      },
+      cleanup: () => {},
+    };
+    const { utterances } = await transcribeTracks(tracks, { language: 'auto' }, deps);
+    assert.deepEqual(calls, [
+      ['a-long', 'auto'], ['b-long', 'auto'], // longest per speaker, detected first
+      ['a-short', 'de'], ['a-mid', 'de'], // anna pinned: detection was confident
+      ['b-short', 'auto'], // ben not pinned: 0.4 is below the threshold
+    ]);
+    assert.deepEqual(utterances.map((u) => u.text), ['a-short', 'a-long', 'a-mid', 'b-long', 'b-short']);
+    assert.equal(utterances[1].endMs, 3000); // no words: end comes from the PCM duration
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('a configured language goes to every track without a detection pass', async () => {
+  const tracks = [
+    { userId: 'u1', displayName: 'A', startMs: 0, pcmPath: '/a.pcm' },
+    { userId: 'u1', displayName: 'A', startMs: 1, pcmPath: '/b.pcm' },
+  ];
+  const languages = [];
+  const deps = {
+    convert: async (p, w) => w,
+    stt: async (wav, language) => { languages.push(language); return { text: 'hi', words: [{ start: 0, end: 1 }] }; },
+    cleanup: () => {},
+  };
+  await transcribeTracks(tracks, { language: 'de' }, deps);
+  assert.deepEqual(languages, ['de', 'de']);
+});
+
+test('a silent probe never pins its guessed language', async () => {
+  const tracks = [
+    { userId: 'u1', displayName: 'A', startMs: 0, pcmPath: '/probe.pcm' },
+    { userId: 'u1', displayName: 'A', startMs: 1, pcmPath: '/next.pcm' },
+  ];
+  const languages = [];
+  const deps = {
+    concurrency: 1,
+    convert: async (p, w) => w,
+    stt: async (wav, language) => {
+      languages.push(language);
+      return wav === '/probe.wav'
+        ? { text: ' ', language: 'de', language_probability: 0.99 }
+        : { text: 'hi', words: [{ start: 0, end: 1 }] };
+    },
+    cleanup: () => {},
+  };
+  await transcribeTracks(tracks, { language: 'auto' }, deps);
+  assert.deepEqual(languages, ['auto', 'auto']);
+});
+
+test('openai with auto language keeps one saturated pool and passes the configured language', async () => {
+  const tracks = Array.from({ length: 6 }, (_, i) => ({ userId: 'solo', displayName: 'S', startMs: i, pcmPath: `/t${i}.pcm` }));
+  let inFlight = 0;
+  let maxInFlight = 0;
+  const languages = [];
+  const deps = {
+    convert: async (p, w) => w,
+    stt: async (wav, language) => {
+      languages.push(language);
+      maxInFlight = Math.max(maxInFlight, ++inFlight);
+      await new Promise((r) => setTimeout(r, 5));
+      inFlight -= 1;
+      return { text: 'hi', words: [{ start: 0, end: 1 }] };
+    },
+    cleanup: () => {},
+  };
+  await transcribeTracks(tracks, { sttProvider: 'openai', language: 'auto' }, deps);
+  assert.equal(maxInFlight, 4);
+  assert.deepEqual(new Set(languages), new Set(['auto']));
+});

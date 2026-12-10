@@ -4,7 +4,8 @@ import { createOpenAICompatibleSTT } from './openai-compatible.js';
 
 // Pluggable speech-to-text, mirroring the summarizer adapter layout. Every
 // provider resolves to a uniform `transcribe(filePath, { model, language })`
-// returning `{ text, words: [{ word, start, end }] }`.
+// returning `{ text, words?: [{ word, start, end }], language?, language_probability? }`.
+// Without words, the pipeline takes a clip's end from its recorded duration.
 //
 //   • sidecar — local faster-whisper container (default; fully offline, free)
 //   • openai  — OpenAI / any OpenAI-compatible audio endpoint

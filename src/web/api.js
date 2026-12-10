@@ -17,6 +17,8 @@ import { COMMAND_CATALOG } from '../commands/definitions.js';
 import { retryMeeting, retryPlan, RETRYABLE_STATUSES } from '../pipeline/retry.js';
 import { availableSttProviders } from '../adapters/stt/index.js';
 import { requireAdmin } from './auth.js';
+import { getMeetingProgress, clearMeetingProgress } from '../pipeline/progress.js';
+import { cancelJob } from '../pipeline/jobs.js';
 
 function audioDir(id) {
   return join(env.dataDir, 'audio', String(id));
@@ -477,6 +479,22 @@ export function apiRouter({ db, bot = null, client = null, sidecar = null }) {
       });
       res.json({ answer });
     } catch (e) { res.status(502).json({ error: e.message }); }
+  });
+
+  r.get('/meetings/:id/progress', (req, res) => {
+    const id = Number(req.params.id);
+    const meeting = db.getMeeting(id);
+    if (!meeting) return res.status(404).json({ error: 'meeting not found' });
+    res.json({ ok: true, progress: getMeetingProgress(id) });
+  });
+
+  r.post('/meetings/:id/cancel', requireAdmin, (req, res) => {
+    const id = Number(req.params.id);
+    const meeting = db.getMeeting(id);
+    if (!meeting) return res.status(404).json({ error: 'meeting not found' });
+    const cancelled = cancelJob(id);
+    clearMeetingProgress(id);
+    res.json({ ok: true, cancelled });
   });
 
   return r;

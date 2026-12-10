@@ -31,6 +31,26 @@ test('transcribeTracks skips empty transcripts', async () => {
   assert.equal(failures.length, 0);
 });
 
+test('transcribeTracks discards hallucinated transcripts', async () => {
+  const tracks = [
+    { userId: 'u1', displayName: 'Alice', startMs: 0, pcmPath: '/a.pcm' },
+    { userId: 'u2', displayName: 'Bob', startMs: 1000, pcmPath: '/b.pcm' },
+  ];
+  const deps = {
+    convert: async (p, w) => w,
+    stt: async (w) => ({
+      text: w.includes('/a.') ? 'Thanks for watching!' : 'Valid speech from Bob',
+      words: [{ word: 'test', start: 0, end: 1 }],
+    }),
+    cleanup: () => {},
+  };
+  const { utterances, failures } = await transcribeTracks(tracks, {}, deps);
+  assert.equal(failures.length, 0);
+  assert.equal(utterances.length, 1);
+  assert.equal(utterances[0].displayName, 'Bob');
+  assert.equal(utterances[0].text, 'Valid speech from Bob');
+});
+
 test('transcribeTracks computes endMs from last word timestamp', async () => {
   const tracks = [{ userId: 'u1', displayName: 'Alice', startMs: 1000, pcmPath: '/a.pcm' }];
   const deps = { convert: async (p, w) => w, stt: async () => ({ text: 'hi there', words: [{ start: 0, end: 0.5 }, { start: 0.6, end: 2.0 }] }), cleanup: () => {} };
@@ -44,7 +64,9 @@ for (const model of ['gpt-4o-transcribe', 'gpt-transcribe']) {
     try {
       const pcmPath = join(dir, 'speaker.pcm');
       // 2.5 seconds of 16 kHz mono, 16-bit audio.
-      await writeFile(pcmPath, Buffer.alloc(80_000));
+      const pcm = Buffer.alloc(80_000);
+      for (let i = 0; i < pcm.length; i += 2) pcm.writeInt16LE(i % 4 === 0 ? 8000 : -8000, i); // audible tone
+      await writeFile(pcmPath, pcm);
       const { utterances, failures } = await transcribeTracks(
         [{ userId: 'u1', displayName: 'Alice', startMs: 1000, pcmPath }],
         { sttProvider: 'openai', sttModel: model },
@@ -196,3 +218,44 @@ test('transcribeTracks returns all failures (and no utterances) when every track
   assert.equal(utterances.length, 0);
   assert.equal(failures.length, 2);
 });
+
+test('transcribeTracks discards unvoiced tracks before STT', async () => {
+  const tracks = [
+    { userId: 'u1', displayName: 'Alice', startMs: 0, pcmPath: '/voiced.pcm' },
+    { userId: 'u2', displayName: 'Bob', startMs: 1000, pcmPath: '/silence.pcm' },
+  ];
+  const sttCalls = [];
+  const deps = {
+    convert: async (p, w) => w,
+    isVoiced: async (p) => p.includes('voiced'),
+    stt: async (wav) => {
+      sttCalls.push(wav);
+      return { text: 'voiced text', words: [{ start: 0, end: 1 }] };
+    },
+    cleanup: () => {},
+  };
+  const { utterances, failures } = await transcribeTracks(tracks, {}, deps);
+  assert.equal(utterances.length, 1);
+  assert.equal(utterances[0].userId, 'u1');
+  assert.equal(failures.length, 0);
+  assert.equal(sttCalls.length, 1);
+  assert.ok(sttCalls[0].includes('voiced'));
+});
+
+test('transcribeTracks applies speaker merging when mergeTracks is supplied', async () => {
+  const tracks = [
+    { userId: 'u1', displayName: 'Alice', startMs: 0, pcmPath: '/a1.pcm' },
+    { userId: 'u1', displayName: 'Alice', startMs: 1500, pcmPath: '/a2.pcm' },
+  ];
+  const deps = {
+    convert: async (p, w) => w,
+    mergeTracks: async (tr) => [{ userId: 'u1', displayName: 'Alice', startMs: 0, pcmPath: '/a1.pcm' }],
+    stt: async () => ({ text: 'merged sentence', words: [{ start: 0, end: 3 }] }),
+    cleanup: () => {},
+  };
+  const { utterances } = await transcribeTracks(tracks, {}, deps);
+  assert.equal(utterances.length, 1);
+  assert.equal(utterances[0].text, 'merged sentence');
+  assert.equal(utterances[0].endMs, 3000);
+});
+

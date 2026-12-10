@@ -89,3 +89,10 @@ test('setGuildConfig persists sttProvider + sttModel', () => {
   assert.equal(c.sttModel, 'whisper-1');
   assert.equal(c.whisperModel, DEFAULTS.whisperModel); // sidecar model untouched
 });
+
+test('setGuildConfig persists and normalizes userBlacklist', () => {
+  const db = openDb(':memory:');
+  assert.deepEqual(getGuildConfig(db, 'g').userBlacklist, []);
+  setGuildConfig(db, 'g', { userBlacklist: '<@!111>, 222' });
+  assert.deepEqual(getGuildConfig(db, 'g').userBlacklist, ['111', '222']);
+});

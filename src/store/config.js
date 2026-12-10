@@ -1,3 +1,5 @@
+import { parseBlacklist, isUserBlacklisted } from '../voice/blacklist.js';
+
 export const DEFAULTS = {
   summarizerProvider: 'gemini',
   summarizerModel: 'gemini-2.5-flash',
@@ -16,6 +18,7 @@ export const DEFAULTS = {
   // null = the built-in SUMMARY_PROMPT (notes.js), resolved at summarize time so
   // prompt improvements reach every server that hasn't written its own.
   summaryPrompt: null,
+  userBlacklist: [],
 };
 
 const COLS = {
@@ -32,6 +35,7 @@ const COLS = {
   language: 'language',
   summaryLanguage: 'summary_language',
   summaryPrompt: 'summary_prompt',
+  userBlacklist: 'user_blacklist',
 };
 
 function fromRow(row) {
@@ -49,6 +53,7 @@ function fromRow(row) {
     language: row.language ?? DEFAULTS.language,
     summaryLanguage: row.summary_language ?? DEFAULTS.summaryLanguage,
     summaryPrompt: row.summary_prompt ?? DEFAULTS.summaryPrompt,
+    userBlacklist: parseBlacklist(row.user_blacklist),
   };
 }
 
@@ -63,10 +68,11 @@ export function setGuildConfig(db, guildId, patch) {
   // stray patch key can't corrupt the row identity or the returned object.
   const safePatch = Object.fromEntries(Object.entries(patch).filter(([, v]) => v !== undefined));
   const merged = { ...current, ...safePatch, guildId };
+  merged.userBlacklist = parseBlacklist(merged.userBlacklist);
   db.sql.prepare(
     `INSERT OR REPLACE INTO guild_config
-       (guild_id, summarizer_provider, summarizer_model, summarizer_fallback_provider, summarizer_fallback_model, stt_provider, stt_model, whisper_model, notes_channel_id, use_thread, auto_join, language, summary_language, summary_prompt)
-     VALUES (@guildId, @summarizerProvider, @summarizerModel, @summarizerFallbackProvider, @summarizerFallbackModel, @sttProvider, @sttModel, @whisperModel, @notesChannelId, @useThread, @autoJoin, @language, @summaryLanguage, @summaryPrompt)`
+       (guild_id, summarizer_provider, summarizer_model, summarizer_fallback_provider, summarizer_fallback_model, stt_provider, stt_model, whisper_model, notes_channel_id, use_thread, auto_join, language, summary_language, summary_prompt, user_blacklist)
+     VALUES (@guildId, @summarizerProvider, @summarizerModel, @summarizerFallbackProvider, @summarizerFallbackModel, @sttProvider, @sttModel, @whisperModel, @notesChannelId, @useThread, @autoJoin, @language, @summaryLanguage, @summaryPrompt, @userBlacklist)`
   ).run({
     guildId,
     summarizerProvider: merged.summarizerProvider,
@@ -82,8 +88,11 @@ export function setGuildConfig(db, guildId, patch) {
     language: merged.language,
     summaryLanguage: merged.summaryLanguage,
     summaryPrompt: merged.summaryPrompt,
+    userBlacklist: JSON.stringify(merged.userBlacklist),
   });
   return merged;
 }
+
+export { parseBlacklist, isUserBlacklisted };
 
 export const CONFIG_COLS = COLS;

@@ -11,6 +11,7 @@ import { SidecarController } from './sidecar-controller.js';
 import { startWebServer } from './web/server.js';
 
 const db = openDb(join(config.dataDir, 'meetings.db'));
+db.seedProvidersFromEnv(config);
 const audioRoot = join(config.dataDir, 'audio');
 
 // Boot housekeeping BEFORE anything starts, so a crash mid-pipeline is recovered

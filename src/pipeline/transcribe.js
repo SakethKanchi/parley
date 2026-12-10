@@ -15,8 +15,8 @@ export async function transcribeTracks(tracks, cfg = {}, deps = {}) {
   const convert = deps.convert || convertPcmToWav;
   // Resolve the configured STT provider (sidecar | openai) once per
   // meeting. The provider default can be overridden via deps.stt in tests.
-  const transcribe = getSTT(cfg, deps.env, deps.sttDeps);
-  const model = resolveSttModel(cfg);
+  const transcribe = deps.transcribe || (!deps.stt ? (deps.db ? getSTT(cfg, deps.db, deps.env, deps.sttDeps) : getSTT(cfg, deps.env, deps.sttDeps)) : null);
+  const model = resolveSttModel(cfg, cfg?.sttProvider, deps.db);
   const stt = deps.stt || ((wav) => transcribe(wav, { model, language: cfg.language }));
   const cleanup = deps.cleanup || (async (p) => { try { await unlink(p); } catch { /* ignore */ } });
   const concurrency = Math.max(1, deps.concurrency ?? (cfg.sttProvider === 'openai' ? 4 : 2));

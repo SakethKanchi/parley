@@ -49,6 +49,7 @@ pub(super) async fn transcribe_with_limit(
     let language = cfg.language.as_deref();
     let mut outcomes = Vec::new();
     let mut remaining: Vec<_> = (0..tracks.len()).collect();
+    let mut languages = vec![language; tracks.len()];
     if matches!(cfg.stt_provider.as_deref(), None | Some("sidecar"))
         && matches!(language, None | Some("auto"))
     {
@@ -65,17 +66,10 @@ pub(super) async fn transcribe_with_limit(
                 .get(&tracks[index].user_id)
                 .is_some_and(|&(probe, _)| probe == index)
         });
-        outcomes = transcribe_batch(
-            tracks,
-            transcriber,
-            model,
-            probes.into_iter().map(|index| (index, language)),
-            limit,
-        )
-        .await;
+        outcomes = transcribe_batch(tracks, transcriber, model, &languages, probes, limit).await;
         remaining = rest;
     }
-    let languages: HashMap<_, _> = outcomes
+    let pinned: HashMap<_, _> = outcomes
         .iter()
         .filter_map(|(index, outcome)| {
             let detected = outcome
@@ -87,21 +81,16 @@ pub(super) async fn transcribe_with_limit(
             Some((tracks[*index].user_id, detected))
         })
         .collect();
-    let remaining = transcribe_batch(
-        tracks,
-        transcriber,
-        model,
-        remaining.into_iter().map(|index| {
-            let pinned = languages.get(&tracks[index].user_id).copied();
-            (index, pinned.or(language))
-        }),
-        limit,
-    )
-    .await;
+    for &index in &remaining {
+        if let Some(&detected) = pinned.get(&tracks[index].user_id) {
+            languages[index] = Some(detected);
+        }
+    }
+    let rest = transcribe_batch(tracks, transcriber, model, &languages, remaining, limit).await;
 
     let mut result = Transcription::default();
     let mut utterances = Vec::new();
-    for (index, outcome) in outcomes.into_iter().chain(remaining) {
+    for (index, outcome) in outcomes.into_iter().chain(rest) {
         let track = &tracks[index];
         match outcome {
             Ok(Some(track)) => utterances.push((index, track.utterance)),
@@ -121,15 +110,22 @@ pub(super) async fn transcribe_with_limit(
     result
 }
 
-async fn transcribe_batch<'a>(
+/// `languages[index]` is the language for track `index`. The stream closure takes only a
+/// `usize`: a borrowed `&str` argument there makes the caller's future fail the
+/// higher-ranked `Send` check when `discord-bot` boxes it.
+async fn transcribe_batch(
     tracks: &[Track],
     transcriber: &dyn Transcriber,
     model: Option<&str>,
-    requests: impl Iterator<Item = (usize, Option<&'a str>)>,
+    languages: &[Option<&str>],
+    indexes: Vec<usize>,
     limit: usize,
 ) -> Vec<(usize, Result<Option<TranscribedTrack>>)> {
-    let tasks = requests.map(|(index, language)| async move {
-        let opts = TranscribeOptions { model, language };
+    let tasks = indexes.into_iter().map(|index| async move {
+        let opts = TranscribeOptions {
+            model,
+            language: languages[index],
+        };
         (
             index,
             transcribe_track(&tracks[index], transcriber, opts).await,

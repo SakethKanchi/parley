@@ -53,6 +53,10 @@ audio/
 *.db
 *.db-shm
 *.db-wal
+# The single-instance lock lives in DATA_DIR, which defaults to the repo root.
+bot.lock
+# Prebuilt installs extract the release binary over the checkout.
+/parley
 
 # Personal files: deploy config, demo data, notes, and meeting data never go
 # into git. Meeting data is covered above (data/, audio/, *.db, *.pcm, *.wav).

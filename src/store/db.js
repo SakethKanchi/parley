@@ -38,7 +38,8 @@ CREATE TABLE IF NOT EXISTS guild_config (
   stt_provider TEXT, stt_model TEXT,
   whisper_model TEXT, notes_channel_id TEXT,
   use_thread INTEGER, auto_join INTEGER, language TEXT, summary_language TEXT,
-  summary_prompt TEXT
+  recording_retention TEXT, summarizer_enabled INTEGER DEFAULT 1,
+  auto_transcribe INTEGER DEFAULT 1, summary_prompt TEXT, stt_prompt TEXT
 );
 CREATE TABLE IF NOT EXISTS guilds (
   guild_id TEXT PRIMARY KEY,
@@ -148,6 +149,18 @@ export function openDb(path) {
   }
   if (!cols.some((c) => c.name === 'summarizer_fallback_model')) {
     sql.exec(`ALTER TABLE guild_config ADD COLUMN summarizer_fallback_model TEXT`);
+  }
+  if (!cols.some((c) => c.name === 'recording_retention')) {
+    sql.exec(`ALTER TABLE guild_config ADD COLUMN recording_retention TEXT`);
+  }
+  if (!cols.some((c) => c.name === 'summarizer_enabled')) {
+    sql.exec(`ALTER TABLE guild_config ADD COLUMN summarizer_enabled INTEGER DEFAULT 1`);
+  }
+  if (!cols.some((c) => c.name === 'auto_transcribe')) {
+    sql.exec(`ALTER TABLE guild_config ADD COLUMN auto_transcribe INTEGER DEFAULT 1`);
+  }
+  if (!cols.some((c) => c.name === 'stt_prompt')) {
+    sql.exec(`ALTER TABLE guild_config ADD COLUMN stt_prompt TEXT`);
   }
   // Migration: add per-stage timing metrics to dbs created before this column
   // existed (Measurement section of the speed plan).

@@ -1,6 +1,7 @@
 // src/web/api.js
 import { Router } from 'express';
 import { ChannelType } from 'discord.js';
+import { readdirSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { getGuildConfig, setGuildConfig } from '../store/config.js';
@@ -36,7 +37,9 @@ function anyGuildUsesSidecar(db) {
   } catch { return true; }
 }
 
-export function apiRouter({ db, bot = null, client = null, sidecar = null }) {
+export function apiRouter({ db, bot = null, client = null, sidecar = null, env: customEnv = null }) {
+  const activeEnv = customEnv || env;
+  const meetingAudioDir = (id) => join(activeEnv.dataDir, 'audio', String(id));
   const r = Router();
   // The live Discord client may not exist yet (bot starts lazily once creds are
   // set). Always resolve it fresh from the controller so routes pick it up the
@@ -124,8 +127,25 @@ export function apiRouter({ db, bot = null, client = null, sidecar = null }) {
       summary: db.getSummary(id),
       attendees: db.listAttendees(id),
       utterances: db.listUtterances(id),
+      ...(() => {
+        try {
+          const pcmFiles = readdirSync(meetingAudioDir(id)).filter((f) => f.endsWith('.pcm'));
+          return { hasAudio: pcmFiles.length > 0, pcmCount: pcmFiles.length };
+        } catch {
+          return { hasAudio: false, pcmCount: 0 };
+        }
+      })(),
       retry: { eligible: RETRYABLE_STATUSES.has(meeting.status) && plan.ok, action: plan.action, reason: plan.reason || null },
     });
+  });
+
+  // Delete retained raw PCM audio for a meeting without deleting transcript/summary.
+  r.delete('/meetings/:id/audio', requireAdmin, async (req, res) => {
+    const id = Number(req.params.id);
+    const meeting = db.getMeeting(id);
+    if (!meeting) return res.status(404).json({ error: 'meeting not found' });
+    await rm(meetingAudioDir(id), { recursive: true, force: true });
+    res.json({ ok: true });
   });
 
   // Full export of a meeting for archiving/backup — the whole transcript (not the

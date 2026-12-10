@@ -4,6 +4,7 @@ import { LANGUAGE_CODES, SUMMARY_LANGUAGE_VALUES } from '../adapters/summarizer/
 import { STT_PROVIDERS, STT_MODELS, sttProviderReady } from '../adapters/stt/index.js';
 
 const WHISPER_MODELS = ['tiny', 'base', 'small', 'medium', 'large-v3', 'large-v3-turbo'];
+export const RECORDING_RETENTION_OPTIONS = ['immediately', '1d', '3d', '7d', '14d', '30d', '90d', 'never'];
 
 export function providerKeyPresent(provider, env) {
   if (provider === 'gemini') return { ok: !!env.gemini.apiKey, missing: 'GEMINI_API_KEY' };
@@ -106,6 +107,30 @@ export function validateSetup(input, env) {
       return { ok: false, error: 'Summary prompt must be non-empty text of at most 20,000 characters.' };
     }
     patch.summaryPrompt = prompt;
+  }
+
+  const retentionInput = input.recordingRetention !== undefined ? input.recordingRetention : input.recording_retention;
+  if (retentionInput !== undefined) {
+    if (!RECORDING_RETENTION_OPTIONS.includes(retentionInput)) {
+      return { ok: false, error: `Invalid recording retention. Use one of: ${RECORDING_RETENTION_OPTIONS.join(', ')}.` };
+    }
+    patch.recordingRetention = retentionInput;
+  }
+
+  const summarizerEnabledInput = input.summarizerEnabled !== undefined ? input.summarizerEnabled : input.summarizer_enabled;
+  if (summarizerEnabledInput !== undefined) patch.summarizerEnabled = !!summarizerEnabledInput;
+
+  const autoTranscribeInput = input.autoTranscribe !== undefined ? input.autoTranscribe : input.auto_transcribe;
+  if (autoTranscribeInput !== undefined) patch.autoTranscribe = !!autoTranscribeInput;
+
+  if (input.sttPrompt === null || input.sttPrompt === '') {
+    patch.sttPrompt = null;
+  } else if (input.sttPrompt !== undefined) {
+    const sttPrompt = typeof input.sttPrompt === 'string' ? input.sttPrompt.trim() : '';
+    if (sttPrompt.length > 1000) {
+      return { ok: false, error: 'STT prompt must be at most 1,000 characters.' };
+    }
+    patch.sttPrompt = sttPrompt || null;
   }
 
   return { ok: true, patch };

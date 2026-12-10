@@ -17,6 +17,7 @@ import { COMMAND_CATALOG } from '../commands/definitions.js';
 import { retryMeeting, retryPlan, RETRYABLE_STATUSES } from '../pipeline/retry.js';
 import { availableSttProviders } from '../adapters/stt/index.js';
 import { requireAdmin } from './auth.js';
+import { registerCompareRoutes } from './compare-routes.js';
 
 function audioDir(id) {
   return join(env.dataDir, 'audio', String(id));
@@ -478,6 +479,8 @@ export function apiRouter({ db, bot = null, client = null, sidecar = null }) {
       res.json({ answer });
     } catch (e) { res.status(502).json({ error: e.message }); }
   });
+
+  registerCompareRoutes(r, { db, audioDir });
 
   return r;
 }

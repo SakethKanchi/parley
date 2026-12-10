@@ -45,6 +45,12 @@ CREATE TABLE IF NOT EXISTS guilds (
   name TEXT,
   updated_at TEXT
 );
+CREATE TABLE IF NOT EXISTS user_display_names (
+  guild_id TEXT NOT NULL,
+  user_id TEXT NOT NULL,
+  display_name TEXT NOT NULL,
+  PRIMARY KEY (guild_id, user_id)
+);
 CREATE TABLE IF NOT EXISTS todos (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   guild_id TEXT NOT NULL,
@@ -288,7 +294,15 @@ export function openDb(path) {
         .run(meetingId, userId, displayName);
     },
     listAttendees(meetingId) {
-      return sql.prepare(`SELECT * FROM attendees WHERE meeting_id = ?`).all(meetingId);
+      return sql.prepare(
+        `SELECT a.meeting_id, a.user_id,
+                COALESCE(udn.display_name, a.display_name) AS display_name,
+                a.display_name AS original_display_name
+         FROM attendees a
+         LEFT JOIN meetings m ON m.id = a.meeting_id
+         LEFT JOIN user_display_names udn ON udn.guild_id = m.guild_id AND udn.user_id = a.user_id
+         WHERE a.meeting_id = ?`
+      ).all(meetingId);
     },
     addUtterance({ meetingId, userId, displayName, startMs, endMs, text }) {
       sql.prepare(`INSERT INTO utterances (meeting_id, user_id, display_name, start_ms, end_ms, text)
@@ -318,18 +332,32 @@ export function openDb(path) {
       }
     },
     listUtterances(meetingId) {
-      return sql.prepare(`SELECT * FROM utterances WHERE meeting_id = ? ORDER BY start_ms`).all(meetingId);
+      return sql.prepare(
+        `SELECT u.id, u.meeting_id, u.user_id,
+                COALESCE(udn.display_name, u.display_name) AS display_name,
+                u.display_name AS original_display_name,
+                u.start_ms, u.end_ms, u.text
+         FROM utterances u
+         LEFT JOIN meetings m ON m.id = u.meeting_id
+         LEFT JOIN user_display_names udn ON udn.guild_id = m.guild_id AND udn.user_id = u.user_id
+         WHERE u.meeting_id = ? ORDER BY u.start_ms`
+      ).all(meetingId);
     },
     searchUtterances(guildId, keyword) {
       // Bind user input as a quoted FTS5 phrase literal so operator chars never throw.
       const safe = `"${String(keyword).replace(/"/g, '""')}"`;
       return sql.prepare(
-        `SELECT u.*, m.started_at AS meeting_started_at, m.channel_name AS meeting_channel,
+        `SELECT u.id, u.meeting_id, u.user_id,
+                COALESCE(udn.display_name, u.display_name) AS display_name,
+                u.display_name AS original_display_name,
+                u.start_ms, u.end_ms, u.text,
+                m.started_at AS meeting_started_at, m.channel_name AS meeting_channel,
                 json_extract(s.notes_json, '$.title') AS meeting_title
          FROM utterances_fts f
          JOIN utterances u ON u.id = f.rowid
          JOIN meetings m ON m.id = u.meeting_id
          LEFT JOIN summaries s ON s.meeting_id = m.id
+         LEFT JOIN user_display_names udn ON udn.guild_id = m.guild_id AND udn.user_id = u.user_id
          WHERE m.guild_id = ? AND utterances_fts MATCH ?
          ORDER BY u.meeting_id DESC LIMIT 50`
       ).all(guildId, safe);
@@ -427,8 +455,11 @@ export function openDb(path) {
     // display name from their most recent meeting. Sorted by name.
     listPeople(guildId) {
       const rows = sql.prepare(
-        `SELECT a.user_id, a.display_name FROM attendees a JOIN meetings m ON m.id = a.meeting_id
-          WHERE m.guild_id = ? AND a.user_id IS NOT NULL ORDER BY m.id`
+        `SELECT a.user_id, COALESCE(udn.display_name, a.display_name) AS display_name
+         FROM attendees a
+         JOIN meetings m ON m.id = a.meeting_id
+         LEFT JOIN user_display_names udn ON udn.guild_id = m.guild_id AND udn.user_id = a.user_id
+         WHERE m.guild_id = ? AND a.user_id IS NOT NULL ORDER BY m.id`
       ).all(guildId);
       const by = new Map();
       for (const r of rows) by.set(r.user_id, r.display_name);
@@ -611,7 +642,11 @@ export function openDb(path) {
         } } catch { /* keep defaults */ }
         try { if (talktime_json) talktime = JSON.parse(talktime_json) || []; } catch { /* [] */ }
         const attendee_names = sql.prepare(
-          `SELECT display_name FROM attendees WHERE meeting_id = ? ORDER BY display_name`
+          `SELECT COALESCE(udn.display_name, a.display_name) AS display_name
+           FROM attendees a
+           LEFT JOIN meetings m ON m.id = a.meeting_id
+           LEFT JOIN user_display_names udn ON udn.guild_id = m.guild_id AND udn.user_id = a.user_id
+           WHERE a.meeting_id = ? ORDER BY display_name`
         ).all(m.id).map((a) => a.display_name);
         return { ...m, title, tldr, topic_count, decision_count, talktime, attendee_names,
           has_summary: notes_json != null,
@@ -715,6 +750,34 @@ export function openDb(path) {
         out.push({ date: key, count: counts.get(key) || 0 });
       }
       return out;
+    },
+
+    // ── Custom display name overrides ──────────────────────────────────────
+    setCustomDisplayName(guildId, userId, displayName) {
+      sql.prepare(
+        `INSERT OR REPLACE INTO user_display_names (guild_id, user_id, display_name)
+         VALUES (?, ?, ?)`
+      ).run(guildId, userId, displayName);
+    },
+    getCustomDisplayName(guildId, userId) {
+      const row = sql.prepare(
+        `SELECT display_name FROM user_display_names WHERE guild_id = ? AND user_id = ?`
+      ).get(guildId, userId);
+      return row ? row.display_name : null;
+    },
+    getGuildCustomDisplayNames(guildId) {
+      return sql.prepare(
+        `SELECT user_id, display_name FROM user_display_names WHERE guild_id = ? ORDER BY user_id`
+      ).all(guildId);
+    },
+    removeCustomDisplayName(guildId, userId) {
+      sql.prepare(
+        `DELETE FROM user_display_names WHERE guild_id = ? AND user_id = ?`
+      ).run(guildId, userId);
+    },
+    getEffectiveDisplayName(guildId, userId, discordDisplayName) {
+      const custom = this.getCustomDisplayName(guildId, userId);
+      return custom || discordDisplayName || 'Unknown';
     },
   };
 }

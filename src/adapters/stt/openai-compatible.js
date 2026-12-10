@@ -1,5 +1,6 @@
 import { readFile as fsReadFile } from 'node:fs/promises';
 import { basename } from 'node:path';
+import { isHallucination } from '../../voice/hallucinations.js';
 
 // One adapter for every OpenAI-compatible speech-to-text endpoint
 // (POST {baseUrl}/audio/transcriptions). OpenAI and other OpenAI-compatible
@@ -30,7 +31,11 @@ export function createOpenAICompatibleSTT({ baseUrl, apiKey, label = 'STT' }, de
         form.append('file', new Blob([bytes]), basename(filePath));
         form.append('model', model);
         form.append('response_format', jsonOnly ? 'json' : 'verbose_json');
-        if (!jsonOnly) form.append('timestamp_granularities[]', 'word');
+        if (!jsonOnly) {
+          form.append('timestamp_granularities[]', 'word');
+          // Greedy decoding (temperature 0) suppresses silence hallucinations.
+          form.append('temperature', '0.0');
+        }
         // Only send a language hint when the user picked an ISO code. The new
         // gpt-transcribe model takes languages[] instead of singular language.
         if (opts.language && opts.language !== 'auto') {
@@ -61,18 +66,69 @@ export function createOpenAICompatibleSTT({ baseUrl, apiKey, label = 'STT' }, de
   };
 }
 
-// Coerce an OpenAI-compatible transcription response into our { text, words } shape.
+/**
+ * Low-confidence STT-segment filter (adopted from Vexa / faster-whisper metrics).
+ * Discards segments where Whisper reports high no-speech probability or compression repetition.
+ */
+export function isLowConfidenceSegment(s) {
+  if (!s || typeof s !== 'object') return false;
+  if (s.no_speech_prob !== undefined && s.avg_logprob !== undefined && s.no_speech_prob > 0.6 && s.avg_logprob < -1.0) return true;
+  if (s.no_speech_prob !== undefined && s.no_speech_prob > 0.8) return true;
+  if (s.compression_ratio !== undefined && s.compression_ratio > 2.4) return true;
+  if (s.avg_logprob !== undefined && s.avg_logprob < -1.3) return true;
+  return false;
+}
+
+// Coerce an OpenAI-compatible transcription response into our { text, words, duration } shape.
 // Prefer top-level word timestamps; fall back to deriving them from segments so
 // downstream endMs math still works even if a provider omits the words array.
 export function normalize(json) {
-  const text = (json?.text || '').trim();
-  let words = Array.isArray(json?.words)
-    ? json.words.map((w) => ({ word: w.word, start: w.start, end: w.end }))
-    : [];
-  if (!words.length && Array.isArray(json?.segments)) {
-    words = json.segments
-      .filter((s) => typeof s.end === 'number')
-      .map((s) => ({ word: s.text, start: s.start, end: s.end }));
+  let segments = Array.isArray(json?.segments) ? json.segments : [];
+  if (segments.length) {
+    segments = segments.filter((s) => !isLowConfidenceSegment(s) && !isHallucination(s.text));
   }
-  return { text, words, language: json?.language ?? json?.languages?.[0]?.code };
+
+  let textCandidate = segments.length
+    ? segments.map((s) => (s.text || '').trim()).filter(Boolean).join(' ')
+    : (json?.text || '').trim();
+
+  if (isHallucination(textCandidate)) {
+    textCandidate = '';
+  }
+
+  const text = dedup(textCandidate);
+
+  let words = [];
+  if (text) {
+    if (Array.isArray(json?.words) && json.words.length) {
+      words = json.words.map((w) => ({ word: w.word, start: w.start, end: w.end }));
+    } else if (segments.length) {
+      words = segments
+        .filter((s) => typeof s.end === 'number')
+        .map((s) => ({ word: s.text, start: s.start, end: s.end }));
+    }
+  }
+
+  const out = { text, words, language: json?.language ?? json?.languages?.[0]?.code };
+  if (typeof json?.duration === 'number') out.duration = json.duration;
+  return out;
+}
+
+// Whisper-family models occasionally hallucinate by repeating the same sentence
+// (or short phrase) multiple times in a row, especially when the audio has
+// trailing silence. Strip consecutive duplicate sentences so the transcript
+// stays clean. Only removes *exact* consecutive repetitions to avoid false
+// positives on intentionally repeated speech ("go go go").
+export function dedup(text) {
+  if (!text) return text;
+  // Split on sentence-ending punctuation while keeping the delimiter attached.
+  const sentences = text.match(/[^.!?]+[.!?]+|[^.!?]+$/g);
+  if (!sentences || sentences.length <= 1) return text;
+  const out = [sentences[0]];
+  for (let i = 1; i < sentences.length; i++) {
+    if (sentences[i].trim() !== sentences[i - 1].trim()) {
+      out.push(sentences[i]);
+    }
+  }
+  return out.join('').trim();
 }

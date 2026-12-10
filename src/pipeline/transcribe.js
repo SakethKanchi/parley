@@ -1,5 +1,7 @@
-import { convertPcmToWav, getPcmDurationMs } from '../voice/audio.js';
+import { convertPcmToWav, getPcmDurationMs, isVoicedPcm, mergeSpeakerTracks } from '../voice/audio.js';
 import { getSTT, resolveSttModel } from '../adapters/stt/index.js';
+import { dedup } from '../adapters/stt/openai-compatible.js';
+import { isHallucination } from '../voice/hallucinations.js';
 import { unlink } from 'node:fs/promises';
 
 // Transcribes each track through a small worker pool instead of one at a
@@ -13,6 +15,21 @@ import { unlink } from 'node:fs/promises';
 // whether "some/all tracks failed" is fatal.
 export async function transcribeTracks(tracks, cfg = {}, deps = {}) {
   const convert = deps.convert || convertPcmToWav;
+  const checkVoiced = deps.isVoiced || deps.isVoicedPcm || (deps.convert ? null : isVoicedPcm);
+  const mergeTracks = deps.mergeTracks || (deps.convert ? null : mergeSpeakerTracks);
+
+  let activeTracks = tracks;
+  if (mergeTracks && activeTracks.length > 1) {
+    activeTracks = await mergeTracks(activeTracks);
+  }
+  if (checkVoiced) {
+    const voiced = [];
+    for (const t of activeTracks) {
+      if (await checkVoiced(t.pcmPath)) voiced.push(t);
+    }
+    activeTracks = voiced;
+  }
+
   // Resolve the configured STT provider (sidecar | openai) once per
   // meeting. The provider default can be overridden via deps.stt in tests.
   const transcribe = getSTT(cfg, deps.env, deps.sttDeps);
@@ -23,21 +40,21 @@ export async function transcribeTracks(tracks, cfg = {}, deps = {}) {
 
   // Results are written by index so track order is preserved regardless of
   // which worker finishes first.
-  const results = new Array(tracks.length);
+  const results = new Array(activeTracks.length);
   const failures = [];
 
   async function worker(start) {
-    for (let i = start; i < tracks.length; i += concurrency) {
-      const t = tracks[i];
+    for (let i = start; i < activeTracks.length; i += concurrency) {
+      const t = activeTracks[i];
       const wavPath = t.pcmPath.replace(/\.pcm$/, '.wav');
       try {
         await convert(t.pcmPath, wavPath);
-        const { text, words } = await stt(wavPath, cfg);
-        const clean = (text || '').trim();
-        if (!clean) continue; // silent track — not a failure, just nothing said
+        const { text, words, duration } = await stt(wavPath, cfg);
+        const clean = dedup((text || '').trim());
+        if (!clean || isHallucination(clean)) continue; // silent or hallucinated track
         const durationMs = words && words.length
           ? words[words.length - 1].end * 1000
-          : await getPcmDurationMs(t.pcmPath);
+          : (typeof duration === 'number' && duration > 0 ? duration * 1000 : await getPcmDurationMs(t.pcmPath));
         results[i] = {
           userId: t.userId,
           displayName: t.displayName,
@@ -53,7 +70,7 @@ export async function transcribeTracks(tracks, cfg = {}, deps = {}) {
     }
   }
 
-  const workerCount = Math.min(concurrency, tracks.length);
+  const workerCount = Math.min(concurrency, activeTracks.length);
   await Promise.all(Array.from({ length: workerCount }, (_, i) => worker(i)));
 
   const utterances = results.filter(Boolean);

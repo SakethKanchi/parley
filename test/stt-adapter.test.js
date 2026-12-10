@@ -211,3 +211,44 @@ test('availableSttProviders lists every provider with models + readiness', () =>
   assert.ok(openai.models.includes('gpt-transcribe'));
   assert.equal(list.find((p) => p.provider === 'sidecar').ok, true);
 });
+
+// ── hallucination & low-confidence suppression ───────────────────────────────
+
+test('normalize drops low-confidence segments, hallucinations, and consecutive sentence duplicates', async () => {
+  const { normalize, isLowConfidenceSegment, dedup } = await import('../src/adapters/stt/openai-compatible.js');
+
+  assert.equal(isLowConfidenceSegment({ no_speech_prob: 0.85, avg_logprob: -0.5 }), true);
+  assert.equal(isLowConfidenceSegment({ no_speech_prob: 0.65, avg_logprob: -1.1 }), true);
+  assert.equal(isLowConfidenceSegment({ compression_ratio: 2.8 }), true);
+  assert.equal(isLowConfidenceSegment({ no_speech_prob: 0.1, avg_logprob: -0.2, compression_ratio: 1.2 }), false);
+
+  assert.equal(dedup('We ship Friday. We ship Friday. Sounds good.'), 'We ship Friday. Sounds good.');
+
+  const filtered = normalize({
+    text: 'Thanks for watching! Real meeting discussion.',
+    segments: [
+      { text: 'Thanks for watching!', start: 0, end: 1, no_speech_prob: 0.1 },
+      { text: 'garbled silence', start: 1, end: 2, no_speech_prob: 0.9, avg_logprob: -1.5 },
+      { text: 'Real meeting discussion.', start: 2, end: 4, no_speech_prob: 0.05, avg_logprob: -0.2 },
+    ],
+  });
+  assert.equal(filtered.text, 'Real meeting discussion.');
+  assert.equal(filtered.words.length, 1);
+});
+
+test('createSidecarSTT normalizes and suppresses hallucinations and low-confidence segments', async () => {
+  const { createSidecarSTT } = await import('../src/adapters/stt/sidecar.js');
+  const fakeFetchImpl = async () => ({
+    ok: true,
+    status: 200,
+    json: async () => ({
+      text: 'Thanks for watching!',
+      words: [{ word: 'Thanks', start: 0, end: 1 }],
+      segments: [{ text: 'Thanks for watching!', no_speech_prob: 0.1 }],
+    }),
+  });
+  const sidecar = createSidecarSTT({ baseUrl: 'http://127.0.0.1:8000' }, { fetchImpl: fakeFetchImpl, readFile: fakeRead });
+  const result = await sidecar('/tmp/fake.wav');
+  assert.equal(result.text, '');
+  assert.equal(result.words.length, 0);
+});

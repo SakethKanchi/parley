@@ -46,13 +46,20 @@ export async function processMeeting(db, meetingId, opts) {
   // otherwise has usable transcript — only bail out when every track
   // failed and nothing came through.
   if (failures.length > 0) {
-    console.warn(`[orchestrator] ${failures.length} track(s) failed transcription for meeting ${meetingId}`);
+    console.warn(`[orchestrator] ${failures.length} track(s) failed transcription for meeting ${meetingId}:`);
+    for (const f of failures.slice(0, 5)) {
+      console.warn(`  - Track (${f.displayName || f.userId}): ${f.error}`);
+    }
+    if (failures.length > 5) {
+      console.warn(`  ... and ${failures.length - 5} more failure(s)`);
+    }
   }
   if (utterances.length === 0 && failures.length > 0) {
     db.setTranscriptionComplete(meetingId, false);
     db.setMeetingStatus(meetingId, 'transcription_failed');
-    const err = new Error(`All ${failures.length} track(s) failed transcription`);
-    err.userMessage = `Transcription failed — the STT sidecar may be down or unreachable. (${err.message})`;
+    const firstErr = failures[0]?.error || 'Unknown STT failure';
+    const err = new Error(`All ${failures.length} track(s) failed transcription: ${firstErr}`);
+    err.userMessage = `Transcription failed: ${firstErr}`;
     throw err;
   }
   try {

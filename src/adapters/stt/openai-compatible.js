@@ -26,6 +26,7 @@ export function createOpenAICompatibleSTT({ baseUrl, apiKey, label = 'STT' }, de
     let lastErr;
     for (let attempt = 0; attempt <= retries; attempt++) {
       try {
+        if (opts.signal?.aborted) throw Object.assign(new Error('Transcription aborted'), { name: 'AbortError' });
         const form = new FormData();
         form.append('file', new Blob([bytes]), basename(filePath));
         form.append('model', model);
@@ -36,11 +37,14 @@ export function createOpenAICompatibleSTT({ baseUrl, apiKey, label = 'STT' }, de
         if (opts.language && opts.language !== 'auto') {
           form.append(isGptTranscribe ? 'languages[]' : 'language', opts.language);
         }
+        const signals = [AbortSignal.timeout(timeoutMs)];
+        if (opts.signal) signals.push(opts.signal);
+        const reqSignal = AbortSignal.any ? AbortSignal.any(signals) : (opts.signal || signals[0]);
         const res = await fetchImpl(url, {
           method: 'POST',
           headers: { Authorization: `Bearer ${apiKey}` },
           body: form,
-          signal: AbortSignal.timeout(timeoutMs),
+          signal: reqSignal,
         });
         if (!res.ok) {
           const body = await res.text().catch(() => '');
@@ -54,7 +58,7 @@ export function createOpenAICompatibleSTT({ baseUrl, apiKey, label = 'STT' }, de
         return normalize(await res.json());
       } catch (err) {
         lastErr = err;
-        if (err?.noRetry) break;
+        if (opts.signal?.aborted || err?.name === 'AbortError' || err?.noRetry) break;
       }
     }
     throw lastErr;

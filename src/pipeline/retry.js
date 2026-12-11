@@ -31,7 +31,7 @@ export function retryPlan(db, meetingId, { dataDir, exists = readdirSync } = {})
   let pcmCount = 0;
   try { pcmCount = exists(join(dataDir, 'audio', String(meetingId))).filter((f) => f.endsWith('.pcm')).length; }
   catch { pcmCount = 0; }
-  if (pcmCount > 0 && meeting.transcription_complete !== 1) {
+  if (pcmCount > 0 && (meeting.transcription_complete !== 1 || meeting.status === 'transcription_failed' || meeting.status === 'recorded')) {
     return { ok: true, action: 'retranscribe', meeting };
   }
   if (hasUtterances) return { ok: true, action: 'resummarize', meeting };

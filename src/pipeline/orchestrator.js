@@ -3,10 +3,17 @@ import { buildTranscript, computeTalkTime } from './summarize.js';
 import { getSummarizer } from '../adapters/summarizer/index.js';
 import { describeSummarizerError } from '../adapters/summarizer/errors.js';
 import { resolveSummaryLanguage } from '../adapters/summarizer/languages.js';
+import { setMeetingProgress, clearMeetingProgress } from './progress.js';
+import { registerJob, removeJob } from './jobs.js';
 
 export async function processMeeting(db, meetingId, opts) {
   const meeting = db.getMeeting(meetingId);
-  const transcribe = opts.transcribe || ((tracks, cfg) => transcribeTracks(tracks, cfg));
+  const job = registerJob(meetingId, { phase: 'transcribing' });
+  const signal = opts.signal || job.controller.signal;
+  const transcribe = opts.transcribe || ((tracks, cfg) => transcribeTracks(tracks, cfg, {
+    signal,
+    onProgress: (p) => setMeetingProgress(meetingId, { phase: 'transcribing', ...p }),
+  }));
   const summarizer = opts.summarizer || getSummarizer(opts.cfg);
 
   db.setMeetingStatus(meetingId, 'processing');
@@ -26,6 +33,8 @@ export async function processMeeting(db, meetingId, opts) {
       failures = result.failures || [];
     }
   } catch (err) {
+    clearMeetingProgress(meetingId);
+    removeJob(meetingId);
     db.setTranscriptionComplete(meetingId, false);
     db.setMeetingStatus(meetingId, 'transcription_failed');
     err.userMessage = `Transcription failed — the STT sidecar may be down or unreachable. (${err.message})`;
@@ -37,13 +46,20 @@ export async function processMeeting(db, meetingId, opts) {
   // otherwise has usable transcript — only bail out when every track
   // failed and nothing came through.
   if (failures.length > 0) {
-    console.warn(`[orchestrator] ${failures.length} track(s) failed transcription for meeting ${meetingId}`);
+    console.warn(`[orchestrator] ${failures.length} track(s) failed transcription for meeting ${meetingId}:`);
+    for (const f of failures.slice(0, 5)) {
+      console.warn(`  - Track (${f.displayName || f.userId}): ${f.error}`);
+    }
+    if (failures.length > 5) {
+      console.warn(`  ... and ${failures.length - 5} more failure(s)`);
+    }
   }
   if (utterances.length === 0 && failures.length > 0) {
     db.setTranscriptionComplete(meetingId, false);
     db.setMeetingStatus(meetingId, 'transcription_failed');
-    const err = new Error(`All ${failures.length} track(s) failed transcription`);
-    err.userMessage = `Transcription failed — the STT sidecar may be down or unreachable. (${err.message})`;
+    const firstErr = failures[0]?.error || 'Unknown STT failure';
+    const err = new Error(`All ${failures.length} track(s) failed transcription: ${firstErr}`);
+    err.userMessage = `Transcription failed: ${firstErr}`;
     throw err;
   }
   try {
@@ -117,5 +133,7 @@ export async function processMeeting(db, meetingId, opts) {
       console.error(`[pipeline] meeting ${meetingId} summarized but delivery failed: ${deliveryError}`);
     }
   }
+  clearMeetingProgress(meetingId);
+  removeJob(meetingId);
   return { notes, talktime, delivered, deliveryError };
 }

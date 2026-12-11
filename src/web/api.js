@@ -17,6 +17,8 @@ import { COMMAND_CATALOG } from '../commands/definitions.js';
 import { retryMeeting, retryPlan, RETRYABLE_STATUSES } from '../pipeline/retry.js';
 import { availableSttProviders } from '../adapters/stt/index.js';
 import { requireAdmin } from './auth.js';
+import { getMeetingProgress, clearMeetingProgress } from '../pipeline/progress.js';
+import { cancelJob } from '../pipeline/jobs.js';
 
 function audioDir(id) {
   return join(env.dataDir, 'audio', String(id));
@@ -177,6 +179,31 @@ export function apiRouter({ db, bot = null, client = null, sidecar = null }) {
           await postNotes({ client: c, meeting, cfg, notes, talktime });
         }
       : null;
+    const plan = retryPlan(db, id, { dataDir: env.dataDir });
+    if (!plan.ok) {
+      return res.status(502).json({
+        error: plan.reason || 'Retry failed.',
+        ok: false,
+        action: plan.action,
+        status: meeting.status,
+        reason: plan.reason,
+      });
+    }
+
+    if (plan.action === 'retranscribe') {
+      db.setMeetingStatus(id, 'processing');
+      retryMeeting(db, id, { dataDir: env.dataDir, deliver }).catch((e) => {
+        console.error(`[api] background retry/retranscribe failed for meeting ${id}:`, e);
+      });
+      return res.status(202).json({
+        ok: true,
+        started: true,
+        action: 'retranscribe',
+        status: 'processing',
+        meeting: db.getMeeting(id),
+      });
+    }
+
     try {
       const result = await retryMeeting(db, id, { dataDir: env.dataDir, deliver });
       if (!result.ok) return res.status(502).json({ error: result.reason || 'Retry failed.', ...result });
@@ -477,6 +504,22 @@ export function apiRouter({ db, bot = null, client = null, sidecar = null }) {
       });
       res.json({ answer });
     } catch (e) { res.status(502).json({ error: e.message }); }
+  });
+
+  r.get('/meetings/:id/progress', (req, res) => {
+    const id = Number(req.params.id);
+    const meeting = db.getMeeting(id);
+    if (!meeting) return res.status(404).json({ error: 'meeting not found' });
+    res.json({ ok: true, progress: getMeetingProgress(id) });
+  });
+
+  r.post('/meetings/:id/cancel', requireAdmin, (req, res) => {
+    const id = Number(req.params.id);
+    const meeting = db.getMeeting(id);
+    if (!meeting) return res.status(404).json({ error: 'meeting not found' });
+    const cancelled = cancelJob(id);
+    clearMeetingProgress(id);
+    res.json({ ok: true, cancelled });
   });
 
   return r;

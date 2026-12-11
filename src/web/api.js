@@ -179,6 +179,31 @@ export function apiRouter({ db, bot = null, client = null, sidecar = null }) {
           await postNotes({ client: c, meeting, cfg, notes, talktime });
         }
       : null;
+    const plan = retryPlan(db, id, { dataDir: env.dataDir });
+    if (!plan.ok) {
+      return res.status(502).json({
+        error: plan.reason || 'Retry failed.',
+        ok: false,
+        action: plan.action,
+        status: meeting.status,
+        reason: plan.reason,
+      });
+    }
+
+    if (plan.action === 'retranscribe') {
+      db.setMeetingStatus(id, 'processing');
+      retryMeeting(db, id, { dataDir: env.dataDir, deliver }).catch((e) => {
+        console.error(`[api] background retry/retranscribe failed for meeting ${id}:`, e);
+      });
+      return res.status(202).json({
+        ok: true,
+        started: true,
+        action: 'retranscribe',
+        status: 'processing',
+        meeting: db.getMeeting(id),
+      });
+    }
+
     try {
       const result = await retryMeeting(db, id, { dataDir: env.dataDir, deliver });
       if (!result.ok) return res.status(502).json({ error: result.reason || 'Retry failed.', ...result });

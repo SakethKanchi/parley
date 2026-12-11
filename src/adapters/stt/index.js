@@ -39,7 +39,8 @@ export function resolveSttModel(cfg, provider = cfg?.sttProvider, db = null) {
     const row = db.getProvider(provider);
     if (row?.models) {
       const parsed = parseProviderModels(row.models);
-      const sttModel = parsed.find((m) => m.caps.includes('stt') || m.caps.includes('llm_stt'));
+      // Prefer dedicated 'stt' models over 'llm_stt' models
+      const sttModel = parsed.find((m) => m.caps.includes('stt')) || parsed.find((m) => m.caps.includes('llm_stt'));
       if (sttModel) return sttModel.id;
     }
   }
@@ -120,6 +121,7 @@ export function availableSttProviders(dbOrEnv = null, env = envConfig) {
   const isDb = dbOrEnv && typeof dbOrEnv.listProviders === 'function';
   const out = [
     {
+      id: 'sidecar',
       provider: 'sidecar',
       label: 'Local sidecar (faster-whisper)',
       models: WHISPER_MODELS,
@@ -142,6 +144,7 @@ export function availableSttProviders(dbOrEnv = null, env = envConfig) {
       }
 
       out.push({
+        id: row.id,
         provider: row.id,
         label: row.name || row.id,
         models: sttModelIds,
@@ -152,6 +155,7 @@ export function availableSttProviders(dbOrEnv = null, env = envConfig) {
   }
   if (!out.some((p) => p.provider === 'openai')) {
     out.push({
+      id: 'openai',
       provider: 'openai',
       label: 'OpenAI (cloud)',
       models: STT_MODELS.openai,

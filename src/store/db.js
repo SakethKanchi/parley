@@ -45,6 +45,16 @@ CREATE TABLE IF NOT EXISTS guilds (
   name TEXT,
   updated_at TEXT
 );
+CREATE TABLE IF NOT EXISTS providers (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  kind TEXT NOT NULL DEFAULT 'openai-compatible',
+  caps TEXT NOT NULL DEFAULT 'both',
+  base_url TEXT,
+  api_key TEXT,
+  models TEXT,
+  created_at TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS todos (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   guild_id TEXT NOT NULL,
@@ -154,6 +164,10 @@ export function openDb(path) {
   const summaryCols = sql.prepare(`PRAGMA table_info(summaries)`).all();
   if (!summaryCols.some((c) => c.name === 'timings_json')) {
     sql.exec(`ALTER TABLE summaries ADD COLUMN timings_json TEXT`);
+  }
+  const providerCols = sql.prepare(`PRAGMA table_info(providers)`).all();
+  if (!providerCols.some((c) => c.name === 'models')) {
+    sql.exec(`ALTER TABLE providers ADD COLUMN models TEXT`);
   }
   migrateEditableTodos(sql);
 
@@ -715,6 +729,80 @@ export function openDb(path) {
         out.push({ date: key, count: counts.get(key) || 0 });
       }
       return out;
+    },
+
+    // ── Provider registry ──────────────────────────────────────────────────
+    listProviders() {
+      return sql.prepare(`SELECT * FROM providers ORDER BY created_at`).all();
+    },
+    getProvider(id) {
+      return sql.prepare(`SELECT * FROM providers WHERE id = ?`).get(id) || null;
+    },
+    upsertProvider({ id, name, kind, caps, baseUrl, apiKey, models }) {
+      const modelsJson = models === undefined
+        ? undefined
+        : (Array.isArray(models)
+            ? JSON.stringify(models.filter(Boolean))
+            : (typeof models === 'string' && models.trim()
+                ? (models.trim().startsWith('[') ? models.trim() : JSON.stringify(models.split(/[,\n]+/).map((s) => s.trim()).filter(Boolean)))
+                : null));
+
+      sql.prepare(
+        `INSERT INTO providers (id, name, kind, caps, base_url, api_key, models, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(id) DO UPDATE SET
+           name = excluded.name, kind = excluded.kind, caps = excluded.caps,
+           base_url = excluded.base_url,
+           api_key = CASE WHEN excluded.api_key IS NULL THEN providers.api_key ELSE excluded.api_key END,
+           models = CASE WHEN ? THEN providers.models ELSE excluded.models END`
+      ).run(
+        id,
+        name,
+        kind || 'openai-compatible',
+        caps || 'both',
+        baseUrl || null,
+        apiKey || null,
+        modelsJson ?? null,
+        new Date().toISOString(),
+        models === undefined ? 1 : 0
+      );
+      return this.getProvider(id);
+    },
+    deleteProvider(id) {
+      sql.prepare(`DELETE FROM providers WHERE id = ?`).run(id);
+    },
+    seedProvidersFromEnv(envConfig = {}) {
+      const specs = [
+        { id: 'gemini', name: 'Gemini', kind: 'gemini', caps: 'both', key: envConfig.gemini?.apiKey, url: null },
+        { id: 'openai', name: 'OpenAI', kind: 'openai-compatible', caps: 'both', key: envConfig.openai?.apiKey, url: envConfig.openai?.baseUrl },
+        { id: 'opencode', name: 'OpenCode', kind: 'openai-compatible', caps: 'summarizer', key: envConfig.opencode?.apiKey, url: envConfig.opencode?.baseUrl },
+        { id: 'openrouter', name: 'OpenRouter', kind: 'openai-compatible', caps: 'summarizer', key: envConfig.openrouter?.apiKey, url: envConfig.openrouter?.baseUrl },
+      ];
+      let imported = 0;
+      for (const s of specs) {
+        if (!s.key || this.getProvider(s.id)) continue;
+        this.upsertProvider({
+          id: s.id,
+          name: s.name,
+          kind: s.kind,
+          caps: s.caps,
+          baseUrl: s.url || null,
+          apiKey: s.key,
+        });
+        imported++;
+      }
+      if (envConfig.ollama?.url && !this.getProvider('ollama') && process.env.OLLAMA_URL) {
+        this.upsertProvider({
+          id: 'ollama',
+          name: 'Ollama',
+          kind: 'ollama',
+          caps: 'summarizer',
+          baseUrl: envConfig.ollama.url,
+          apiKey: null,
+        });
+        imported++;
+      }
+      return imported;
     },
   };
 }

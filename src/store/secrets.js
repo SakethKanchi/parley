@@ -1,30 +1,18 @@
 // Live settings management for the web UI.
 //
-// Two classes of editable settings, all stored ONLY in the .env file
-// (DATA_DIR/.env so they persist across restarts) and applied to the in-memory
-// `config` singleton so changes take effect without an env reload:
+// Connection settings (DISCORD_TOKEN, DISCORD_CLIENT_ID, STT_URL) are stored
+// in the .env file and applied to the in-memory `config` singleton so changes
+// take effect without an env reload.
 //
-//   • Provider API keys      — GEMINI/OPENAI/OPENCODE/OPENROUTER_API_KEY  (secret: presence-only)
-//   • Connection settings    — DISCORD_TOKEN, DISCORD_CLIENT_ID, STT_URL
+// Provider API keys now live in the `providers` table (managed from the
+// dashboard), NOT in .env.  See store/db.js provider CRUD.
 //
-// Security: the web server binds 127.0.0.1 only. Secret values (API keys, the
-// Discord token) are NEVER returned to the client — only whether they are set.
-// Non-secret settings (client id, STT url) are returned as-is so the UI can
-// show and edit them.
+// Security: the web server binds 127.0.0.1 only. Secret values (the Discord
+// token) are NEVER returned to the client — only whether they are set.
 
 import { readFile, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { config, resolveEnvFile } from '../config/env.js';
-
-// provider -> { env: ENV_VAR_NAME, apply(config, value) }
-// Covers summarizer keys (gemini/openai/opencode/openrouter); openai's key is
-// shared by its summarizer and its cloud STT provider.
-const PROVIDER_SECRETS = {
-  gemini: { env: 'GEMINI_API_KEY', apply: (c, v) => { c.gemini.apiKey = v; } },
-  openai: { env: 'OPENAI_API_KEY', apply: (c, v) => { c.openai.apiKey = v; } },
-  opencode: { env: 'OPENCODE_API_KEY', apply: (c, v) => { c.opencode.apiKey = v; } },
-  openrouter: { env: 'OPENROUTER_API_KEY', apply: (c, v) => { c.openrouter.apiKey = v; } },
-};
 
 // Core connection settings. `secret: true` means the value is never returned to
 // the client (the Discord token), only its presence.
@@ -33,20 +21,6 @@ const CONNECTION_SETTINGS = {
   discordClientId: { env: 'DISCORD_CLIENT_ID', secret: false, apply: (c, v) => { c.discordClientId = v; } },
   sttUrl: { env: 'STT_URL', secret: false, apply: (c, v) => { c.sttUrl = v || 'http://127.0.0.1:8000'; } },
 };
-
-export function isSecretProvider(provider) {
-  return Object.prototype.hasOwnProperty.call(PROVIDER_SECRETS, provider);
-}
-
-/** Which providers have a key present right now (for the UI badges). */
-export function secretStatus(env = config) {
-  return {
-    gemini: !!env.gemini.apiKey,
-    openai: !!env.openai.apiKey,
-    opencode: !!env.opencode.apiKey,
-    openrouter: !!env.openrouter.apiKey,
-  };
-}
 
 /**
  * Upsert `KEY=value` in a .env file's text, preserving everything else. If the
@@ -74,17 +48,15 @@ function assertEnvSafe(value) {
   }
 }
 
-// Reject STT URLs that point at link-local / cloud-metadata / loopback-hijack
-// targets — a settable STT endpoint that we POST recorded audio to is an SSRF
-// primitive. http(s) only. Set ALLOW_REMOTE_STT=1 to permit private/remote
-// hosts (the intended self-hosted case is a LAN sidecar, so private ranges are
-// allowed by default; only the dangerous metadata/link-local ranges are blocked).
-function assertSttUrlSafe(value) {
-  if (!value) return; // clearing falls back to the default localhost sidecar
+// Reject URLs that point at link-local / cloud-metadata / loopback-hijack
+// targets — a settable endpoint that we POST audio or API keys to is an SSRF
+// primitive. http(s) only. Set ALLOW_REMOTE_STT=1 to permit blocked hosts.
+export function assertSafeHttpUrl(value, label = 'URL') {
+  if (!value) return;
   let url;
-  try { url = new URL(value); } catch { throw new Error('STT URL is not a valid URL.'); }
+  try { url = new URL(value); } catch { throw new Error(`${label} is not a valid URL.`); }
   if (url.protocol !== 'http:' && url.protocol !== 'https:') {
-    throw new Error('STT URL must use http or https.');
+    throw new Error(`${label} must use http or https.`);
   }
   if (process.env.ALLOW_REMOTE_STT === '1') return;
   const host = url.hostname;
@@ -96,30 +68,18 @@ function assertSttUrlSafe(value) {
     /^fe80:/i.test(host) ||               // IPv6 link-local
     host === '[::]' || host === '0.0.0.0';
   if (blocked) {
-    throw new Error('STT URL points at a blocked address. Set ALLOW_REMOTE_STT=1 to override.');
+    throw new Error(`${label} points at a blocked address. Set ALLOW_REMOTE_STT=1 to override.`);
   }
+}
+
+function assertSttUrlSafe(value) {
+  assertSafeHttpUrl(value, 'STT URL');
 }
 
 /** Persist a single KEY=value to the env file (creating it if needed). */
 async function persistEnv(key, value, envPath) {
   const existing = existsSync(envPath) ? await readFile(envPath, 'utf8') : '';
   await writeFile(envPath, upsertEnvLine(existing, key, value), 'utf8');
-}
-
-/**
- * Set (or clear) a provider's API key. Updates the in-memory config immediately
- * and persists to the env file. Returns the new secretStatus.
- *   provider: 'gemini' | 'openai' | 'opencode' | 'openrouter'
- *   value: string key, or '' to clear.
- */
-export async function setProviderKey(provider, value, { env = config, envPath = resolveEnvFile() } = {}) {
-  const spec = PROVIDER_SECRETS[provider];
-  if (!spec) throw new Error(`Provider "${provider}" has no editable API key.`);
-  const trimmed = String(value ?? '').trim();
-  assertEnvSafe(trimmed);
-  spec.apply(env, trimmed || undefined);                 // 1) live
-  await persistEnv(spec.env, trimmed, envPath);          // 2) persisted
-  return secretStatus(env);
 }
 
 /**
@@ -152,4 +112,4 @@ export async function setConnection(patch = {}, { env = config, envPath = resolv
   return connectionStatus(env);
 }
 
-export { PROVIDER_SECRETS, CONNECTION_SETTINGS };
+export { CONNECTION_SETTINGS };

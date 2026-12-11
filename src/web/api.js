@@ -4,15 +4,15 @@ import { ChannelType } from 'discord.js';
 import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { getGuildConfig, setGuildConfig } from '../store/config.js';
-import { validateSetup, availableProviders } from '../commands/setup-logic.js';
+import { validateSetup, availableProviders, KNOWN_PROVIDERS } from '../commands/setup-logic.js';
 import { config as env } from '../config/env.js';
 import { askMeeting } from '../adapters/summarizer/ask.js';
 import { getSummarizer } from '../adapters/summarizer/index.js';
 import { buildTranscript, computeTalkTime } from '../pipeline/summarize.js';
 import { resolveSummaryLanguage } from '../adapters/summarizer/languages.js';
 import { SUMMARY_PROMPT } from '../adapters/summarizer/notes.js';
-import { listModels, clearModelCache, DEFAULT_MODELS, CATALOG_PROVIDERS } from '../adapters/summarizer/models.js';
-import { secretStatus, setProviderKey, isSecretProvider, connectionStatus, setConnection } from '../store/secrets.js';
+import { listModels, clearModelCache, DEFAULT_MODELS } from '../adapters/summarizer/models.js';
+import { connectionStatus, setConnection, assertSafeHttpUrl } from '../store/secrets.js';
 import { COMMAND_CATALOG } from '../commands/definitions.js';
 import { retryMeeting, retryPlan, RETRYABLE_STATUSES } from '../pipeline/retry.js';
 import { availableSttProviders } from '../adapters/stt/index.js';
@@ -308,19 +308,22 @@ export function apiRouter({ db, bot = null, client = null, sidecar = null }) {
       ? [...guild.channels.cache.filter((c) => c.type === ChannelType.GuildText).values()]
           .map((c) => ({ id: c.id, name: c.name }))
       : [];
+    const provs = availableProviders(db);
+    const secrets = {};
+    for (const p of provs) secrets[p.id] = { set: !!p.hasKey };
     res.json({
       config: getGuildConfig(db, req.params.g),
       defaultSummaryPrompt: SUMMARY_PROMPT,
-      providers: availableProviders(env),
-      sttProviders: availableSttProviders(env),
+      providers: provs,
+      sttProviders: availableSttProviders(db, env),
       channels,
       defaultModels: DEFAULT_MODELS,
-      secrets: secretStatus(env),
+      secrets,
     });
   });
 
   r.patch('/guilds/:g/config', async (req, res) => {
-    const result = validateSetup(req.body, env);
+    const result = validateSetup(req.body, db);
     if (!result.ok) return res.status(400).json({ error: result.error });
     const config = setGuildConfig(db, req.params.g, result.patch);
     // Follow the transcription backend with the local sidecar process: start it
@@ -340,36 +343,157 @@ export function apiRouter({ db, bot = null, client = null, sidecar = null }) {
     res.json({ ok: true, config, sidecar: sidecarStatus });
   });
 
-  // Full model catalog for a provider, queried live (Gemini ListModels, the
-  // OpenAI-compatible /models endpoints, Ollama's installed tags) and cached.
-  // `?refresh=1` bypasses the cache. Degrades to the curated shortlist when the
-  // provider can't be reached — see adapters/summarizer/models.js.
-  r.get('/providers/:provider/models', async (req, res) => {
-    const { provider } = req.params;
-    if (!CATALOG_PROVIDERS.includes(provider)) {
-      return res.status(400).json({ error: `Unknown provider "${provider}". Use one of: ${CATALOG_PROVIDERS.join(', ')}.` });
-    }
-    res.json(await listModels(provider, { env, refresh: req.query.refresh === '1' }));
+  // ── Provider registry CRUD ──────────────────────────────────────────────
+  r.get('/providers', (_req, res) => {
+    const rows = db.listProviders().map(({ api_key, ...rest }) => ({ ...rest, hasKey: !!api_key }));
+    res.json({ providers: rows });
   });
 
-  // Set or clear a provider's API key. Persists to .env and updates the live
-  // config so it takes effect immediately. Never returns the key value.
-  r.put('/providers/:provider/key', requireAdmin, async (req, res) => {
-    const { provider } = req.params;
-    if (!isSecretProvider(provider)) {
-      return res.status(400).json({ error: `Provider "${provider}" has no editable API key.` });
+  r.post('/providers', requireAdmin, (req, res) => {
+    const { id, name, kind, caps, baseUrl, apiKey, models } = req.body || {};
+    if (!id || !name) return res.status(400).json({ error: 'id and name are required.' });
+    if (!/^[a-z0-9]([a-z0-9_-]*[a-z0-9])?$/.test(id)) {
+      return res.status(400).json({ error: 'id must be lowercase alphanumeric with hyphens/underscores.' });
     }
-    const value = typeof req.body?.key === 'string' ? req.body.key : '';
+    if (id === 'sidecar' || id === 'none' || id === 'fake') {
+      return res.status(400).json({ error: `"${id}" is reserved.` });
+    }
+    const validKinds = ['gemini', 'openai-compatible', 'ollama'];
+    if (kind && !validKinds.includes(kind)) {
+      return res.status(400).json({ error: `kind must be one of: ${validKinds.join(', ')}.` });
+    }
+    const validCaps = ['summarizer', 'stt', 'both'];
+    if (caps && !validCaps.includes(caps)) {
+      return res.status(400).json({ error: `caps must be one of: ${validCaps.join(', ')}.` });
+    }
+    if (baseUrl) {
+      try { assertSafeHttpUrl(String(baseUrl).trim(), 'Base URL'); } catch (e) {
+        return res.status(400).json({ error: e.message });
+      }
+    }
+    const row = db.upsertProvider({
+      id,
+      name,
+      kind: kind || 'openai-compatible',
+      caps: caps || 'both',
+      baseUrl: baseUrl ? String(baseUrl).trim() : baseUrl,
+      apiKey,
+      models,
+    });
+    const { api_key, ...safe } = row;
+    res.json({ ok: true, provider: { ...safe, hasKey: !!api_key } });
+  });
+
+  r.patch('/providers/:id', requireAdmin, (req, res) => {
+    const existing = db.getProvider(req.params.id);
+    if (!existing) return res.status(404).json({ error: 'provider not found' });
+    const { name, kind, caps, baseUrl, apiKey, models } = req.body || {};
+    const nextUrl = baseUrl !== undefined ? (baseUrl ? String(baseUrl).trim() : '') : (existing.base_url || '');
+    if (nextUrl) {
+      try { assertSafeHttpUrl(nextUrl, 'Base URL'); } catch (e) {
+        return res.status(400).json({ error: e.message });
+      }
+    }
+    const urlChanged = baseUrl !== undefined && nextUrl !== (existing.base_url || '');
+    const hasNewKey = typeof apiKey === 'string' && apiKey.trim().length > 0;
+    if (urlChanged && existing.api_key && !hasNewKey) {
+      return res.status(400).json({ error: 'Provide apiKey when changing baseUrl for a provider with a saved key.' });
+    }
+    const row = db.upsertProvider({
+      id: req.params.id,
+      name: name ?? existing.name,
+      kind: kind ?? existing.kind,
+      caps: caps ?? existing.caps,
+      baseUrl: baseUrl !== undefined ? (nextUrl || null) : existing.base_url,
+      apiKey: apiKey !== undefined ? apiKey : null,
+      models: models !== undefined ? models : existing.models,
+    });
+    const { api_key, ...safe } = row;
+    clearModelCache(req.params.id);
+    res.json({ ok: true, provider: { ...safe, hasKey: !!api_key } });
+  });
+
+  r.delete('/providers/:id', requireAdmin, (req, res) => {
+    const existing = db.getProvider(req.params.id);
+    if (!existing) return res.status(404).json({ error: 'provider not found' });
+    db.deleteProvider(req.params.id);
+    clearModelCache(req.params.id);
+    res.json({ ok: true });
+  });
+
+  r.post('/providers/detect-models', requireAdmin, async (req, res) => {
+    const { id, kind, baseUrl, apiKey } = req.body || {};
+    const existing = id ? db.getProvider(id) : null;
+    const existingKey = existing?.api_key || (id ? env[id]?.apiKey : null) || null;
+    const savedUrl = (existing?.base_url || (id ? (env[id]?.baseUrl || env[id]?.url) : '') || '').trim();
+    const requestedUrl = (baseUrl !== undefined && baseUrl !== '') ? String(baseUrl).trim() : '';
+    const urlToUse = requestedUrl || savedUrl;
+    if (urlToUse) {
+      try { assertSafeHttpUrl(urlToUse, 'Base URL'); } catch (e) {
+        return res.status(400).json({ error: e.message });
+      }
+    }
+    const hasNewKey = !!(apiKey && String(apiKey).trim());
+    const urlChanged = !!requestedUrl && requestedUrl !== savedUrl;
+    if (urlChanged && existingKey && !hasNewKey) {
+      return res.status(400).json({ error: 'Provide apiKey when testing a different baseUrl than the saved provider URL.' });
+    }
+    const keyToUse = hasNewKey ? String(apiKey).trim() : (urlChanged ? null : (existingKey || null));
+    const kindToUse = kind || existing?.kind || 'openai-compatible';
+    const result = await listModels(
+      { id: id || 'tmp-detect', kind: kindToUse, base_url: urlToUse, api_key: keyToUse },
+      { timeoutMs: 8000, refresh: true }
+    );
+    let savedModels = [];
     try {
-      const secrets = await setProviderKey(provider, value, { env });
-      // A new key turns a "curated fallback" catalog into a live one; drop the
-      // cached miss so the picker fills immediately.
-      clearModelCache(provider);
-      res.json({ ok: true, secrets, providers: availableProviders(env) });
-    } catch (e) {
-      // Validation failures (control chars in the key) are the client's fault.
-      res.status(400).json({ error: e.message });
+      const parsed = JSON.parse(existing?.models || '[]');
+      savedModels = Array.isArray(parsed) ? parsed : [];
+    } catch { /* legacy */ }
+    const savedById = new Map(savedModels.map((model) => {
+      const modelId = typeof model === 'string' ? model : model?.id || model?.name;
+      return [modelId, typeof model === 'object' && Array.isArray(model.caps) ? model.caps : null];
+    }).filter(([modelId]) => modelId));
+    res.json({
+      ok: result.source === 'live',
+      models: result.models.map((m) => m.id),
+      modelCaps: Object.fromEntries([...savedById].filter(([, c]) => Array.isArray(c))),
+      error: result.error,
+    });
+  });
+
+  r.post('/providers/:id/test', requireAdmin, async (req, res) => {
+    const row = db.getProvider(req.params.id);
+    if (!row) return res.status(404).json({ error: 'provider not found' });
+    const result = await listModels(row, { timeoutMs: 8000, refresh: true });
+    res.json({ ok: result.source === 'live', count: result.models.length, models: result.models.map((m) => m.id), error: result.error });
+  });
+
+  r.get('/providers/:id/models', async (req, res) => {
+    const p = req.params.id;
+    const row = db.getProvider(p) || (KNOWN_PROVIDERS.includes(p)
+      ? { id: p, kind: p === 'gemini' ? 'gemini' : p === 'ollama' ? 'ollama' : 'openai-compatible' }
+      : null);
+    if (!row) return res.status(400).json({ error: 'provider not found' });
+    res.json(await listModels(row, { refresh: req.query.refresh === '1' }));
+  });
+
+  r.put('/providers/:provider/key', requireAdmin, (req, res) => {
+    const p = req.params.provider;
+    const key = req.body?.key ?? '';
+    const existing = db.getProvider(p);
+    if (!existing && !['gemini', 'openai', 'opencode', 'openrouter'].includes(p)) {
+      return res.status(400).json({ error: 'Unknown provider' });
     }
+    db.upsertProvider({
+      id: p,
+      name: existing?.name || p,
+      kind: existing?.kind || (p === 'gemini' ? 'gemini' : 'openai-compatible'),
+      caps: existing?.caps || 'both',
+      baseUrl: existing?.base_url || null,
+      apiKey: key || null,
+    });
+    clearModelCache(p);
+    res.json({ ok: true });
   });
 
   // ── System / connection ─────────────────────────────────────────────────
@@ -381,11 +505,14 @@ export function apiRouter({ db, bot = null, client = null, sidecar = null }) {
   // Overall onboarding + bot connection state for the UI. Never leaks secrets.
   r.get('/system/status', (_req, res) => {
     const c = liveClient();
+    const provs = availableProviders(db);
+    const secrets = {};
+    for (const p of provs) secrets[p.id] = { set: !!p.hasKey };
     res.json({
       connection: connectionStatus(env),
-      providers: availableProviders(env),
-      sttProviders: availableSttProviders(env),
-      secrets: secretStatus(env),
+      providers: provs,
+      sttProviders: availableSttProviders(db, env),
+      secrets,
       bot: bot
         ? bot.status()
         // No controller (standalone server): report live client if present.
@@ -471,7 +598,7 @@ export function apiRouter({ db, bot = null, client = null, sidecar = null }) {
     const transcript = db.listUtterances(id).map((u) => `${u.display_name}: ${u.text}`).join('\n');
     try {
       const answer = await askMeeting({
-        cfg: getGuildConfig(db, meeting.guild_id), env, question, transcript,
+        cfg: getGuildConfig(db, meeting.guild_id), db, question, transcript,
         meta: { channelName: meeting.channel_name, date: meeting.started_at,
           attendees: db.listAttendees(id).map((a) => a.display_name) },
       });

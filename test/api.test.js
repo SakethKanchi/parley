@@ -134,6 +134,7 @@ test('non-admins cannot edit, delete, restore or merge action items', async () =
 
 test('GET config returns providers + PATCH validates', async () => {
   const db = openDb(':memory:');
+  db.upsertProvider({ id: 'openrouter', name: 'OpenRouter', kind: 'openai-compatible', caps: 'summarizer', apiKey: 'sk-or' });
   const { base, close } = await listen(appWith(db));
   try {
     const cfg = await (await fetch(`${base}/api/guilds/g1/config`)).json();
@@ -478,6 +479,66 @@ test('GET /api/meetings/:id/export returns full JSON with all utterances', async
     assert.equal(body.attendees[0], 'Alice');
     assert.equal(body.summary.notes.tldr, 'did stuff');
   } finally { close(); }
+});
+
+test('DB provider CRUD, detect-models URL/key pinning, SSRF blocking, and seedProvidersFromEnv', async () => {
+  let authHeader = null;
+  const mockApp = express();
+  mockApp.get('/v1/models', (req, res) => {
+    authHeader = req.headers['authorization'];
+    res.json({ data: [{ id: 'detected-model-1' }] });
+  });
+  const mockServer = await listen(mockApp);
+
+  const db = openDb(':memory:');
+  const imported = db.seedProvidersFromEnv({ gemini: { apiKey: 'env-gem-key' } });
+  assert.equal(imported, 1);
+  assert.equal(db.getProvider('gemini')?.api_key, 'env-gem-key');
+
+  db.upsertProvider({
+    id: 'my-custom',
+    name: 'Custom',
+    kind: 'openai-compatible',
+    caps: 'summarizer',
+    baseUrl: `${mockServer.base}/v1`,
+    apiKey: 'my-secret-key',
+  });
+  assert.equal(db.getProvider('my-custom')?.caps, 'summarizer');
+
+  const { base, close } = await listen(appWith(db));
+  try {
+    const ok = await fetch(`${base}/api/providers/detect-models`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ id: 'my-custom', baseUrl: `${mockServer.base}/v1` }),
+    });
+    assert.equal(ok.status, 200);
+    assert.equal(authHeader, 'Bearer my-secret-key');
+
+    const exfil = await fetch(`${base}/api/providers/detect-models`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ id: 'my-custom', baseUrl: 'https://evil.example.com/v1' }),
+    });
+    assert.equal(exfil.status, 400);
+
+    const patchExfil = await fetch(`${base}/api/providers/my-custom`, {
+      method: 'PATCH',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ baseUrl: 'https://evil.example.com/v1' }),
+    });
+    assert.equal(patchExfil.status, 400);
+
+    const ssrf = await fetch(`${base}/api/providers`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ id: 'bad-ssrf', name: 'Bad', baseUrl: 'http://169.254.169.254/latest' }),
+    });
+    assert.equal(ssrf.status, 400);
+  } finally {
+    close();
+    mockServer.close();
+  }
 });
 
 test('GET /api/meetings/:id/export?format=md returns a markdown download', async () => {

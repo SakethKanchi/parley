@@ -18,7 +18,7 @@ Guidance for coding agents working in this repository. `CLAUDE.md` only points h
 ## Commands
 
 - `cargo test --workspace --locked` runs the Rust tests. Parity tests read frozen fixtures under each crate.
-- `cargo clippy --workspace --all-targets --locked -- -D warnings` and `cargo fmt --all -- --check` run the Rust CI checks.
+- `cargo clippy --workspace --all-targets --locked -- -D warnings` and `cargo fmt --all -- --check` run the Rust CI checks. Run that clippy command before handing back any Rust change: it compiles every crate, and a change in a lower crate can break `discord-bot`'s `Send` bounds while that crate's own tests still pass.
 - `cargo build --release --locked -p parley` builds the runtime with Rust 1.89 or newer. Set `CARGO_BUILD_JOBS=2` on low-memory hosts.
 - `npm run web:build` builds the dashboard. Node 24 runs the build and `npm test` runs the tooling and voice harness tests.
 - `target/release/parley` runs the bot and dashboard from the repo root. The Linux release archive provides `./parley` and `web/dist` for prebuilt installs.

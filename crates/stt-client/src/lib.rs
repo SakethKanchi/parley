@@ -17,6 +17,8 @@ pub struct Transcript {
     pub text: String,
     pub words: Vec<Word>,
     pub language: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub language_probability: Option<f64>,
 }
 
 #[derive(Debug, PartialEq, Serialize, Deserialize)]

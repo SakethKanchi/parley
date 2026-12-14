@@ -107,10 +107,12 @@ type Reply = Result<(&'static str, &'static [f64]), &'static str>;
 #[derive(Debug, Default)]
 struct TestStt {
     replies: HashMap<&'static str, Reply>,
+    detections: HashMap<&'static str, (&'static str, f64)>,
     delay: Duration,
     delays: HashMap<&'static str, Duration>,
     in_flight: AtomicUsize,
     peak: AtomicUsize,
+    started: Mutex<Vec<(String, Option<String>)>>,
     finished: Mutex<Vec<String>>,
 }
 
@@ -128,10 +130,14 @@ impl Transcriber for TestStt {
     async fn transcribe(
         &self,
         wav: &Path,
-        _opts: TranscribeOptions<'_>,
+        opts: TranscribeOptions<'_>,
     ) -> Result<Transcript, SttError> {
         assert_eq!(&fs::read(wav).unwrap()[0..4], b"RIFF");
         let name = wav.file_stem().unwrap().to_str().unwrap();
+        self.started
+            .lock()
+            .unwrap()
+            .push((name.into(), opts.language.map(str::to_owned)));
         let in_flight = self.in_flight.fetch_add(1, Ordering::Relaxed) + 1;
         self.peak.fetch_max(in_flight, Ordering::Relaxed);
         let delay = self.delays.get(name).copied().unwrap_or(self.delay);
@@ -156,7 +162,14 @@ impl Transcriber for TestStt {
                     end: Some(end),
                 })
                 .collect(),
-            language: None,
+            language: self
+                .detections
+                .get(name)
+                .map(|(language, _)| (*language).into()),
+            language_probability: self
+                .detections
+                .get(name)
+                .map(|&(_, probability)| probability),
         })
     }
 }

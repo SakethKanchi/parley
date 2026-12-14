@@ -111,7 +111,7 @@ async fn transcribe(client: &dyn Transcriber) -> Result<Transcript, SttError> {
 #[tokio::test]
 async fn transcribe_file_returns_parsed_body_on_success() {
     let body = json!({
-        "text": "  hi there ", "language": "en",
+        "text": "  hi there ", "language": "en", "language_probability": 0.95,
         "words": [{"word": " hi", "start": 0.0, "end": 0.4}],
     });
     let mut server = Server::start(vec![Reply::Http(StatusCode::OK, body.clone())], false).await;
@@ -127,6 +127,7 @@ async fn transcribe_file_returns_parsed_body_on_success() {
         )
         .await
         .unwrap();
+    assert_eq!(transcript.language_probability, Some(0.95));
     assert_eq!(serde_json::to_value(transcript).unwrap(), body);
     let upload = server.upload();
     assert_eq!(upload.filename, "turn.wav");
@@ -145,7 +146,9 @@ async fn transcribe_file_returns_parsed_body_on_success() {
 async fn transcribe_accepts_a_base_url_with_a_trailing_slash() {
     let server = Server::start(vec![outcome("heard")], false).await;
     let client = SidecarTranscriber::new(Some(&format!("{}/", server.url))).unwrap();
-    assert_eq!(transcribe(&client).await.unwrap().text, "heard");
+    let transcript = transcribe(&client).await.unwrap();
+    assert_eq!(transcript.text, "heard");
+    assert_eq!(transcript.language_probability, None);
 }
 
 #[tokio::test]

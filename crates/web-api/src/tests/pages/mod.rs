@@ -5,6 +5,7 @@ mod auth;
 mod live;
 mod meeting;
 mod meetings;
+mod search;
 mod shell;
 
 use super::*;

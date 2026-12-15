@@ -1,0 +1,1038 @@
+//! Meeting reader and transcript, backed by the same operations as the JSON API.
+
+use std::{
+    borrow::Cow,
+    collections::{BTreeSet, HashSet},
+};
+
+use askama::Template;
+use axum::{
+    Form, Router,
+    extract::{
+        FromRequestParts, Path, Query, State,
+        rejection::{FormRejection, QueryRejection},
+    },
+    http::{HeaderMap, HeaderValue, StatusCode, header, request::Parts},
+    response::{IntoResponse, Redirect, Response},
+    routing::{get, post},
+};
+use serde::Deserialize;
+use serde_json::Value;
+use store::{Meeting, Todo, TodoFilter, Utterance};
+
+use super::{
+    Clock, Shell, duration,
+    format::{meeting_title, named_meeting_title, parse_utc},
+    is_htmx, local_path,
+    meetings::{MeetingStatus, meeting_status},
+    render,
+};
+use crate::{
+    AppState, Error, Result,
+    meetings::{self, MeetingDetail, meeting_id},
+};
+
+pub(super) fn routes() -> Router<AppState> {
+    Router::new()
+        .route("/meetings/{id}", get(notes))
+        .route("/meetings/{id}/transcript", get(transcript))
+        .route("/meetings/{id}/ask", post(ask))
+        .route("/meetings/{id}/retry", post(retry))
+        .route("/meetings/{id}/merge", post(merge))
+        .route("/meetings/{id}/delete", post(delete))
+        .route("/meetings/{id}/export", get(export))
+}
+
+#[derive(Default, Deserialize)]
+struct View {
+    #[serde(default)]
+    q: String,
+    #[serde(default)]
+    speaker: String,
+    #[serde(default)]
+    manage: Manage,
+    #[serde(default)]
+    poll: bool,
+    #[serde(default)]
+    merged: bool,
+    #[serde(skip)]
+    transcript: bool,
+}
+
+#[derive(Clone, Copy, Default, Deserialize, PartialEq)]
+#[serde(rename_all = "lowercase")]
+enum Manage {
+    #[default]
+    None,
+    Merge,
+    Delete,
+}
+
+impl View {
+    fn tab(&self) -> &'static str {
+        if self.transcript {
+            "transcript"
+        } else {
+            "notes"
+        }
+    }
+
+    fn path(&self, id: &i64) -> String {
+        if self.transcript {
+            format!("/meetings/{id}/transcript")
+        } else {
+            format!("/meetings/{id}")
+        }
+    }
+}
+
+async fn notes(
+    State(state): State<AppState>,
+    shell: Shell,
+    Path(id): Path<String>,
+    view: std::result::Result<Query<View>, QueryRejection>,
+    headers: HeaderMap,
+) -> Result<Response> {
+    let Query(view) = match view {
+        Ok(query) => query,
+        Err(error) => return page_error(shell, query_error(error), &headers),
+    };
+    display(
+        &state,
+        shell,
+        meeting_id(&id),
+        view,
+        Feedback::default(),
+        &headers,
+    )
+    .await
+}
+
+async fn transcript(
+    State(state): State<AppState>,
+    shell: Shell,
+    Path(id): Path<String>,
+    view: std::result::Result<Query<View>, QueryRejection>,
+    headers: HeaderMap,
+) -> Result<Response> {
+    let Query(mut view) = match view {
+        Ok(query) => query,
+        Err(error) => return transcript_error(shell, query_error(error), &headers),
+    };
+    view.transcript = true;
+    if is_htmx(&headers) && !view.poll {
+        let loaded = async {
+            let id = meeting_id(&id)?;
+            let lines = state
+                .db(move |db| {
+                    if db.get_meeting(id)?.is_none() {
+                        return Err(Error::missing("meeting not found"));
+                    }
+                    Ok(db.list_utterances(id)?)
+                })
+                .await?;
+            render(Transcript::new(id, &view, &lines))
+        }
+        .await;
+        let mut response = match loaded {
+            Ok(response) => response,
+            Err(error) => transcript_error(shell, error, &headers)?,
+        };
+        response
+            .headers_mut()
+            .append(header::VARY, "HX-Request".parse().expect("header value"));
+        return Ok(response);
+    }
+    let mut response = display(
+        &state,
+        shell,
+        meeting_id(&id),
+        view,
+        Feedback::default(),
+        &headers,
+    )
+    .await?;
+    response
+        .headers_mut()
+        .append(header::VARY, "HX-Request".parse().expect("header value"));
+    Ok(response)
+}
+
+fn query_error(error: QueryRejection) -> Error {
+    Error::new(error.status(), "Could not read the meeting filters.")
+}
+
+fn transcript_error(shell: Shell, error: Error, headers: &HeaderMap) -> Result<Response> {
+    let mut response = page_error(shell, error, headers)?;
+    if is_htmx(headers) {
+        response.headers_mut().insert(
+            "hx-retarget",
+            HeaderValue::from_static("#transcript-feedback"),
+        );
+        response
+            .headers_mut()
+            .insert("hx-reswap", HeaderValue::from_static("innerHTML"));
+        response
+            .headers_mut()
+            .insert("hx-replace-url", HeaderValue::from_static("false"));
+    }
+    Ok(response)
+}
+
+struct Neighbor {
+    id: i64,
+    started: String,
+    title: Option<String>,
+}
+
+#[derive(Default)]
+struct Related {
+    older: Option<Neighbor>,
+    newer: Option<Neighbor>,
+    sources: Vec<Neighbor>,
+    todos: Vec<Todo>,
+}
+
+async fn related(state: &AppState, meeting: &Meeting, pick: bool) -> Result<Related> {
+    let Some(guild) = meeting.guild_id.clone() else {
+        return Ok(Related::default());
+    };
+    let id = meeting.id;
+    let started = meeting.started_at.clone();
+    state.db(move |db| {
+        let mut related = db.with_connection(|conn| {
+            let mut stmt = conn.prepare(
+                "WITH same_server AS (
+                    SELECT id, COALESCE(julianday(started_at), 0) AS time FROM meetings WHERE guild_id = ?1
+                 ), neighbors AS (
+                    SELECT (SELECT id FROM same_server WHERE (time, id) < (COALESCE(julianday(?4), 0), ?2)
+                            ORDER BY time DESC, id DESC LIMIT 1) AS older,
+                           (SELECT id FROM same_server WHERE (time, id) > (COALESCE(julianday(?4), 0), ?2)
+                            ORDER BY time, id LIMIT 1) AS newer
+                 )
+                 SELECT m.id, COALESCE(m.started_at, ''),
+                        CASE WHEN json_type(s.notes_json, '$.title') = 'text' THEN json_extract(s.notes_json, '$.title') END,
+                        COALESCE(m.id = neighbors.older, 0)
+                 FROM meetings m LEFT JOIN summaries s ON s.meeting_id = m.id CROSS JOIN neighbors
+                 WHERE m.guild_id = ?1 AND (
+                    (NOT ?3 AND m.id IN (neighbors.older, neighbors.newer))
+                    OR (?3 AND m.id != ?2 AND m.status NOT IN ('recording', 'processing'))
+                 )
+                 ORDER BY julianday(m.started_at) DESC, m.id DESC",
+            )?;
+            let rows = stmt.query_map((&guild, id, pick, started.as_deref()), |row| Ok((
+                Neighbor { id: row.get(0)?, started: row.get(1)?, title: row.get::<_, Option<String>>(2)?.filter(|title| named_meeting_title(Some(title)).is_some()) },
+                row.get::<_, bool>(3)?,
+            )))?;
+            let mut related = Related::default();
+            for row in rows {
+                let (meeting, older) = row?;
+                if pick { related.sources.push(meeting); }
+                else if older { related.older = Some(meeting); }
+                else { related.newer = Some(meeting); }
+            }
+            Ok(related)
+        })?;
+        related.todos = db.list_todos(&guild, TodoFilter::default())?;
+        related.todos.retain(|todo| todo.meeting_id == Some(id));
+        related.todos.reverse();
+        Ok(related)
+    }).await
+}
+
+#[derive(Default)]
+struct Feedback {
+    ask: AskAnswer,
+    error: Option<Error>,
+}
+
+#[derive(Template)]
+#[template(path = "meeting.html")]
+struct MeetingPage<'a> {
+    shell: Shell,
+    detail: &'a MeetingDetail,
+    view: View,
+    related: Related,
+    title: Cow<'a, str>,
+    channel: &'a str,
+    date: String,
+    length: String,
+    status: MeetingStatus,
+    can_manage: bool,
+    retry_label: &'static str,
+    retry_failure: Option<&'static str>,
+    document: Document<'a>,
+    transcript: Option<Transcript<'a>>,
+    feedback: Feedback,
+}
+
+fn reader_status(state: &AppState, meeting: &Meeting, clock: &Clock) -> MeetingStatus {
+    let live = state.bot.as_ref().and_then(|bot| {
+        bot.live_meetings()
+            .into_iter()
+            .find(|live| {
+                live.meeting_id == meeting.id
+                    && Some(live.guild_id.as_str()) == meeting.guild_id.as_deref()
+            })
+            .map(|live| live.phase == "recording")
+    });
+    meeting_status(
+        meeting,
+        clock,
+        live,
+        meetings::is_reprocessing(state, meeting.id),
+    )
+}
+
+async fn display(
+    state: &AppState,
+    mut shell: Shell,
+    id: Result<i64>,
+    mut view: View,
+    mut feedback: Feedback,
+    headers: &HeaderMap,
+) -> Result<Response> {
+    let id = match id {
+        Ok(id) => id,
+        Err(error) => return page_error(shell, error, headers),
+    };
+    if is_htmx(headers)
+        && let Some(error) = feedback.error.take()
+    {
+        return inline_error(error);
+    }
+    if view.poll && is_htmx(headers) {
+        let response = match state.db(move |db| Ok(db.get_meeting(id)?)).await {
+            Ok(Some(meeting)) if reader_status(state, &meeting, &shell.clock).active => {
+                StatusCode::NO_CONTENT.into_response()
+            }
+            Ok(Some(_)) => ([("HX-Refresh", "true")], "").into_response(),
+            missing => {
+                let error = missing
+                    .err()
+                    .unwrap_or_else(|| Error::missing("Meeting not found"));
+                let mut response = inline_error(error)?;
+                response
+                    .headers_mut()
+                    .insert("hx-retarget", HeaderValue::from_static("#meeting-feedback"));
+                response
+                    .headers_mut()
+                    .insert("hx-reswap", HeaderValue::from_static("innerHTML"));
+                response
+            }
+        };
+        return Ok(([(header::CACHE_CONTROL, "no-store")], response).into_response());
+    }
+    let detail = match meetings::meeting_detail(state, id).await {
+        Ok(detail) => detail,
+        Err(error) => return page_error(shell, error, headers),
+    };
+    let meeting = &detail.meeting;
+    let status = reader_status(state, meeting, &shell.clock);
+    let can_manage = shell.user.is_admin && !status.active && !meeting.is_active();
+    if let Some(guild) = meeting.guild_id.as_deref() {
+        shell.select_guild(guild, state);
+    }
+    if !can_manage {
+        view.manage = Manage::None;
+    }
+    // Switching servers leaves the reader and opens the newly selected meeting list.
+    shell.path = "/".into();
+    let related = match related(state, meeting, view.manage == Manage::Merge).await {
+        Ok(related) => related,
+        Err(error) => return page_error(shell, error, headers),
+    };
+    let compute_notes = !view.transcript && detail.summary.is_some();
+    let retry_failure = (!status.active)
+        .then(|| meetings::retry_failure(state, id))
+        .flatten();
+    let render_page = move || {
+        let meeting = &detail.meeting;
+        let started = meeting.started_at.as_deref().unwrap_or_default();
+        let named = named_meeting_title(
+            detail
+                .summary
+                .as_ref()
+                .and_then(|s| s.notes["title"].as_str()),
+        );
+        let title = meeting_title(named, started, &shell.clock);
+        let length = meeting
+            .ended_at
+            .as_deref()
+            .and_then(|end| Some((parse_utc(end)? - parse_utc(started)?).num_milliseconds()))
+            .map_or_else(String::new, duration);
+        let date = named.map_or_else(String::new, |_| shell.clock.date_time(started));
+        let status_code = feedback
+            .error
+            .as_ref()
+            .map_or(StatusCode::OK, |err| err.status);
+        let transcript = view
+            .transcript
+            .then(|| Transcript::new(meeting.id, &view, &detail.utterances));
+        let document = Document::new(&detail, !view.transcript);
+        let response = render(MeetingPage {
+            shell,
+            detail: &detail,
+            view,
+            related,
+            title,
+            channel: meeting.channel_name.as_deref().unwrap_or("Unknown channel"),
+            date,
+            length,
+            status,
+            can_manage,
+            retry_label: match detail.retry.action {
+                pipeline::RetryAction::Retranscribe => "Retry transcription",
+                _ => "Retry summary",
+            },
+            retry_failure,
+            document,
+            transcript,
+            feedback,
+        })?;
+        Ok((status_code, response).into_response())
+    };
+    if compute_notes {
+        crate::pipeline_task(render_page).await
+    } else {
+        render_page()
+    }
+}
+
+#[derive(Template)]
+#[template(path = "meeting/error.html")]
+struct MeetingError<'a> {
+    shell: Shell,
+    status: StatusCode,
+    message: &'a str,
+}
+
+#[derive(Template)]
+#[template(path = "meeting/_error.html")]
+struct InlineError<'a> {
+    message: &'a str,
+}
+
+fn error_message(error: &Error) -> &str {
+    if error.status == StatusCode::NOT_FOUND {
+        "Meeting not found"
+    } else {
+        error.message()
+    }
+}
+
+pub(super) fn inline_error(error: Error) -> Result<Response> {
+    let message = error_message(&error);
+    Ok((error.status, render(InlineError { message })?).into_response())
+}
+
+fn page_error(shell: Shell, error: Error, headers: &HeaderMap) -> Result<Response> {
+    if is_htmx(headers) {
+        return inline_error(error);
+    }
+    let status = error.status;
+    let message = error_message(&error);
+    Ok((
+        status,
+        render(MeetingError {
+            shell,
+            status,
+            message,
+        })?,
+    )
+        .into_response())
+}
+
+fn form_error(error: FormRejection) -> Error {
+    Error::new(error.status(), "Could not read the meeting form.")
+}
+
+pub(super) struct Admin(pub(super) Shell);
+
+impl FromRequestParts<AppState> for Admin {
+    type Rejection = Response;
+
+    async fn from_request_parts(
+        parts: &mut Parts,
+        state: &AppState,
+    ) -> std::result::Result<Self, Response> {
+        let shell = Shell::from_request_parts(parts, state).await?;
+        if shell.user.is_admin {
+            Ok(Self(shell))
+        } else {
+            let error = Error::new(StatusCode::FORBIDDEN, "Admin access required.");
+            if is_htmx(&parts.headers) {
+                Err(inline_error(error).unwrap_or_else(IntoResponse::into_response))
+            } else {
+                Err(error.into_response())
+            }
+        }
+    }
+}
+
+#[derive(Default, Deserialize)]
+struct ReturnTo {
+    #[serde(default)]
+    next: String,
+}
+
+async fn retry(
+    State(state): State<AppState>,
+    Admin(shell): Admin,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+    form: std::result::Result<Form<ReturnTo>, FormRejection>,
+) -> Result<Response> {
+    let Form(form) = match form {
+        Ok(form) => form,
+        Err(error) => return page_error(shell, form_error(error), &headers),
+    };
+    let id = match meeting_id(&id) {
+        Ok(id) => id,
+        Err(error) => return page_error(shell, error, &headers),
+    };
+    let view = View {
+        transcript: form.next == format!("/meetings/{id}/transcript"),
+        ..View::default()
+    };
+    let error = match meetings::start_retry(state.clone(), id).await {
+        Ok(()) => {
+            let path = view.path(&id);
+            let next = if !form.next.is_empty() {
+                local_path(&form.next)
+            } else {
+                &path
+            };
+            return Ok(redirect(next, &headers));
+        }
+        Err(error) => error,
+    };
+    display(
+        &state,
+        shell,
+        Ok(id),
+        view,
+        Feedback {
+            error: Some(error),
+            ..Feedback::default()
+        },
+        &headers,
+    )
+    .await
+}
+
+async fn merge(
+    State(state): State<AppState>,
+    Admin(shell): Admin,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+    form: std::result::Result<Form<Vec<(String, String)>>, FormRejection>,
+) -> Result<Response> {
+    let Form(fields) = match form {
+        Ok(form) => form,
+        Err(error) => return page_error(shell, form_error(error), &headers),
+    };
+    let id = match meeting_id(&id) {
+        Ok(id) => id,
+        Err(error) => return page_error(shell, error, &headers),
+    };
+    let sources: Vec<_> = fields
+        .iter()
+        .filter(|(name, _)| name == "source")
+        .map(|(_, value)| meeting_id(value))
+        .filter(|source| source.as_ref().ok() != Some(&id))
+        .collect();
+    let view = View {
+        transcript: fields
+            .iter()
+            .any(|(key, value)| key == "tab" && value == "transcript"),
+        manage: Manage::Merge,
+        ..View::default()
+    };
+    let error = if sources.is_empty() {
+        Error::bad("Select at least one meeting to merge.")
+    } else {
+        match meetings::start_merge(state.clone(), id, sources).await {
+            Ok(()) => {
+                return Ok(redirect(
+                    &format!("{}?merged=true", view.path(&id)),
+                    &headers,
+                ));
+            }
+            Err(error) => error,
+        }
+    };
+    display(
+        &state,
+        shell,
+        Ok(id),
+        view,
+        Feedback {
+            error: Some(error),
+            ..Feedback::default()
+        },
+        &headers,
+    )
+    .await
+}
+
+#[derive(Deserialize)]
+struct DeleteForm {
+    #[serde(default)]
+    confirm: String,
+    #[serde(default)]
+    tab: String,
+}
+
+async fn delete(
+    State(state): State<AppState>,
+    Admin(shell): Admin,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+    form: std::result::Result<Form<DeleteForm>, FormRejection>,
+) -> Result<Response> {
+    let Form(form) = match form {
+        Ok(form) => form,
+        Err(error) => return page_error(shell, form_error(error), &headers),
+    };
+    let id = match meeting_id(&id) {
+        Ok(id) => id,
+        Err(error) => return page_error(shell, error, &headers),
+    };
+    let error = if form.confirm == "yes" {
+        match meetings::remove_dashboard_meeting(&state, id).await {
+            Ok(()) => return Ok(redirect("/", &headers)),
+            Err(error) => error,
+        }
+    } else {
+        Error::bad("Confirm before deleting this meeting.")
+    };
+    let view = View {
+        transcript: form.tab == "transcript",
+        manage: Manage::Delete,
+        ..View::default()
+    };
+    display(
+        &state,
+        shell,
+        Ok(id),
+        view,
+        Feedback {
+            error: Some(error),
+            ..Feedback::default()
+        },
+        &headers,
+    )
+    .await
+}
+
+fn redirect(next: &str, headers: &HeaderMap) -> Response {
+    if is_htmx(headers) {
+        (StatusCode::OK, [("HX-Redirect", next)]).into_response()
+    } else {
+        Redirect::to(next).into_response()
+    }
+}
+
+async fn export(
+    State(state): State<AppState>,
+    shell: Shell,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+) -> Result<Response> {
+    match meeting_id(&id) {
+        Ok(id) => match meetings::download(&state, id, true).await {
+            Ok(response) => Ok(response),
+            Err(error) => page_error(shell, error, &headers),
+        },
+        Err(error) => page_error(shell, error, &headers),
+    }
+}
+
+#[derive(Deserialize)]
+struct AskForm {
+    #[serde(default)]
+    question: String,
+    suggestion: Option<String>,
+    #[serde(default)]
+    tab: String,
+}
+
+#[derive(Default, Template)]
+#[template(path = "meeting/_answer.html")]
+struct AskAnswer {
+    question: String,
+    result: Option<String>,
+    error: Option<Error>,
+}
+
+async fn ask(
+    State(state): State<AppState>,
+    shell: Shell,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+    form: std::result::Result<Form<AskForm>, FormRejection>,
+) -> Result<Response> {
+    let Form(form) = match form {
+        Ok(form) => form,
+        Err(error) => return page_error(shell, form_error(error), &headers),
+    };
+    let id = match meeting_id(&id) {
+        Ok(id) => id,
+        Err(error) => return page_error(shell, error, &headers),
+    };
+    let question = form.suggestion.unwrap_or(form.question);
+    let answer = meetings::ask_recording(&state, id, Ok(question.clone())).await;
+    let (result, error) = match answer {
+        Ok(answer) => (Some(answer), None),
+        Err(error) if error.status == StatusCode::NOT_FOUND => {
+            return page_error(shell, error, &headers);
+        }
+        Err(error) => (None, Some(error)),
+    };
+    let status = error.as_ref().map_or(StatusCode::OK, |error| error.status);
+    let ask = AskAnswer {
+        question,
+        result,
+        error,
+    };
+    let response = if is_htmx(&headers) {
+        render(ask)?
+    } else {
+        let view = View {
+            transcript: form.tab == "transcript",
+            ..View::default()
+        };
+        display(
+            &state,
+            shell,
+            Ok(id),
+            view,
+            Feedback { ask, error: None },
+            &headers,
+        )
+        .await?
+    };
+    Ok((status, response).into_response())
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum MarkdownKind {
+    Text,
+    Heading,
+    Bullets,
+    Numbered,
+}
+
+struct MarkdownBlock<'a> {
+    kind: MarkdownKind,
+    lines: Vec<&'a str>,
+}
+
+fn markdown(text: &str) -> Vec<MarkdownBlock<'_>> {
+    use MarkdownKind::*;
+    let mut blocks: Vec<MarkdownBlock<'_>> = Vec::new();
+    let mut join_list = false;
+    for line in text.lines().map(str::trim) {
+        if line.is_empty() {
+            join_list = false;
+            continue;
+        }
+        let (kind, content) =
+            if let Some(rest) = line.strip_prefix("- ").or_else(|| line.strip_prefix("* ")) {
+                (Bullets, rest)
+            } else if let Some((_, rest)) = line
+                .split_once(". ")
+                .filter(|(n, _)| n.parse::<u32>().is_ok())
+            {
+                (Numbered, rest)
+            } else if let Some((_, rest)) = line
+                .split_once(' ')
+                .filter(|(prefix, _)| matches!(*prefix, "#" | "##" | "###"))
+            {
+                (Heading, rest)
+            } else {
+                (Text, line)
+            };
+        if join_list && let Some(previous) = blocks.last_mut().filter(|b| b.kind == kind) {
+            previous.lines.push(content);
+        } else {
+            blocks.push(MarkdownBlock {
+                kind,
+                lines: vec![content],
+            });
+        }
+        join_list = matches!(kind, Bullets | Numbered);
+    }
+    blocks
+}
+
+fn inline_markdown(mut text: &str) -> Vec<(&str, &str)> {
+    let mut parts = Vec::new();
+    while let Some(index) = text.find(['*', '`']) {
+        let (before, marked) = text.split_at(index);
+        if !before.is_empty() {
+            parts.push(("", before));
+        }
+        let marker = if marked.starts_with("**") {
+            "**"
+        } else {
+            &marked[..1]
+        };
+        text = &marked[marker.len()..];
+        if let Some((content, rest)) = text
+            .split_once(marker)
+            .filter(|(content, _)| !content.is_empty())
+        {
+            parts.push((marker, content));
+            text = rest;
+        } else {
+            parts.push(("", marker));
+        }
+    }
+    if !text.is_empty() {
+        parts.push(("", text));
+    }
+    parts
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ask_formats_basic_markdown_and_escapes_provider_html() {
+        let html = AskAnswer {
+            result: Some("## Owners\n- **Alice**\n- `QA`\n\n<script>bad</script>".into()),
+            ..AskAnswer::default()
+        }
+        .render()
+        .unwrap();
+        assert!(html.contains("<strong>Alice</strong>"));
+        assert!(html.contains("<ul ") && html.contains("<li><code"));
+        assert!(
+            html.contains("&#60;script&#62;bad&#60;/script&#62;")
+                || html.contains("&lt;script&gt;bad&lt;/script&gt;")
+        );
+        assert!(!html.contains("<script>"));
+    }
+}
+
+fn neighbor_title<'a>(neighbor: &'a Neighbor, clock: &Clock) -> Cow<'a, str> {
+    meeting_title(neighbor.title.as_deref(), &neighbor.started, clock)
+}
+
+#[derive(Default)]
+struct Document<'a> {
+    summary: &'a str,
+    topics: Vec<Topic<'a>>,
+    decisions: Vec<&'a str>,
+    questions: Vec<&'a str>,
+    talk: Vec<Talk<'a>>,
+}
+
+struct Topic<'a> {
+    title: &'a str,
+    points: Vec<Point<'a>>,
+}
+
+struct Point<'a> {
+    text: &'a str,
+    line: Option<&'a Utterance>,
+    related: bool,
+}
+
+struct Talk<'a> {
+    name: &'a str,
+    ms: i64,
+    pct: f64,
+}
+
+impl Talk<'_> {
+    fn duration(&self) -> String {
+        duration(self.ms)
+    }
+}
+
+fn items(value: &Value) -> impl Iterator<Item = &Value> {
+    value.as_array().into_iter().flatten()
+}
+
+impl<'a> Document<'a> {
+    fn new(detail: &'a MeetingDetail, notes_tab: bool) -> Self {
+        let Some(summary) = &detail.summary else {
+            return Self::default();
+        };
+        let talk = items(&summary.talktime)
+            .filter_map(|row| {
+                Some(Talk {
+                    name: row["displayName"].as_str()?,
+                    ms: row["ms"].as_i64()?,
+                    pct: row["pct"].as_f64()?.clamp(0.0, 100.0),
+                })
+            })
+            .collect();
+        if !notes_tab {
+            return Self {
+                talk,
+                ..Self::default()
+            };
+        }
+        let normalized = detail
+            .utterances
+            .iter()
+            .filter_map(|line| Some((line, words(line.content.text.as_deref()?))))
+            .collect::<Vec<_>>();
+        Self {
+            summary: summary.notes["tldr"].as_str().unwrap_or_default(),
+            topics: items(&summary.notes["topics"])
+                .filter_map(|topic| {
+                    Some(Topic {
+                        title: topic["title"].as_str()?,
+                        points: items(&topic["points"])
+                            .filter_map(Value::as_str)
+                            .map(|text| topic_point(text, &detail.utterances, &normalized))
+                            .collect(),
+                    })
+                })
+                .collect(),
+            decisions: items(&summary.notes["decisions"])
+                .filter_map(Value::as_str)
+                .collect(),
+            questions: items(&summary.notes["openQuestions"])
+                .filter_map(Value::as_str)
+                .collect(),
+            talk,
+        }
+    }
+
+    fn is_empty(&self) -> bool {
+        self.summary.is_empty()
+            && self.topics.is_empty()
+            && self.decisions.is_empty()
+            && self.questions.is_empty()
+    }
+}
+
+fn words(text: &str) -> HashSet<String> {
+    text.split(|ch: char| !ch.is_alphanumeric())
+        .filter(|word| word.chars().take(4).count() >= 4)
+        .map(str::to_lowercase)
+        .collect()
+}
+
+fn topic_point<'a>(
+    text: &'a str,
+    lines: &'a [Utterance],
+    normalized: &[(&'a Utterance, HashSet<String>)],
+) -> Point<'a> {
+    if let Some((body, ms)) = timestamp(text) {
+        let line = lines
+            .iter()
+            .filter_map(|line| Some((line.content.start_ms?.abs_diff(ms), line)))
+            .min_by_key(|(distance, _)| *distance)
+            .and_then(|(distance, line)| (distance <= 5_000).then_some(line));
+        if line.is_some() {
+            return Point {
+                text: body,
+                line,
+                related: false,
+            };
+        }
+    }
+    // Legacy points carry no provenance. Link only a uniquely strong match and label it as related.
+    let terms = words(text);
+    let mut score = 1;
+    let mut best = None;
+    for (line, line_terms) in normalized {
+        if line.content.start_ms.is_none() {
+            continue;
+        }
+        let matches = terms.intersection(line_terms).count();
+        if matches > score {
+            score = matches;
+            best = Some(*line);
+        } else if matches == score {
+            best = None;
+        }
+    }
+    Point {
+        text,
+        line: best,
+        related: true,
+    }
+}
+
+fn timestamp(text: &str) -> Option<(&str, i64)> {
+    let (body, time) = text.trim_end().strip_suffix(']')?.rsplit_once('[')?;
+    let (minutes, seconds) = time.rsplit_once(':')?;
+    let seconds = seconds.parse::<u32>().ok()?;
+    if seconds >= 60 {
+        return None;
+    }
+    let minutes = match minutes.split_once(':') {
+        Some((h, m)) => h
+            .parse::<u32>()
+            .ok()?
+            .checked_mul(60)?
+            .checked_add(m.parse().ok()?)?,
+        None => minutes.parse::<u32>().ok()?,
+    };
+    Some((
+        body.trim_end(),
+        (i64::from(minutes) * 60 + i64::from(seconds)) * 1000,
+    ))
+}
+
+#[derive(Template)]
+#[template(path = "meeting/_transcript.html")]
+struct Transcript<'a> {
+    id: i64,
+    q: String,
+    speaker: String,
+    speakers: BTreeSet<&'a str>,
+    total: usize,
+    lines: Vec<&'a Utterance>,
+}
+
+impl<'a> Transcript<'a> {
+    fn new(id: i64, view: &View, lines: &'a [Utterance]) -> Self {
+        let q = view.q.trim();
+        let folded = q.to_lowercase();
+        let speakers = lines.iter().map(speaker_name).collect();
+        let filtered = lines
+            .iter()
+            .filter(|line| {
+                (view.speaker.is_empty() || speaker_name(line) == view.speaker)
+                    && (folded.is_empty()
+                        || line
+                            .content
+                            .text
+                            .as_deref()
+                            .unwrap_or_default()
+                            .to_lowercase()
+                            .contains(&folded))
+            })
+            .collect();
+        Self {
+            id,
+            q: q.to_owned(),
+            speaker: view.speaker.clone(),
+            speakers,
+            total: lines.len(),
+            lines: filtered,
+        }
+    }
+}
+
+fn line_time(line: &Utterance) -> String {
+    super::offset(line.content.start_ms.unwrap_or_default())
+}
+
+fn speaker_name(line: &Utterance) -> &str {
+    line.content
+        .display_name
+        .as_deref()
+        .filter(|name| !name.is_empty())
+        .unwrap_or("Unknown speaker")
+}

@@ -3,6 +3,8 @@
 mod action_items;
 mod auth;
 mod live;
+mod meeting;
+mod meetings;
 mod shell;
 
 use super::*;

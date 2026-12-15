@@ -1,0 +1,44 @@
+<div class="max-w-[680px] min-w-0 space-y-7 text-[14px] leading-[22px] wrap-break-word">
+  {% if document.is_empty() %}
+  <p class="text-secondary">No notes are available for this meeting.</p>
+  {% endif %}
+  {% if !document.summary.is_empty() %}
+  <section>
+    <h2 class="mb-2 text-[15px] font-semibold">Summary</h2>
+    <p class="whitespace-pre-line">{{ document.summary }}</p>
+  </section>
+  {% endif %}
+  {% if !document.topics.is_empty() %}
+  <section class="space-y-5">
+    <h2 class="text-[15px] font-semibold">Topics</h2>
+    {% for topic in document.topics %}
+    <div>
+      <h3 class="mb-2 font-medium">{{ topic.title }}</h3>
+      <ul class="list-disc space-y-2 pl-4 text-secondary marker:text-muted">
+        {% for point in topic.points %}
+        <li>{{ point.text }}{% if let Some(line) = point.line %}
+          <a href="/meetings/{{ id }}/transcript#line-{{ line.id }}" class="ml-1.5 whitespace-nowrap text-xs text-muted tabular-nums underline decoration-dotted underline-offset-2 hover:text-accent"><span class="sr-only">{% if point.related %}Related transcript at {% else %}Transcript at {% endif %}</span>{{ self::line_time(line) }}</a>{% endif %}
+        </li>
+        {% endfor %}
+      </ul>
+    </div>
+    {% endfor %}
+  </section>
+  {% endif %}
+  {% if !document.decisions.is_empty() %}
+  <section>
+    <h2 class="mb-2 text-[15px] font-semibold">Decisions</h2>
+    <ul class="list-disc space-y-2 pl-4 text-secondary marker:text-muted">
+      {% for decision in document.decisions %}<li>{{ decision }}</li>{% endfor %}
+    </ul>
+  </section>
+  {% endif %}
+  {% if !document.questions.is_empty() %}
+  <section>
+    <h2 class="mb-2 text-[15px] font-semibold">Open questions</h2>
+    <ul class="list-disc space-y-2 pl-4 text-secondary marker:text-muted">
+      {% for question in document.questions %}<li>{{ question }}</li>{% endfor %}
+    </ul>
+  </section>
+  {% endif %}
+</div>

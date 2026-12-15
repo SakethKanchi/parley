@@ -1,0 +1,43 @@
+{% if view.manage == self::Manage::Merge %}
+<section aria-labelledby="manage-heading" class="mt-5 border-b border-border pb-5">
+  <h2 id="manage-heading" class="text-[15px] font-semibold">Merge into this meeting</h2>
+  {% if related.sources.is_empty() %}
+  <p class="mt-2 text-secondary">There are no other finished meetings in this server to merge.</p>
+  <a href="{{ path }}" class="btn mt-3">Cancel</a>
+  {% else %}
+  <p class="mt-2 text-secondary">The selected meetings will be removed after their transcripts and attendees move here.</p>
+  <form class="group mt-3 max-w-[680px]" method="post" action="/meetings/{{ id }}/merge" hx-post="/meetings/{{ id }}/merge" hx-target="#meeting-feedback" hx-disable="find fieldset, find button">
+    <input type="hidden" name="tab" value="{{ tab }}">
+    <fieldset class="max-h-60 overflow-y-auto">
+      <legend class="sr-only">Meetings to merge</legend>
+      {% for source in related.sources %}
+      <label class="flex min-h-8 cursor-pointer items-center gap-3 border-b border-border px-1 hover:bg-hover">
+        <input type="checkbox" name="source" value="{{ source.id }}" class="size-4 shrink-0">
+        <span class="min-w-0 flex-1 wrap-break-word">{{ self::neighbor_title(source, shell.clock) }}</span>
+        {% if source.title.is_some() %}
+        <span class="shrink-0 text-xs text-muted tabular-nums">{{ shell.clock.date_time(source.started) }}</span>
+        {% endif %}
+      </label>
+      {% endfor %}
+    </fieldset>
+    <div class="mt-3 flex items-center gap-2">
+      <button type="submit" class="btn btn-primary">Merge selected meetings</button>
+      <a class="btn" href="{{ path }}">Cancel</a>
+      <span role="status" class="hidden text-muted group-[.htmx-request]:inline">Merging…</span>
+    </div>
+  </form>
+  {% endif %}
+</section>
+{% else if view.manage == self::Manage::Delete %}
+<section aria-labelledby="manage-heading" class="mt-5 border-b border-border pb-5">
+  <h2 id="manage-heading" class="text-[15px] font-semibold">Delete this meeting?</h2>
+  <p class="mt-2 text-secondary">Delete the meeting, transcript, notes, action items and saved audio. This cannot be undone.</p>
+  <form class="group mt-3 flex items-center gap-2" method="post" action="/meetings/{{ id }}/delete" hx-post="/meetings/{{ id }}/delete" hx-target="#meeting-feedback" hx-disable="find button">
+    <input type="hidden" name="tab" value="{{ tab }}">
+    <input type="hidden" name="confirm" value="yes">
+    <button type="submit" class="btn btn-danger">Delete meeting</button>
+    <a class="btn" href="{{ path }}">Cancel</a>
+    <span role="status" class="hidden text-muted group-[.htmx-request]:inline">Deleting…</span>
+  </form>
+</section>
+{% endif %}

@@ -8,6 +8,8 @@ mod assets;
 mod auth;
 mod format;
 mod live;
+mod meeting;
+mod meetings;
 mod todos;
 
 use std::sync::Arc;
@@ -40,6 +42,8 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/guild", post(switch_guild))
         .merge(assets::routes())
         .merge(auth::routes())
+        .merge(meetings::routes())
+        .merge(meeting::routes())
         .merge(live::routes())
         .merge(action_items::routes())
         .merge(todos::routes())

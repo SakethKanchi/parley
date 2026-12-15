@@ -4,6 +4,7 @@
 //! `/login` and users who must replace a seeded password to `/password`.
 
 mod assets;
+mod auth;
 mod format;
 
 use std::sync::Arc;
@@ -35,6 +36,7 @@ pub(crate) fn routes() -> Router<AppState> {
     Router::new()
         .route("/guild", post(switch_guild))
         .merge(assets::routes())
+        .merge(auth::routes())
         .layer(middleware::from_fn(request::same_origin))
 }
 

@@ -1,5 +1,6 @@
 //! Route tests for the server-rendered dashboard. One file per page; shared setup lives here.
 
+mod auth;
 mod shell;
 
 use super::*;

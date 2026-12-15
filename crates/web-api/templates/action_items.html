@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block title %}Action items{% endblock %}
+{% block crumb %}Action items{% endblock %}
+{% block content %}
+<div id="action-items" class="relative">
+  <div class="absolute end-0 top-9 text-muted" role="status">
+    <span id="action-items-loading" class="hidden [&.htmx-request]:inline">Loading action items…</span>
+    <span id="action-items-saving" class="hidden [&.htmx-request]:inline">Saving…</span>
+    <span id="action-items-merging" class="hidden [&.htmx-request]:inline">Merging action items…</span>
+    <span id="action-items-announcement" class="sr-only"></span>
+  </div>
+  <div id="action-items-panel">{% include "action_items/_panel.html" %}</div>
+</div>
+{% endblock %}

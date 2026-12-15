@@ -7,10 +7,10 @@ use axum::{
 };
 use serde_json::{Value, json};
 use setup::javascript::{js_string, js_truthy};
-use store::{TodoAssignee, TodoFilter, TodoPatch};
+use store::{Store, Todo, TodoAssignee, TodoFilter, TodoPatch};
 
 use crate::{
-    AppState, Error, Reply,
+    AppState, Error, Reply, Result,
     auth::require_admin,
     request::{integer_id, js_number, path_id, query},
 };
@@ -102,39 +102,45 @@ async fn update(
         task: body.get("task").map(js_string),
         assignees,
     };
-    state
-        .db(move |db| {
-            let todo = db
-                .update_todo(id, &patch)
-                .map_err(todo_error)?
-                .ok_or_else(missing)?;
-            Ok(Json(json!({"ok":true,"todo":todo})))
-        })
-        .await
+    let todo = state.db(move |db| apply_patch(db, id, &patch)).await?;
+    Ok(Json(json!({"ok":true,"todo":todo})))
+}
+
+pub(crate) fn apply_patch(db: &Store, id: i64, patch: &TodoPatch) -> Result<Todo> {
+    db.update_todo(id, patch)
+        .map_err(todo_error)?
+        .ok_or_else(missing)
 }
 
 async fn delete(State(state): State<AppState>, Path(id): Path<String>) -> Reply {
     let id = path_id(&id).ok_or_else(missing)?;
     state
         .db(move |db| {
-            if !db.delete_todo(id)? {
-                return Err(missing());
-            }
+            delete_item(db, id)?;
             Ok(Json(json!({"ok":true})))
         })
         .await
 }
 
+pub(crate) fn delete_item(db: &Store, id: i64) -> Result<()> {
+    if !db.delete_todo(id)? {
+        return Err(missing());
+    }
+    Ok(())
+}
+
 async fn restore(State(state): State<AppState>, Path(id): Path<String>) -> Reply {
     let id = path_id(&id).ok_or_else(missing)?;
     state
-        .db(move |db| {
-            if !db.restore_todo(id)? {
-                return Err(missing());
-            }
-            Ok(Json(json!({"ok":true,"todo":db.get_todo(id)?})))
-        })
+        .db(move |db| Ok(Json(json!({"ok":true,"todo":restore_item(db, id)?}))))
         .await
+}
+
+pub(crate) fn restore_item(db: &Store, id: i64) -> Result<Option<Todo>> {
+    if !db.restore_todo(id)? {
+        return Err(missing());
+    }
+    Ok(db.get_todo(id)?)
 }
 
 async fn merge(State(state): State<AppState>, Extension(body): Extension<Value>) -> Reply {
@@ -160,10 +166,10 @@ async fn merge(State(state): State<AppState>, Extension(body): Extension<Value>)
         .collect::<Option<Vec<_>>>()
         .ok_or_else(|| Error::missing("Some action items no longer exist."))?;
     state
-        .db(move |db| {
-            Ok(Json(
-                json!({"ok":true,"todo":db.merge_todos(&ids).map_err(todo_error)?}),
-            ))
-        })
+        .db(move |db| Ok(Json(json!({"ok":true,"todo":merge_items(db, &ids)?}))))
         .await
+}
+
+pub(crate) fn merge_items(db: &Store, ids: &[i64]) -> Result<Todo> {
+    db.merge_todos(ids).map_err(todo_error)
 }

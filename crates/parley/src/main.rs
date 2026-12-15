@@ -139,7 +139,6 @@ async fn run(config: BootEnv, root: PathBuf) -> Result<()> {
     let mut server = if let Some((host, port)) = web_options(&config.vars)? {
         let mut state = AppState::new(store.clone(), env.clone(), config.data_dir).await?;
         state.env_file = config.env_file;
-        state.dist = root.join("web/dist");
         state.bot = Some(bot.clone());
         state.sidecar = Some(Arc::new(Sidecar(sidecar.clone())));
         let (address, server) = web_api::serve(state, host, port)

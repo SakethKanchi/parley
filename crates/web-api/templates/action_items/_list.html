@@ -1,0 +1,100 @@
+{% import "icons.html" as icons %}
+{% import "action_items/_icons.html" as item_icons %}
+{% import "action_items/_forms.html" as forms %}
+{% import "todos/assignee.html" as assignee %}
+{% if items.rows.is_empty() %}
+<div class="border-t border-border py-8 text-secondary">
+  {% if !show_completed %}
+  <h2 class="font-semibold text-text">No open tasks in this view</h2>
+  <p class="mt-1 text-muted">Turn on Show completed to see finished action items.</p>
+  {% else if panel.query.person.is_some() %}
+  <h2 class="font-semibold text-text">No action items for this assignee</h2>
+  <p class="mt-1 text-muted">Choose Everyone to see other action items.</p>
+  {% else %}
+  <h2 class="font-semibold text-text">No action items yet</h2>
+  <p class="mt-1 text-muted">Action items appear here once meetings are summarized.</p>
+  {% endif %}
+</div>
+{% else %}
+<ul aria-label="Action items" role="list" class="border-t border-border">
+  {% for todo in items.rows %}
+  {% let done = todo.done != 0 %}
+  {% let editing = shell.user.is_admin && panel.query.edit.as_ref() == Some(todo.id) %}
+  {% let reassigning = shell.user.is_admin && panel.query.reassign.as_ref() == Some(todo.id) %}
+  <li id="action-item-{{ todo.id }}" class="grid min-h-12 grid-cols-[auto_minmax(0,1fr)] items-center gap-x-2 gap-y-1 border-b border-border px-1 py-2 lg:grid-cols-[24px_minmax(0,3fr)_minmax(0,1.25fr)_minmax(0,1.5fr)_auto] lg:gap-x-3{% if merging %} has-checked:bg-surface{% endif %}">
+    {% if merging %}
+    <label class="grid min-h-6 min-w-6 cursor-pointer place-items-center">
+      <input id="merge-item-{{ todo.id }}" type="checkbox" name="ids" value="{{ todo.id }}"{% if panel.feedback.selected.contains(&todo.id) %} checked{% endif %}{% if loop.first %} autofocus{% endif %} aria-label="Select {{ todo.task }}" class="size-4 cursor-pointer">
+    </label>
+    {% else if shell.user.is_admin %}
+    <form {{ forms::post(panel.write_url("/todos/{}/done"|format(todo.id), guild.id.as_str())) }} hx-trigger="change, submit">
+      <label class="grid min-h-6 min-w-6 cursor-pointer place-items-center">
+        <input id="action-check-{{ todo.id }}" type="checkbox" name="done"{% if done %} checked{% endif %}{% if focus_item.as_ref() == Some(todo.id) %} autofocus{% endif %} aria-label="{% if done %}Reopen{% else %}Complete{% endif %}: {{ todo.task }}" class="size-4 cursor-pointer">
+      </label>
+      <noscript><button class="btn mt-1" type="submit" aria-label="Save completion for {{ todo.task }}">Save</button></noscript>
+    </form>
+    {% else %}
+    <span class="grid min-h-6 min-w-6 place-items-center">
+      {% if done %}{{ icons::action_items("size-4 text-accent") }}<span class="sr-only">Completed: </span>
+      {% else %}<span aria-hidden="true" class="size-3.5 rounded-mark border border-muted"></span><span class="sr-only">Open: </span>{% endif %}
+    </span>
+    {% endif %}
+
+    {% if editing && !merging %}
+    {% let task = panel.feedback.draft.as_deref().unwrap_or(todo.task.as_str()) %}
+    <form {{ forms::post(panel.write_url("/todos/{}/edit"|format(todo.id), guild.id.as_str())) }} class="flex min-w-0 flex-wrap items-center gap-2">
+      <input id="edit-task-{{ todo.id }}" aria-label="Action item text" type="text" name="task" value="{{ task }}" class="input min-w-28 flex-1" required autofocus>
+      <div class="flex gap-1">
+        <button class="btn btn-primary" type="submit">Save</button>
+        <a {{ forms::navigate(panel.base_url()) }} class="btn">Cancel</a>
+      </div>
+    </form>
+    {% else %}
+    <span class="min-w-0 wrap-break-word{% if done %} text-muted line-through{% endif %}">{{ todo.task }}</span>
+    {% endif %}
+
+    <div class="col-start-2 flex min-w-0 flex-wrap gap-x-2 gap-y-1 text-secondary lg:col-start-auto">
+      {% for owner in todo.assignees %}
+      {{ assignee::label(owner) }}
+      {% else %}<span class="text-muted">Unassigned</span>{% endfor %}
+    </div>
+    <div class="col-start-2 min-w-0 text-muted tabular-nums lg:col-start-auto lg:text-right">
+      {% if let Some(id) = todo.meeting_id %}
+      {% let named = crate::pages::format::named_meeting_title(todo.meeting_title.as_str()) %}
+      {% let title = crate::pages::format::meeting_title(todo.meeting_title.as_str(), todo.meeting_started_at.as_deref().unwrap_or_default(), shell.clock) %}
+      {% let date = shell.clock.date(todo.created_at.as_str()) %}
+      <a href="/meetings/{{ id }}" class="inline-block max-w-full truncate align-middle underline decoration-dotted underline-offset-2 hover:text-accent" title="{{ title }}{% if named.is_some() && !date.is_empty() %} · {{ date }}{% endif %}">{{ title }}{% if named.is_some() && !date.is_empty() %} · {{ date }}{% endif %}</a>
+      {% else %}<span>{{ shell.clock.date(todo.created_at.as_str()) }}</span>{% endif %}
+    </div>
+    {% if shell.user.is_admin && !merging %}
+    <div class="col-start-2 flex gap-0.5 text-muted lg:col-start-auto">
+      <a {{ forms::navigate(panel.edit_url(todo.id)) }} class="btn w-8 border-transparent px-0 hover:text-text" title="Edit text" aria-label="Edit text: {{ todo.task }}">{{ item_icons::edit() }}</a>
+      <a {{ forms::navigate(panel.reassign_url(todo.id)) }} class="btn w-8 border-transparent px-0 hover:text-text" title="Reassign" aria-label="Reassign: {{ todo.task }}">{{ item_icons::reassign() }}</a>
+      <form {{ forms::post(panel.write_url("/todos/{}/delete"|format(todo.id), guild.id.as_str())) }}>
+        <button type="submit" class="btn w-8 border-transparent px-0 hover:text-text" title="Delete" aria-label="Delete: {{ todo.task }}">{{ item_icons::delete() }}</button>
+      </form>
+    </div>
+    {% if reassigning %}
+    <form {{ forms::post(panel.write_url("/todos/{}/reassign"|format(todo.id), guild.id.as_str())) }} class="col-start-2 col-end-[-1] space-y-2 py-2" aria-label="Reassign {{ todo.task }}">
+      <fieldset aria-describedby="assignee-hint">
+        <legend class="field-label">Assign to</legend>
+        <p id="assignee-hint" class="text-muted">Clear all selections to leave this item unassigned.</p>
+        <div class="mt-1 flex max-h-56 flex-wrap gap-x-3 overflow-auto">
+          {% for option in items.options %}
+          <label class="inline-flex min-h-8 cursor-pointer items-center gap-2 rounded-control px-1 hover:bg-hover">
+            <input type="checkbox" name="assignee" value="{{ option.key }}"{% if option.selected %} checked{% endif %}{% if loop.first %} autofocus{% endif %} class="size-4 cursor-pointer"> {{ assignee::label(option.assignee) }}
+          </label>
+          {% else %}<p class="mt-1 text-muted">Nobody has attended a meeting yet.</p>{% endfor %}
+        </div>
+      </fieldset>
+      <div class="flex gap-1">
+        <button type="submit" class="btn btn-primary"{% if items.options.is_empty() %} autofocus{% endif %}>Save assignees</button>
+        <a {{ forms::navigate(panel.base_url()) }} class="btn">Cancel</a>
+      </div>
+    </form>
+    {% endif %}
+    {% endif %}
+  </li>
+  {% endfor %}
+</ul>
+{% endif %}

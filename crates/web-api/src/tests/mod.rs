@@ -1,5 +1,6 @@
 mod api;
 mod auth;
+mod pages;
 mod parity;
 mod server;
 
@@ -90,7 +91,6 @@ async fn state() -> AppState {
         })
         .unwrap();
     state.env_file = path.join(".env");
-    state.dist = path.join("dist");
     state
 }
 

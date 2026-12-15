@@ -1,0 +1,68 @@
+{% if snapshot.unavailable %}
+  {{ controls::error("Could not load live sessions. Reload to try again.") }}
+{% else if snapshot.sessions.is_empty() %}
+  <div class="mt-7 border-t border-border pt-6">
+    <h2 class="text-[15px] font-semibold">Nothing live right now</h2>
+    <p class="mt-1 text-muted">Recordings and meetings in processing will appear here.</p>
+  </div>
+{% else %}
+  <p class="mt-2 text-muted tabular-nums" role="status">
+    {% let count = snapshot.recordings().count() %}
+    {% let processing = snapshot.processing().count() %}
+    {% if count > 0 %}{{ count }} recording{% if count != 1 %}s{% endif %} in progress{% endif %}{% if count > 0 && processing > 0 %} · {% endif %}{% if processing > 0 %}{{ processing }} processing{% endif %}
+  </p>
+  {% if snapshot.recording %}
+  <section class="mt-7 border-t border-border pt-6" aria-labelledby="recording-heading">
+    <h2 id="recording-heading" class="text-[15px] font-semibold">Recording now</h2>
+    <ul role="list" class="divide-y divide-border">
+      {% for session in snapshot.recordings() %}
+      {% let meeting = session.meeting %}
+      <li class="flex flex-wrap items-center justify-between gap-x-6 gap-y-4 py-5">
+        <div class="min-w-0">
+          <div class="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+            <span class="size-2 shrink-0 rounded-full bg-live" aria-hidden="true"></span>
+            <span class="font-semibold break-all">#{{ meeting.channel_name }}</span>
+            <span class="text-muted tabular-nums">Started {{ clock.time(meeting.started_at) }}</span>
+          </div>
+          <p class="mt-3 text-[32px] leading-9 font-semibold tracking-[-0.02em] tabular-nums">
+            <span class="sr-only">Recording elapsed time: </span><span data-elapsed-since="{{ crate::pages::live::started_ms(meeting.started_at) }}">{{ crate::pages::offset(clock.elapsed_ms(meeting.started_at)) }}</span>
+          </p>
+          {% include "live/_attendees.html" %}
+        </div>
+        <div class="flex flex-col gap-1.5 sm:items-end">
+          {{ controls::stop(meeting, "/live", "Stop and post notes", "btn-danger") }}
+          <p class="text-muted">Parley posts the notes in Discord when they’re ready.</p>
+        </div>
+      </li>
+      {% endfor %}
+    </ul>
+  </section>
+  {% endif %}
+  {% if snapshot.processing().next().is_some() %}
+  <section class="mt-5 border-t border-border pt-6" aria-labelledby="processing-heading">
+    <h2 id="processing-heading" class="text-[15px] font-semibold">Processing</h2>
+    <ul role="list" class="divide-y divide-border">
+      {% for session in snapshot.processing() %}
+      {% let meeting = session.meeting %}
+      <li class="flex flex-wrap items-center justify-between gap-x-6 gap-y-3 py-5">
+        <div class="min-w-0">
+          <div class="flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
+            <span class="font-semibold break-all">#{{ meeting.channel_name }}</span>
+            <span class="text-muted tabular-nums">Recorded {{ crate::pages::live::recorded_for(session) }}{% if let Some(end) = meeting.stopped_at %} · Ended {{ clock.time(end) }}{% endif %}</span>
+          </div>
+          {% let writing = snapshot.summarizing.contains(meeting.meeting_id) %}
+          <p class="mt-2 font-medium">{% if writing %}Writing notes{% else %}Transcribing{% endif %}</p>
+          <div class="mt-2 flex max-w-64 gap-1" aria-hidden="true">
+            <span class="h-0.5 flex-1 bg-secondary"></span>
+            <span class="h-0.5 flex-1 {% if writing %}bg-secondary{% else %}bg-border{% endif %}"></span>
+          </div>
+          {% include "live/_attendees.html" %}
+          <p class="mt-2 text-muted">Parley posts the notes in Discord when they’re ready.</p>
+        </div>
+        <a class="text-accent underline underline-offset-2" href="/meetings/{{ meeting.meeting_id }}" aria-label="View meeting in {{ meeting.channel_name }}">View meeting</a>
+      </li>
+      {% endfor %}
+    </ul>
+  </section>
+  {% endif %}
+{% endif %}

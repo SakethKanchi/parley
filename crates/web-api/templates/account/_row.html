@@ -1,0 +1,62 @@
+<tr id="user-{{ user.id }}" class="scroll-mt-16 border-b border-border">
+  <th scope="row" class="py-3 pr-4 text-left font-medium">
+    <span class="flex items-center gap-2">{{ people::dot(user.username) }}<span class="break-all">{{ user.username }}</span>{% if user.id == panel.viewer %}<span class="text-xs font-normal text-muted">(you)</span>{% endif %}</span>
+  </th>
+  <td class="min-w-24 py-3 pr-4 break-all text-secondary">{% if let Some(email) = user.email %}{{ email }}{% else %}<span class="text-muted">None</span>{% endif %}</td>
+  <td class="py-3 pr-4 whitespace-nowrap">{% if user.is_admin %}Admin{% else %}<span class="text-secondary">Member</span>{% endif %}</td>
+  <td class="py-2">
+    {% if user.id != panel.viewer %}
+    <div class="flex flex-wrap items-center justify-end gap-2">
+      <form class="group flex flex-wrap items-center gap-2" method="post" action="/account/users/{{ user.id }}/role#user-{{ user.id }}" hx-post="/account/users/{{ user.id }}/role" hx-target="#users" hx-swap="outerHTML" hx-sync="#users:drop" hx-disable="find button">
+        <input type="hidden" name="role" value="{% if user.is_admin %}member{% else %}admin{% endif %}">
+        {% if user.is_admin %}
+        <button type="submit" class="btn" aria-label="Remove admin access for {{ user.username }}">Remove admin</button>
+        {% else %}
+        <button type="submit" class="btn" aria-label="Make admin: {{ user.username }}">Make admin</button>
+        {% endif %}
+        {{ feedback::pending("Saving role…") }}
+      </form>
+      <a class="btn" href="/account?manage=reset&amp;id={{ user.id }}#user-action-{{ user.id }}" aria-label="Reset password for {{ user.username }}">Reset password</a>
+      <a class="btn btn-danger" href="/account?manage=delete&amp;id={{ user.id }}#user-action-{{ user.id }}" aria-label="Delete {{ user.username }}">Delete</a>
+    </div>
+    {% else %}
+    <span class="sr-only">Manage your own password above.</span>
+    {% endif %}
+  </td>
+</tr>
+{% if let Some(error) = panel.error_for(user.id) %}
+{% let error_id = "user-error-{}"|format(user.id) %}
+<tr><td colspan="4" class="py-3">{{ feedback::error(error.message(), error_id, panel.fragment) }}</td></tr>
+{% endif %}
+{% if user.id != panel.viewer && (panel.resetting(user.id) || panel.deleting(user.id)) %}
+<tr id="user-action-{{ user.id }}" class="scroll-mt-16 border-b border-border">
+  <td colspan="4" class="py-4">
+    {% if panel.resetting(user.id) %}
+    <form method="post" action="/account/users/{{ user.id }}/password#user-{{ user.id }}" hx-post="/account/users/{{ user.id }}/password" hx-target="#users" hx-swap="outerHTML" hx-sync="#users:drop" hx-disable="find button" class="group max-w-sm space-y-3" aria-labelledby="user-reset-{{ user.id }}">
+      <h3 id="user-reset-{{ user.id }}" class="font-semibold">Reset password for {{ user.username }}</h3>
+      <div>
+        <label for="reset-password-{{ user.id }}" class="field-label">New password</label>
+        <input id="reset-password-{{ user.id }}" name="password" type="password" autocomplete="new-password" class="input" minlength="8" aria-describedby="{% if panel.reset_password_invalid(user.id) %}user-error-{{ user.id }} {% endif %}reset-hint-{{ user.id }}" required{% if panel.reset_password_invalid(user.id) %} aria-invalid="true"{% endif %}>
+        <p id="reset-hint-{{ user.id }}" class="mt-1 text-xs text-muted">At least 8 characters. This signs the user out.</p>
+      </div>
+      <div class="flex flex-wrap items-center gap-2">
+        <a class="btn" href="/account#user-{{ user.id }}">Cancel</a>
+        <button class="btn btn-primary" type="submit">Reset password</button>
+        {{ feedback::pending("Resetting password…") }}
+      </div>
+    </form>
+    {% else %}
+    <form method="post" action="/account/users/{{ user.id }}/delete#users" hx-post="/account/users/{{ user.id }}/delete" hx-target="#users" hx-swap="outerHTML" hx-sync="#users:drop" hx-disable="find button" class="group space-y-3" aria-labelledby="user-delete-{{ user.id }}">
+      <h3 id="user-delete-{{ user.id }}" class="font-semibold">Delete {{ user.username }}?</h3>
+      <p class="text-secondary">This removes the user’s dashboard access. You cannot undo this action.</p>
+      <input type="hidden" name="confirm" value="yes">
+      <div class="flex flex-wrap items-center gap-2">
+        <a class="btn" href="/account#user-{{ user.id }}">Cancel</a>
+        <button class="btn btn-danger" type="submit"{% if panel.delete_confirmation_invalid(user.id) %} aria-invalid="true" aria-describedby="user-error-{{ user.id }}"{% endif %}>Delete user</button>
+        {{ feedback::pending("Deleting user…") }}
+      </div>
+    </form>
+    {% endif %}
+  </td>
+</tr>
+{% endif %}

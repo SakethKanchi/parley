@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% import "icons.html" as icons %}
+{% import "not_found/_content.html" as not_found %}
+{% block title %}{% if status.as_u16() == 404 %}Meeting not found{% else %}Meeting unavailable{% endif %}{% endblock %}
+{% block crumb %}Meetings{% endblock %}
+{% block content %}
+<div id="meeting-content">
+  {% if status.as_u16() == 404 %}
+    {{ not_found::content(message, "/", "Back to Meetings") }}
+  {% else %}
+    <h1 class="text-[22px] leading-7 font-semibold tracking-[-0.02em]">Meeting unavailable</h1>
+    <p class="mt-2 flex items-start gap-2" role="alert">{{ icons::warning("size-4 shrink-0") }} {{ message }}</p>
+    <a href="/" class="btn mt-4">Back to Meetings</a>
+  {% endif %}
+</div>
+{% endblock %}

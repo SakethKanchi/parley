@@ -1,0 +1,18 @@
+{% import "settings/_controls.html" as controls %}
+{% if view.show("connection") %}{% include "settings/_connection.html" %}{% endif %}
+{% if let Some(config) = view.cfg.as_ref() %}
+  {% if view.show("notes") %}{% include "settings/_notes.html" %}{% endif %}
+  {% if view.show("transcription") %}{% include "settings/_transcription.html" %}{% endif %}
+{% endif %}
+{% if view.show("keys") || view.feedback.keys_updated %}{% include "settings/_keys.html" %}{% endif %}
+{% if let Some(config) = view.cfg.as_ref() %}
+  {% if view.show("delivery") %}{% include "settings/_delivery.html" %}{% endif %}
+  {% if view.show("recording") %}{% include "settings/_recording.html" %}{% endif %}
+{% else if let Some(section) = view.only %}
+  {% if section.guild_scoped() %}
+    <section id="{{ section.slug() }}" class="scroll-mt-16">
+      {% if view.config_error %}{{ controls::warning(crate::pages::settings::CONFIG_ERROR) }}
+      {% else %}{{ controls::warning(crate::pages::settings::NO_SERVER) }}{% endif %}
+    </section>
+  {% endif %}
+{% endif %}

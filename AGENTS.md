@@ -7,7 +7,6 @@ Guidance for coding agents working in this repository. `CLAUDE.md` only points h
 | Path | What lives there |
 |---|---|
 | `crates/` | The Rust runtime: one crate per concern, wired by `crates/parley` (see Architecture) |
-| `web/` | React dashboard; `web/dist` is served by `web-api` |
 | `stt_sidecar/` | Python faster-whisper STT service, its Dockerfile and hash-locked requirements |
 | `test/` | Tooling and voice harness tests, plus the shared PCM fixture |
 | `e2e/` | Voice end-to-end suite (`e2e/voice/README.md`) and the Node ↔ Rust rollback drill |
@@ -20,8 +19,9 @@ Guidance for coding agents working in this repository. `CLAUDE.md` only points h
 - `cargo test --workspace --locked` runs the Rust tests. Parity tests read frozen fixtures under each crate.
 - `cargo clippy --workspace --all-targets --locked -- -D warnings` and `cargo fmt --all -- --check` run the Rust CI checks. Run that clippy command before handing back any Rust change: it compiles every crate, and a change in a lower crate can break `discord-bot`'s `Send` bounds while that crate's own tests still pass.
 - `cargo build --release --locked -p parley` builds the runtime with Rust 1.89 or newer. Set `CARGO_BUILD_JOBS=2` on low-memory hosts.
-- `npm run web:build` builds the dashboard. Node 24 runs the build and `npm test` runs the tooling and voice harness tests.
-- `target/release/parley` runs the bot and dashboard from the repo root. The Linux release archive provides `./parley` and `web/dist` for prebuilt installs.
+- `scripts/dashboard-assets.sh` downloads the latest Tailwind CLI, htmx 4 and Inter, then rebuilds `crates/web-api/assets/app.css` for the server-rendered dashboard. `css` rebuilds only the CSS, and `watch` rebuilds it when a template changes. Run `css` after changing classes in `crates/web-api/templates/`: CI fails on a stale `app.css`.
+- `npm test` runs the tooling and voice harness tests with Node 24.
+- `target/release/parley` runs the bot and dashboard from the repo root. The Linux release archive provides `./parley` for prebuilt installs.
 - `npm run sidecar` — start the Python faster-whisper STT sidecar (stt_sidecar/server.py).
 - Sidecar tests: `cd stt_sidecar && .venv/bin/python -m pytest test_server.py -q` (a local venv exists). Deps: edit `stt_sidecar/requirements.in` / `requirements-gpu.in` (CUDA libs, GPU only) / `requirements-dev.in`, then regenerate the hash-locked `.txt` files with the `uv pip compile` command in each file's header; never hand-edit the `.txt` locks.
 - Run a single Node test file: `node --test test/<name>.test.js`.
@@ -38,7 +38,7 @@ Per-user Discord audio streams give free speaker attribution (no ML diarization)
 
 `summarizers` supports Gemini (default), Ollama, OpenAI, OpenCode, and OpenRouter with a common notes shape. Choose the provider per guild with `/setup`. The `setup` crate shares validation between Discord and the dashboard.
 
-`store` manages SQLite, FTS5 search, and guild configuration. `web-api` serves the API and React build from `web/dist`.
+`store` manages SQLite, FTS5 search, and guild configuration. `web-api` serves the JSON API under `/api` and the server-rendered dashboard: page handlers in `src/pages`, Askama templates in `templates/`, and htmx, CSS and fonts embedded from `assets/`.
 
 ## Updating and rollback
 

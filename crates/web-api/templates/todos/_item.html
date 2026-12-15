@@ -1,0 +1,5 @@
+{% import "todos/row.html" as items %}
+{% import "icons.html" as icons %}
+{% call items::row(todo, true, next) %}
+{% if let Some(error) = todo_error %}<p class="mt-2 flex items-start gap-2" role="alert">{{ icons::warning("size-4 shrink-0") }} {{ error.message() }}</p>{% endif %}
+{% endcall %}

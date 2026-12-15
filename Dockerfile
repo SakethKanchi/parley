@@ -1,13 +1,5 @@
 # syntax=docker/dockerfile:1
-# 1) Build the web dashboard (Vite → web/dist)
-FROM node:24-bookworm-slim AS web
-WORKDIR /app/web
-COPY web/package.json web/package-lock.json* ./
-RUN npm install
-COPY web/ ./
-RUN npm run build
-
-# 2) Build Parley
+# 1) Build Parley (the dashboard's templates and assets are embedded in the binary)
 FROM rust:1.89.0-bookworm AS build
 WORKDIR /app
 RUN apt-get update && apt-get install -y --no-install-recommends \
@@ -17,7 +9,7 @@ COPY Cargo.toml Cargo.lock ./
 COPY crates/ ./crates/
 RUN CARGO_BUILD_JOBS=2 cargo build --release --locked -p parley
 
-# 3) Runtime
+# 2) Runtime
 FROM debian:bookworm-slim AS runtime
 WORKDIR /app
 RUN apt-get update && apt-get install -y --no-install-recommends \
@@ -27,7 +19,6 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && useradd --uid 1000 --gid 1000 parley \
     && install -d -o parley -g parley /data
 COPY --from=build /app/target/release/parley /usr/local/bin/parley
-COPY --from=web /app/web/dist ./web/dist
 
 # Persistent data (sqlite db + per-meeting audio) lives here.
 ENV DATA_DIR=/data

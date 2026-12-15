@@ -332,7 +332,6 @@ async fn node_and_rust_route_responses_and_persisted_settings_match() {
         .await
         .unwrap()
         .with_clock(|| 1_000_000);
-    state.dist = data_dir.join("dist");
     state.env_file = env_file.clone();
     let mut client = Client::new(&state);
     let count = replay(
@@ -375,10 +374,9 @@ async fn node_and_rust_route_responses_and_persisted_settings_match() {
         )?, 1);
         Ok(())
     }).unwrap();
-    let mut node_state = AppState::new(node_store, Arc::new(RwLock::new(env())), dir.join("node"))
+    let node_state = AppState::new(node_store, Arc::new(RwLock::new(env())), dir.join("node"))
         .await
         .unwrap();
-    node_state.dist = data_dir.join("dist");
     let mut node_client = Client::new(&node_state);
     node_client.cookie = handoff["cookie"].as_str().map(str::to_owned);
     assert_eq!(

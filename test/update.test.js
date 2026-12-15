@@ -90,7 +90,6 @@ test('update.sh --rebuild rebuilds an up-to-date checkout', () => {
     'docker compose ps --services --status running',
     'docker compose ps --all --services',
     'cargo build --release --locked -p parley',
-    'npm run web:build',
   ]);
 });
 

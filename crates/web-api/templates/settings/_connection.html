@@ -1,0 +1,57 @@
+{% import "settings/_controls.html" as controls %}
+<section id="connection" class="scroll-mt-16" aria-labelledby="connection-title">
+  {{ controls::heading("connection", "Connection", "Discord bot credentials and connection status.") }}
+  {{ controls::feedback(view, "connection") }}
+  {% let status = view.bot_state() %}
+  <div id="settings-bot-status" class="flex flex-wrap items-start justify-between gap-3 border-b border-border py-3"{% if status == "Connecting…" %} hx-get="/settings/connection" hx-trigger="load delay:1500ms" hx-select="#settings-bot-status" hx-swap="outerHTML"{% endif %}>
+    <div>
+      <p class="font-medium">Discord bot</p>
+      <p class="mt-0.5 text-secondary tabular-nums" role="status">{{ status }}{% if !view.bot_tag().is_empty() %} as {{ view.bot_tag() }}{% endif %}{% if view.bot_count() > 0 %} in {{ view.bot_count() }} server{% if view.bot_count() != 1 %}s{% endif %}{% endif %}</p>
+      {% if view.bot_has_error() %}{{ controls::warning("Check the Discord credentials and connection, then reconnect.") }}{% endif %}
+    </div>
+    {% if view.sys.managed %}
+    <form {{ controls::form("bot-actions", "bot", "connection") }} class="group flex flex-wrap items-center gap-2">
+      <button type="submit" name="action" value="start" class="btn">Start</button>
+      <button type="submit" name="action" value="restart" class="btn" aria-label="Reconnect (restart bot)">Reconnect</button>
+      <button type="submit" name="action" value="stop" class="btn">Stop</button>
+      {{ controls::pending("Working…") }}
+    </form>
+    {% endif %}
+  </div>
+  {% if view.sys.managed %}
+    <details class="group border-b border-border py-2"{% if view.feedback.error && !view.message("connection").is_empty() %} open{% endif %}>
+      <summary class="w-fit cursor-pointer rounded-mark py-1 font-medium"><span class="group-open:hidden">Edit credentials</span><span class="hidden group-open:inline">Close credentials editor</span></summary>
+      <form {{ controls::form("connection-edit", "connection", "connection") }} class="group mt-2">
+        {% call controls::row() %}
+          {{ controls::label("discord-token", "Discord bot token", "Leave blank to keep the current token.") }}
+          <div>
+            <div class="flex items-center gap-2">
+              <input class="input" id="discord-token" name="discordToken" type="password" autocomplete="new-password" spellcheck="false" aria-describedby="discord-token-hint" placeholder="{% if view.sys.connection.discord_token.set %}Token set{% else %}No token set{% endif %}">
+              {{ controls::secret_toggle("discord-token", "Show Discord bot token") }}
+            </div>
+            <p class="mt-1 text-muted"><a href="https://discord.com/developers/applications" class="text-accent hover:underline">Discord Developer Portal</a> → your app → Bot.</p>
+          </div>
+        {% endcall %}
+        {% call controls::row() %}
+          {{ controls::label("discord-client-id", "Application ID", "Find it under General Information in the Discord Developer Portal.") }}
+          <div>
+            <input class="input" id="discord-client-id" name="discordClientId" inputmode="numeric" autocomplete="off" spellcheck="false" aria-describedby="discord-client-id-hint" placeholder="{% if view.sys.connection.discord_client_id.set %}Application ID set{% else %}No application ID set{% endif %}">
+            {% if view.sys.connection.discord_client_id.set %}
+            <label class="mt-1 flex min-h-6 items-center gap-2 text-muted"><input type="checkbox" name="clearClientId"> Clear the current application ID</label>
+            {% endif %}
+          </div>
+        {% endcall %}
+        {% call controls::row() %}
+          {{ controls::label("stt-url", "STT sidecar URL", "Leave blank to keep the current local transcription endpoint.") }}
+          <div>
+            <input class="input" id="stt-url" name="sttUrl" inputmode="url" autocomplete="off" spellcheck="false" aria-describedby="stt-url-hint" placeholder="{% if view.sys.connection.stt_url.set %}URL set{% else %}http://127.0.0.1:8000{% endif %}">
+            <label class="mt-1 flex min-h-6 items-center gap-2 text-muted"><input type="checkbox" name="resetSttUrl"> Use the default sidecar URL</label>
+          </div>
+        {% endcall %}
+        {{ controls::save("Save connection") }}
+      </form>
+    </details>
+  {% else %}
+    <p class="py-3 text-secondary">The Discord bot is managed outside this dashboard. Edit the connection in your Parley deployment.</p>
+  {% endif %}
+</section>

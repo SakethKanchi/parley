@@ -8,8 +8,6 @@
     "sidecar": "stt_sidecar/.venv/bin/python stt_sidecar/server.py",
     "e2e:voice": "node e2e/voice/run.mjs",
     "e2e:voice:invite": "node e2e/voice/invite.mjs",
-    "web:dev": "npm --prefix web run dev",
-    "web:build": "npm --prefix web install && npm --prefix web run build",
     "update": "bash scripts/update.sh"
   },
   "license": "ISC",

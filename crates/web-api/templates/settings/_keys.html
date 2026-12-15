@@ -1,0 +1,45 @@
+{% import "settings/_controls.html" as controls %}
+<section id="keys" class="scroll-mt-16" aria-labelledby="keys-title"{% if !view.show("keys") %} hx-swap-oob="true"{% endif %}>
+  {{ controls::heading("keys", "API keys", "Keys are stored in the Parley environment and never shown here.") }}
+  {{ controls::feedback(view, "keys") }}
+  {% for (provider, _) in store::secrets::PROVIDER_SECRETS %}
+    {% let name = crate::pages::settings::provider_name(provider) %}
+    {% let present = view.key_set(provider) %}
+    {% let key_form = "edit-key-" ~ provider %}
+    {% let remove_form = "remove-key-" ~ provider %}
+    {% let input_id = "key-value-" ~ provider %}
+    <div class="border-b border-border py-3" data-provider-key="{{ provider }}" data-present="{{ present }}">
+      <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
+        <p class="mr-auto font-medium">{{ name }} <span class="ml-2 font-normal text-muted">{% if present %}Key set{% else %}No key{% endif %}</span></p>
+        <details class="group min-w-0 open:w-full" name="key-editor">
+          <summary class="w-fit cursor-pointer rounded-mark px-2 py-1 font-medium hover:bg-hover">
+            <span class="group-open:hidden">{% if present %}Replace <span class="sr-only">{{ name }} API key</span>{% else %}Add key <span class="sr-only">for {{ name }}</span>{% endif %}</span>
+            <span class="hidden group-open:inline">Cancel <span class="sr-only">editing the {{ name }} API key</span></span>
+          </summary>
+          <form {{ controls::form(key_form, "keys", "keys") }} class="group mt-2 max-w-sm">
+            <input type="hidden" name="provider" value="{{ provider }}">
+            <input type="hidden" name="action" value="save">
+            <label for="{{ input_id }}" class="field-label">New {{ name }} API key</label>
+            {{ controls::key_input(input_id) }}
+            {{ controls::save("Save key") }}
+          </form>
+        </details>
+        {% if present %}
+        <details class="group min-w-0 open:w-full" name="key-editor">
+          <summary class="w-fit cursor-pointer rounded-mark px-2 py-1 font-medium hover:bg-hover">
+            <span class="group-open:hidden">Remove <span class="sr-only">{{ name }} API key</span></span>
+            <span class="hidden group-open:inline">Cancel <span class="sr-only">removing the {{ name }} API key</span></span>
+          </summary>
+          <form {{ controls::form(remove_form, "keys", "keys") }} class="group mt-2 space-y-2">
+            <input type="hidden" name="provider" value="{{ provider }}">
+            <input type="hidden" name="action" value="remove">
+            <p class="text-secondary">Remove the {{ name }} key? Any server using it will need another provider or a new key.</p>
+            <button class="btn btn-danger" type="submit">Remove {{ name }} key</button>
+            {{ controls::pending("Removing…") }}
+          </form>
+        </details>
+        {% endif %}
+      </div>
+    </div>
+  {% endfor %}
+</section>

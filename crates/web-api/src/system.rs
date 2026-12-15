@@ -7,23 +7,25 @@ use axum::{
 };
 use serde_json::{Value, json};
 use setup::{
-    COMMAND_CATALOG, available_providers, available_stt_providers,
+    AvailableProvider, COMMAND_CATALOG, available_providers, available_stt_providers,
     javascript::{js_trim, js_truthy},
     validate_setup,
 };
 use store::{
-    config::{any_guild_uses_sidecar, get_guild_config, set_guild_config},
+    config::{GuildConfig, any_guild_uses_sidecar, get_guild_config, set_guild_config},
     secrets::{
-        CONNECTION_SETTINGS, connection_status, is_secret_provider, secret_status, set_connection,
-        set_provider_key,
+        CONNECTION_SETTINGS, ConnectionStatus, SecretStatus, connection_status, is_secret_provider,
+        secret_status, set_connection, set_provider_key,
     },
 };
 use summarizers::{
-    CATALOG_PROVIDERS, CatalogOptions, DEFAULT_MODELS, SUMMARY_PROMPT, clear_model_cache,
+    CATALOG_PROVIDERS, Catalog, CatalogOptions, DEFAULT_MODELS, SUMMARY_PROMPT, clear_model_cache,
     list_models,
 };
 
-use crate::{AppState, Error, Reply, auth::require_admin, pipeline_task, request::query};
+use crate::{
+    AppState, Channel, Error, Reply, Result, auth::require_admin, pipeline_task, request::query,
+};
 
 pub(crate) fn routes() -> Router<AppState> {
     Router::new()
@@ -42,14 +44,20 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/system/status", get(status))
 }
 
-async fn config(State(state): State<AppState>, Path(guild): Path<String>) -> Reply {
-    let channels = state
+pub(crate) fn guild_text_channels(state: &AppState, guild: &str) -> Vec<Channel> {
+    state
         .bot
         .as_ref()
-        .map_or_else(Vec::new, |bot| bot.text_channels(&guild));
-    let config = state
-        .db(move |db| Ok(get_guild_config(db, &guild)?))
-        .await?;
+        .map_or_else(Vec::new, |bot| bot.text_channels(guild))
+}
+
+pub(crate) async fn read_guild_config(state: &AppState, guild: String) -> Result<GuildConfig> {
+    state.db(move |db| Ok(get_guild_config(db, &guild)?)).await
+}
+
+async fn config(State(state): State<AppState>, Path(guild): Path<String>) -> Reply {
+    let channels = guild_text_channels(&state, &guild);
+    let config = read_guild_config(&state, guild).await?;
     let env = state.env.read().map_err(|_| Error::internal())?;
     Ok(Json(json!({
         "config": config, "defaultSummaryPrompt": SUMMARY_PROMPT,
@@ -62,8 +70,24 @@ async fn config(State(state): State<AppState>, Path(guild): Path<String>) -> Rep
 async fn update_config(
     State(state): State<AppState>,
     Path(guild): Path<String>,
-    Extension(mut body): Extension<Value>,
+    Extension(body): Extension<Value>,
 ) -> Reply {
+    let update = save_guild_config(&state, guild, body).await?;
+    Ok(Json(
+        json!({"ok":true,"config":update.config,"sidecar":update.sidecar}),
+    ))
+}
+
+pub(crate) struct GuildConfigUpdate {
+    config: Value,
+    sidecar: Value,
+}
+
+pub(crate) async fn save_guild_config(
+    state: &AppState,
+    guild: String,
+    mut body: Value,
+) -> Result<GuildConfigUpdate> {
     if body.is_null() {
         return Err(Error::internal());
     }
@@ -122,9 +146,10 @@ async fn update_config(
             }
         }
     }
-    Ok(Json(
-        json!({"ok":true,"config":cfg,"sidecar":sidecar_status}),
-    ))
+    Ok(GuildConfigUpdate {
+        config: cfg,
+        sidecar: sidecar_status,
+    })
 }
 
 async fn provider_models(
@@ -132,7 +157,18 @@ async fn provider_models(
     Path(provider): Path<String>,
     RawQuery(raw): RawQuery,
 ) -> Reply {
-    if !CATALOG_PROVIDERS.contains(&provider.as_str()) {
+    let refresh = query(raw.as_deref(), "refresh") == "1";
+    Ok(Json(json!(
+        model_catalog(&state, &provider, refresh).await?
+    )))
+}
+
+pub(crate) async fn model_catalog(
+    state: &AppState,
+    provider: &str,
+    refresh: bool,
+) -> Result<Catalog> {
+    if !CATALOG_PROVIDERS.contains(&provider) {
         return Err(Error::bad(format!(
             "Unknown provider \"{provider}\". Use one of: {}.",
             CATALOG_PROVIDERS.join(", ")
@@ -145,14 +181,14 @@ async fn provider_models(
         .summarizers
         .clone();
     let options = CatalogOptions {
-        refresh: query(raw.as_deref(), "refresh") == "1",
+        refresh,
         ..CatalogOptions::default()
     };
-    let mut catalog = list_models(&provider, &env, options).await;
+    let mut catalog = list_models(provider, &env, options).await;
     if catalog.error.as_deref() == Some("error sending request") {
         catalog.error = Some("fetch failed".into());
     }
-    Ok(Json(json!(catalog)))
+    Ok(catalog)
 }
 
 async fn provider_key(
@@ -160,6 +196,23 @@ async fn provider_key(
     Path(provider): Path<String>,
     Extension(body): Extension<Value>,
 ) -> Reply {
+    let key = body["key"].as_str().unwrap_or_default().to_owned();
+    let update = save_provider_key(state, provider, key).await?;
+    Ok(Json(
+        json!({"ok":true,"secrets":update.secrets,"providers":update.providers}),
+    ))
+}
+
+pub(crate) struct ProviderKeyUpdate {
+    secrets: SecretStatus,
+    providers: Vec<AvailableProvider>,
+}
+
+pub(crate) async fn save_provider_key(
+    state: AppState,
+    provider: String,
+    key: String,
+) -> Result<ProviderKeyUpdate> {
     if !is_secret_provider(&provider) {
         return Err(Error::bad(format!(
             "Provider \"{provider}\" has no editable API key."
@@ -167,7 +220,7 @@ async fn provider_key(
     }
     pipeline_task(move || {
         let mut env = state.env.write().map_err(|_| Error::internal())?;
-        let key = js_trim(body["key"].as_str().unwrap_or_default());
+        let key = js_trim(&key);
         let secrets = set_provider_key(&mut env.settings, &state.env_file, &provider, key)
             .map_err(settings_error)?;
         let config = match provider.as_str() {
@@ -179,9 +232,10 @@ async fn provider_key(
         };
         config.api_key = (!key.is_empty()).then(|| key.to_owned());
         clear_model_cache(Some(&provider));
-        Ok(Json(
-            json!({"ok":true,"secrets":secrets,"providers":available_providers(&env.summarizers)}),
-        ))
+        Ok(ProviderKeyUpdate {
+            secrets,
+            providers: available_providers(&env.summarizers),
+        })
     })
     .await
 }
@@ -194,34 +248,82 @@ fn settings_error(error: store::Error) -> Error {
 }
 
 async fn status(State(state): State<AppState>) -> Reply {
-    let mut status = {
-        let env = state.env.read().map_err(|_| Error::internal())?;
-        json!({
-            "connection": connection_status(&env.settings),
-            "providers": available_providers(&env.summarizers),
-            "sttProviders": available_stt_providers(&env.stt()),
-            "secrets": secret_status(&env.settings),
-            "managed": state.bot.is_some(),
-            "sttUrl": env.settings.stt_url,
-        })
-    };
-    status["bot"] = state.bot.as_ref().map_or_else(
+    Ok(Json(json!(system_status(&state)?)))
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct SystemStatus {
+    pub(crate) connection: ConnectionStatus,
+    pub(crate) providers: Vec<AvailableProvider>,
+    pub(crate) stt_providers: Vec<stt_client::AvailableSttProvider>,
+    pub(crate) secrets: SecretStatus,
+    pub(crate) managed: bool,
+    pub(crate) stt_url: String,
+    pub(crate) bot: Value,
+    pub(crate) sidecar: Value,
+}
+
+pub(crate) fn bot_status(state: &AppState, has_credentials: bool) -> Value {
+    state.bot.as_ref().map_or_else(
         || {
             json!({
-                "state":"stopped","connected":false,"hasCreds":status["connection"]["discordToken"]["set"],
+                "state":"stopped","connected":false,"hasCreds":has_credentials,
                 "user":null,"guildCount":0,
             })
         },
         |bot| bot.status(),
-    );
-    status["sidecar"] = state
-        .sidecar
-        .as_ref()
-        .map_or(Value::Null, |sidecar| sidecar.status());
-    Ok(Json(status))
+    )
+}
+
+pub(crate) fn system_status(state: &AppState) -> Result<SystemStatus> {
+    let (connection, providers, stt_providers, secrets, stt_url) = {
+        let env = state.env.read().map_err(|_| Error::internal())?;
+        (
+            connection_status(&env.settings),
+            available_providers(&env.summarizers),
+            available_stt_providers(&env.stt()),
+            secret_status(&env.settings),
+            env.settings.stt_url.clone(),
+        )
+    };
+    Ok(SystemStatus {
+        bot: bot_status(state, connection.discord_token.set),
+        sidecar: state
+            .sidecar
+            .as_ref()
+            .map_or(Value::Null, |sidecar| sidecar.status()),
+        managed: state.bot.is_some(),
+        connection,
+        providers,
+        stt_providers,
+        secrets,
+        stt_url,
+    })
+}
+
+/// First-run applies only to a managed bot with neither credentials nor a connection.
+pub(crate) fn needs_onboarding(state: &AppState) -> bool {
+    state.bot.as_ref().is_some_and(|bot| {
+        let status = bot.status();
+        status["hasCreds"] != true && status["connected"] != true
+    })
 }
 
 async fn connection(State(state): State<AppState>, Extension(body): Extension<Value>) -> Reply {
+    let update = save_connection(state, body).await?;
+    Ok(Json(
+        json!({"ok":true,"connection":update.connection,"bot":update.bot,"botResult":update.bot_result}),
+    ))
+}
+
+pub(crate) struct ConnectionUpdate {
+    pub(crate) connection: ConnectionStatus,
+    pub(crate) bot: Option<Value>,
+    pub(crate) bot_result: Value,
+}
+
+pub(crate) async fn save_connection(state: AppState, body: Value) -> Result<ConnectionUpdate> {
     let restart = body["discordToken"].is_string() || body["discordClientId"].is_string();
     let bot = state.bot.clone();
     let runtime = tokio::runtime::Handle::current();
@@ -250,28 +352,50 @@ async fn connection(State(state): State<AppState>, Extension(body): Extension<Va
     if let Some(bot) = bot.as_ref().filter(|_| restart) {
         bot_result = bot.restart().await.map_err(Error::failed)?;
     }
-    Ok(Json(
-        json!({"ok":true,"connection":connection,"bot":bot.map(|b| b.status()),"botResult":bot_result}),
-    ))
+    Ok(ConnectionUpdate {
+        connection,
+        bot: bot.map(|b| b.status()),
+        bot_result,
+    })
 }
 
 async fn bot_action(State(state): State<AppState>, Path(action): Path<String>) -> Reply {
+    let update = control_bot(&state, &action).await?;
+    Ok(Json(json!({"ok":true,"bot":update.bot})))
+}
+
+pub(crate) struct BotUpdate {
+    bot: Value,
+    pub(crate) result: Value,
+}
+
+pub(crate) async fn control_bot(state: &AppState, action: &str) -> Result<BotUpdate> {
     let bot = state
         .bot
+        .as_ref()
         .ok_or_else(|| Error::bad("Bot is not managed by this server."))?;
-    match action.as_str() {
+    let result = match action {
         "start" => bot.start().await,
         "restart" => bot.restart().await,
         "stop" => bot.stop().await,
-        _ => return Err(unknown_action(&action)),
+        _ => return Err(unknown_action(action)),
     }
     .map_err(Error::failed)?;
-    Ok(Json(json!({"ok":true,"bot":bot.status()})))
+    Ok(BotUpdate {
+        bot: bot.status(),
+        result,
+    })
 }
 
 async fn sidecar_action(State(state): State<AppState>, Path(action): Path<String>) -> Reply {
+    let status = control_sidecar(&state, &action).await?;
+    Ok(Json(json!({"ok":true,"sidecar":status})))
+}
+
+pub(crate) async fn control_sidecar(state: &AppState, action: &str) -> Result<Value> {
     let sidecar = state
         .sidecar
+        .as_ref()
         .ok_or_else(|| Error::bad("Sidecar is not managed by this server."))?;
     if !sidecar.managed() && action != "status" {
         let status = sidecar.status();
@@ -284,12 +408,12 @@ async fn sidecar_action(State(state): State<AppState>, Path(action): Path<String
             body: json!({"error":message,"sidecar":status}),
         });
     }
-    let result = match action.as_str() {
+    let result = match action {
         "start" => sidecar.start().await,
         "restart" => sidecar.restart().await,
         "stop" => sidecar.stop().await,
         "status" => Ok(json!({"ok":true})),
-        _ => return Err(unknown_action(&action)),
+        _ => return Err(unknown_action(action)),
     }
     .map_err(Error::failed)?;
     let status = sidecar.status();
@@ -301,7 +425,7 @@ async fn sidecar_action(State(state): State<AppState>, Path(action): Path<String
             }),
         });
     }
-    Ok(Json(json!({"ok":true,"sidecar":status})))
+    Ok(status)
 }
 
 fn unknown_action(action: &str) -> Error {

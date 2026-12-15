@@ -1,0 +1,33 @@
+<aside aria-label="Meeting details" class="min-w-0 space-y-5 border-t border-border pt-5 xl:border-t-0 xl:border-l xl:pt-0 xl:pl-8">
+  {% if view.transcript %}{% include "meeting/_ask.html" %}{% endif %}
+  <section id="action-items" class="scroll-mt-16 target:outline-1 target:outline-accent{% if view.transcript %} border-t border-border pt-5{% endif %}">
+    <div class="mb-3 flex flex-wrap items-baseline justify-between gap-1.5">
+      <h2 class="text-[15px] font-semibold">Action items</h2>
+      {% if shell.user.is_admin && !related.todos.is_empty() %}<a href="/action-items" class="text-xs text-muted hover:text-accent">Edit in Action items</a>{% endif %}
+    </div>
+    <ul class="space-y-2">
+      {% for todo in related.todos %}
+      {% call items::row(todo, shell.user.is_admin, "{}#action-items"|format(path)) %}{% endcall %}
+      {% else %}
+      <li class="text-secondary">No action items.</li>
+      {% endfor %}
+    </ul>
+  </section>
+  <section class="border-t border-border pt-5">
+    <h2 class="mb-3 text-[15px] font-semibold">Talk time</h2>
+    <ul class="space-y-3">
+      {% for person in document.talk %}
+      <li>
+        <div class="mb-1.5 flex justify-between gap-2">
+          <span class="wrap-break-word">{{ person.name }}</span>
+          <span class="shrink-0 text-muted tabular-nums">{{ person.duration() }} · {{ person.pct }}%</span>
+        </div>
+        <div aria-hidden="true" class="h-1.5 overflow-hidden rounded-mark bg-hover"><div class="h-full rounded-mark bg-accent" style="width: {{ person.pct }}%"></div></div>
+      </li>
+      {% else %}
+      <li class="text-secondary">No talk time available.</li>
+      {% endfor %}
+    </ul>
+  </section>
+  {% if !view.transcript %}<div class="border-t border-border pt-5">{% include "meeting/_ask.html" %}</div>{% endif %}
+</aside>

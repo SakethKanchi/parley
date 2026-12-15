@@ -1,0 +1,29 @@
+{% import "icons.html" as icons %}
+{% macro inline(line) -%}
+{% for (marker, text) in self::inline_markdown(line) -%}
+{% if marker == "**" -%}<strong>{{ text }}</strong>
+{%- else if marker == "*" -%}<em>{{ text }}</em>
+{%- else if marker == "`" -%}<code class="rounded-mark bg-hover px-1 font-sans">{{ text }}</code>
+{%- else -%}{{ text }}
+{%- endif -%}
+{% endfor -%}
+{% endmacro %}
+{% if let Some(error) = error %}
+<p class="mt-3 flex items-start gap-2" role="alert">{{ icons::warning("size-4 shrink-0") }} {{ error.message() }}</p>
+{% endif %}
+{% if let Some(answer) = result %}
+<div class="mt-4 space-y-2 border-t border-border pt-3 leading-relaxed wrap-break-word">
+  <p class="font-medium">{{ question }}</p>
+  <div class="space-y-2 text-secondary">
+    {% for block in self::markdown(answer) %}
+    {% if block.kind == self::MarkdownKind::Bullets %}
+    <ul class="list-disc space-y-1 pl-4">{% for line in block.lines %}<li>{{ inline(line) }}</li>{% endfor %}</ul>
+    {% else if block.kind == self::MarkdownKind::Numbered %}
+    <ol class="list-decimal space-y-1 pl-4">{% for line in block.lines %}<li>{{ inline(line) }}</li>{% endfor %}</ol>
+    {% else %}
+    {% for line in block.lines %}<p{% if block.kind == self::MarkdownKind::Heading %} class="font-semibold text-text"{% endif %}>{{ inline(line) }}</p>{% endfor %}
+    {% endif %}
+    {% endfor %}
+  </div>
+</div>
+{% endif %}

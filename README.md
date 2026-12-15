@@ -21,7 +21,7 @@
 </p>
 
 <p align="center">
-  <img src="./assets/screenshots/dashboard-dark.webp" width="820" alt="Parley dashboard with meeting counts, activity chart, top speakers, and recent meetings" />
+  <img src="./assets/screenshots/dashboard-dark.webp" width="820" alt="Parley dashboard showing a meeting's notes: summary, topics with timestamp links, decisions, action items, and talk time per speaker" />
 </p>
 
 ## Features
@@ -83,13 +83,12 @@ python3 -m venv .venv
 cd ..
 ```
 
-Run `./parley` from the repository root so it can find `web/dist` and the sidecar. Set the same working directory in your process manager. Set `WEB_UI=0` for headless operation. Parley starts the managed sidecar when it needs to transcribe and stops it after 10 idle minutes by default.
+Run `./parley` from the repository root so it can find the sidecar. Set the same working directory in your process manager. Set `WEB_UI=0` for headless operation. Parley starts the managed sidecar when it needs to transcribe and stops it after 10 idle minutes by default.
 
-To build from source, use Rust 1.89 or newer, a C toolchain, `pkg-config`, and Opus development headers (`libopus-dev` on Debian). Use Node 24 to build the dashboard. On low-memory hosts, set `CARGO_BUILD_JOBS=2`.
+To build from source, use Rust 1.89 or newer, a C toolchain, `pkg-config`, and Opus development headers (`libopus-dev` on Debian). The dashboard is built into the binary. On low-memory hosts, set `CARGO_BUILD_JOBS=2`.
 
 ```bash
 cargo build --release --locked -p parley
-npm run web:build
 target/release/parley
 ```
 
@@ -101,7 +100,7 @@ For Docker or source installs on a branch tracking `origin/master`, run the upda
 scripts/update.sh
 ```
 
-The updater fast-forwards a clean checkout. It recreates running containers and rebuilds stopped images. On the host it builds Parley and the dashboard when Cargo is installed, then refreshes the sidecar virtual environment if present. Stop the old process before starting `target/release/parley`.
+The updater fast-forwards a clean checkout. It recreates running containers and rebuilds stopped images. On the host it builds Parley when Cargo is installed, then refreshes the sidecar virtual environment if present. Stop the old process before starting `target/release/parley`.
 
 For a prebuilt install, stop Parley, fetch tags with `git fetch --tags`, and switch to the new release tag with `git switch --detach <release-tag>`. Extract that release's archive over the checkout, refresh the sidecar virtual environment if you use local transcription, and start `./parley` again. Keep the same data directory and `.env`.
 
@@ -193,9 +192,9 @@ npm test                                  # tooling and voice harness tests
 
 The sidecar's `requirements.txt` files are hash-locked. Edit `requirements.in`, `requirements-gpu.in`, or `requirements-dev.in`, then rerun the `uv pip compile` command in the lockfile's header.
 
-`crates/parley` assembles the runtime. `discord-bot` and `voice-capture` handle Discord and recording. `pipeline`, `stt-client`, and `summarizers` process audio and generate notes. `store` manages SQLite and FTS5, `delivery` posts notes, and `web-api` serves the dashboard. `web/` holds the React dashboard, `stt_sidecar/` holds the Python service, and Rust parity tests use frozen fixtures under each crate.
+`crates/parley` assembles the runtime. `discord-bot` and `voice-capture` handle Discord and recording. `pipeline`, `stt-client`, and `summarizers` process audio and generate notes. `store` manages SQLite and FTS5, `delivery` posts notes, and `web-api` serves the JSON API and the server-rendered dashboard. `stt_sidecar/` holds the Python service, and Rust parity tests use frozen fixtures under each crate.
 
-For a local dashboard demo, build Parley and the dashboard, then seed the sample meetings. Run the binary from `demo/` so it loads the demo settings. Leave Discord credentials unset in the environment and `demo/.env` to run the dashboard by itself.
+For a local dashboard demo, build Parley, then seed the sample meetings. Run the binary from `demo/` so it loads the demo settings. Without Discord credentials the dashboard opens first-run setup; enter placeholder credentials there to reach the sample meetings.
 
 ```sh
 node scripts/seed-demo-db.mjs

@@ -1,0 +1,16 @@
+{% import "people.html" as people %}
+
+{%- macro channel(name) -%}
+<span class="max-w-[min(9rem,45cqw)] shrink-0 truncate rounded-mark border border-border bg-surface px-1.5 py-0.5 text-xs leading-4 font-medium text-secondary" title="{{ name }}">#{{ name }}</span>
+{%- endmacro -%}
+
+{%- macro attendees(names, displayed) -%}
+<div class="relative z-10 flex items-center">
+  {{ people::avatars(displayed) }}
+  <span class="sr-only">
+    {% for name in names %}
+      {% if loop.first %}Attendees: {% endif %}{{ name }}{% if !loop.last %}, {% endif %}
+    {% endfor %}
+  </span>
+</div>
+{%- endmacro -%}

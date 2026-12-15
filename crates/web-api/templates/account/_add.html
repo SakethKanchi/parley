@@ -1,0 +1,27 @@
+<form id="add-user" method="post" action="/account/users#users" hx-post="/account/users" hx-target="#users" hx-swap="outerHTML" hx-sync="#users:drop" hx-disable="find button" class="group mt-4 scroll-mt-16 space-y-4 border-y border-border py-4" aria-labelledby="add-user-heading">
+  <h3 id="add-user-heading" class="font-semibold">Add user</h3>
+  <div class="grid gap-3 lg:grid-cols-3">
+    <div>
+      <label for="add-name" class="field-label">Username</label>
+      <input id="add-name" name="username" value="{{ panel.view.add.username }}" class="input" autocomplete="off" autocapitalize="none" spellcheck="false" required{% if panel.view.add.username_invalid %} aria-invalid="true" aria-describedby="add-user-error"{% endif %}>
+    </div>
+    <div>
+      <label for="add-email" class="field-label">Email <span class="font-normal text-muted">(optional)</span></label>
+      <input id="add-email" name="email" value="{{ panel.view.add.email }}" type="email" class="input" autocomplete="off" spellcheck="false">
+    </div>
+    <div>
+      <label for="add-password" class="field-label">Password</label>
+      <input id="add-password" name="password" type="password" autocomplete="new-password" class="input" minlength="8" aria-describedby="{% if panel.view.add.password_invalid %}add-user-error {% endif %}add-password-hint" required{% if panel.view.add.password_invalid %} aria-invalid="true"{% endif %}>
+      <p id="add-password-hint" class="mt-1 text-xs text-muted">At least 8 characters.</p>
+    </div>
+  </div>
+  {% if let Some(error) = panel.general_error() %}{{ feedback::error(error.message(), "add-user-error", panel.fragment) }}{% endif %}
+  <div class="flex flex-wrap items-center justify-between gap-3">
+    <label class="flex min-h-8 items-center gap-2"><input type="checkbox" name="admin" class="size-4"{% if panel.view.add.admin %} checked{% endif %}> Administrator</label>
+    <div class="flex flex-wrap items-center gap-2">
+      {{ feedback::pending("Adding user…") }}
+      <a class="btn" href="/account#users">Cancel</a>
+      <button class="btn btn-primary" type="submit">Create user</button>
+    </div>
+  </div>
+</form>

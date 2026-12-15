@@ -1,0 +1,16 @@
+{% import "meetings/_marks.html" as marks %}
+{% import "live/_controls.html" as controls %}
+
+{% macro row(item, attendee_names, short_names, elapsed_text, return_to) %}
+<div class="mt-5 flex flex-wrap items-center justify-between gap-x-3 gap-y-2 rounded-control border border-border bg-surface px-3.5 py-2">
+  <div class="flex min-w-0 max-w-full flex-wrap items-center gap-x-3 gap-y-2">
+    <span class="inline-flex items-center gap-2 font-medium tabular-nums">
+      <span class="size-2 shrink-0 rounded-full bg-live" aria-hidden="true"></span>
+      <span data-elapsed-prefix="Recording · " data-elapsed-since="{{ crate::pages::live::started_ms(item.started_at) }}">Recording · {{ elapsed_text }}</span>
+    </span>
+    {{ marks::channel(item.channel_name) }}
+    {{ marks::attendees(attendee_names, short_names) }}
+  </div>
+  {{ controls::stop(item, return_to, "Stop", "bg-bg") }}
+</div>
+{% endmacro %}

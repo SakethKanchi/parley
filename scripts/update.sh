@@ -71,7 +71,6 @@ rebuild() {
       exit 1
     fi
     cargo build --release --locked -p parley
-    npm run web:build
     local pip=stt_sidecar/.venv/bin/pip
     if [ -x "$pip" ]; then
       # Keep GPU installs on GPU: refresh the CUDA lock where its libraries are present.

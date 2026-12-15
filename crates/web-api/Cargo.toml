@@ -5,10 +5,13 @@ edition.workspace = true
 publish = false
 
 [dependencies]
+askama = "0.16"
 async-trait = "0.1"
 axum = "0.8"
 chrono = "0.4"
+chrono-tz = "0.10"
 delivery = { path = "../delivery" }
+futures-util = { version = "0.3.34", default-features = false }
 httpdate = "1"
 ipnet = "2"
 percent-encoding = "2"
@@ -20,11 +23,10 @@ store = { path = "../store" }
 stt-client = { path = "../stt-client" }
 summarizers = { path = "../summarizers" }
 tokio = { version = "1", features = ["fs", "net", "rt"] }
-tower = { version = "0.5", features = ["util"] }
-tower-http = { version = "0.6", features = ["fs"] }
 url = "2"
 
 [dev-dependencies]
 rand = "0.9"
 reqwest = { version = "0.12", default-features = false, features = ["json"] }
 tokio = { version = "1", features = ["macros", "rt"] }
+tower = { version = "0.5", features = ["util"] }

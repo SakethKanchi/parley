@@ -20,10 +20,6 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
-        with:
-          node-version: '24'
-
       - name: Build Parley
         run: |
           sudo apt-get update
@@ -31,14 +27,11 @@ jobs:
           rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target "$RUST_TARGET"
           cargo build --release --locked -p parley --target "$RUST_TARGET"
 
-      - name: Build the dashboard and package the release
+      - name: Package the release
         run: |
-          npm ci --prefix web
-          npm --prefix web run build
-          mkdir -p release/web
+          mkdir -p release
           install -m 755 "target/$RUST_TARGET/release/parley" release/parley
-          cp -r web/dist release/web/
-          tar -czf "parley-$RUST_TARGET.tar.gz" -C release parley web/dist
+          tar -czf "parley-$RUST_TARGET.tar.gz" -C release parley
 
       - name: Publish the release asset
         env:

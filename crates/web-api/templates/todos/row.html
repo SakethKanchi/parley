@@ -1,0 +1,26 @@
+{% import "todos/assignee.html" as assignees %}
+{% macro row(todo, can_edit, next) %}
+<li id="todo-{{ todo.id }}">
+  {% if can_edit %}
+  <form class="group" method="post" action="/todos/{{ todo.id }}/done" hx-post="/todos/{{ todo.id }}/done" hx-trigger="change, submit" hx-target="closest li" hx-swap="outerHTML" hx-disable="find input[type=checkbox]">
+    <input type="hidden" name="next" value="{{ next }}">
+    <label class="flex min-h-6 cursor-pointer items-start gap-2.5">
+      <input id="todo-check-{{ todo.id }}" type="checkbox" name="done" class="mt-0.5 size-4 shrink-0"{% if todo.done != 0 %} checked{% endif %}>
+      {{ description(todo) }}
+    </label>
+    <noscript><button class="btn mt-1" type="submit">Save action item</button></noscript>
+    <span role="status" class="hidden pl-6 text-xs text-muted group-[.htmx-request]:inline">Saving…</span>
+  </form>
+  {% else %}
+  <div class="flex items-start gap-2.5">
+    {% if todo.done != 0 %}<span class="sr-only">Completed: </span>{% endif %}
+    {{ description(todo) }}
+  </div>
+  {% endif %}
+  {{ caller() }}
+</li>
+{% endmacro %}
+
+{% macro description(todo) %}
+<span class="min-w-0 wrap-break-word{% if todo.done != 0 %} text-muted line-through{% endif %}">{{ todo.task }}{% if !todo.assignees.is_empty() %} <span{% if todo.done == 0 %} class="text-secondary"{% endif %}>— {% for owner in todo.assignees %}{% if !loop.first %}, {% endif %}{{ assignees::label(owner, false) }}{% endfor %}</span>{% endif %}</span>
+{% endmacro %}

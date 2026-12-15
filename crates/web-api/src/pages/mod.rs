@@ -6,6 +6,7 @@
 mod assets;
 mod auth;
 mod format;
+mod live;
 
 use std::sync::Arc;
 
@@ -37,6 +38,7 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/guild", post(switch_guild))
         .merge(assets::routes())
         .merge(auth::routes())
+        .merge(live::routes())
         .layer(middleware::from_fn(request::same_origin))
 }
 

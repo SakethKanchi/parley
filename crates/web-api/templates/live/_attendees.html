@@ -1,0 +1,7 @@
+{% let attendee_count = session.attendee_names().count() %}
+{% if attendee_count > 0 %}
+<div class="mt-3 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-secondary">
+  {{ people::avatars(session.attendee_names().take(6)) }}
+  <span>{{ attendee_count }} {% if attendee_count == 1 %}person{% else %}people{% endif %}{% if session.is_recording() %} in the call{% endif %}: {% for name in session.attendee_names() %}{% if !loop.first %}, {% endif %}{{ name }}{% endfor %}</span>
+</div>
+{% endif %}

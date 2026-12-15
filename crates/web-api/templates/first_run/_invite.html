@@ -1,0 +1,31 @@
+<p class="mt-2 text-secondary">Choose a server you manage. The invite requests the <b class="font-medium text-text">bot</b> and <b class="font-medium text-text">applications.commands</b> scopes.</p>
+<p class="mt-2 text-secondary">Permissions: View Channels, Connect, Speak, Use Voice Activity, Send Messages, Embed Links, Create Public Threads, and Send Messages in Threads.</p>
+{% if let Some(url) = invite %}
+<a class="btn btn-primary mt-4" href="{{ url }}" target="_blank" rel="noopener noreferrer">Open Discord invite <span class="sr-only">(opens in a new tab)</span></a>
+{% endif %}
+
+<div id="setup-progress" class="mt-5"{% if connecting %} hx-get="/setup?step=3" hx-trigger="every 2s" hx-target="this" hx-select="#setup-progress" hx-swap="outerHTML"{% endif %}>
+  {% if connected %}
+  <p role="status" class="font-medium">Connected to Discord{% if let Some(tag) = bot_tag %} as {{ tag }}{% endif %}.</p>
+  <a class="btn mt-3" href="/">Continue to Meetings</a>
+  {% else if connecting %}
+  <p role="status" class="text-secondary">Connecting… registering slash commands</p>
+  <noscript><p class="mt-2"><a class="text-accent underline underline-offset-2" href="/setup?step=3">Check connection</a></p></noscript>
+  {% else if connection_failed %}
+  <p role="alert" class="flex items-start gap-2">{{ icons::warning("size-4 shrink-0") }}<span>Could not connect to Discord. Check your credentials and try again.</span></p>
+  {% else %}
+  <p role="status" class="text-secondary">The bot is not connected. Edit your credentials to try again.</p>
+  {% endif %}
+</div>
+
+<section class="mt-6" aria-labelledby="setup-commands">
+  <h3 id="setup-commands" class="font-semibold">Discord slash commands</h3>
+  <dl class="mt-2 divide-y divide-border border-y border-border">
+    {% for command in COMMAND_CATALOG %}
+    <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1 py-2 sm:flex-nowrap">
+      <dt class="w-20 shrink-0 font-medium">/{{ command.name }}</dt>
+      <dd class="text-secondary">{{ command.summary }}</dd>
+    </div>
+    {% endfor %}
+  </dl>
+</section>

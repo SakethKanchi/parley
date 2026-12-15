@@ -4,6 +4,7 @@ mod account;
 mod action_items;
 mod analytics;
 mod auth;
+mod first_run;
 mod live;
 mod meeting;
 mod meetings;

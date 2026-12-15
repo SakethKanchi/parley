@@ -8,6 +8,7 @@ mod action_items;
 mod analytics;
 mod assets;
 mod auth;
+mod first_run;
 mod format;
 mod live;
 mod meeting;
@@ -54,6 +55,7 @@ pub(crate) fn routes() -> Router<AppState> {
         .merge(analytics::routes())
         .merge(settings::routes())
         .merge(account::routes())
+        .merge(first_run::routes())
         .merge(todos::routes())
         .layer(middleware::from_fn(request::same_origin))
 }
@@ -132,6 +134,9 @@ impl FromRequestParts<AppState> for Shell {
                 return Err(auth_redirect(&parts.headers, page, next));
             }
         };
+        if navigation && crate::system::needs_onboarding(state) {
+            return Err(first_run::gate(user.is_admin));
+        }
         let guilds = guild_list(state)
             .await
             .map_err(IntoResponse::into_response)?;

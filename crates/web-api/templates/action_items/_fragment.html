@@ -1,0 +1,2 @@
+{% include "action_items/_panel.html" %}
+<span hx-swap-oob="textContent:#action-items-announcement">{%- if panel.feedback.focus_undo -%}Task deleted.{%- else -%}{{ panel.feedback.notice }}{%- endif -%}</span>

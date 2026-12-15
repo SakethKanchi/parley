@@ -1,0 +1,89 @@
+{% import "icons.html" as icons %}
+{% import "action_items/_icons.html" as item_icons %}
+{% import "action_items/_forms.html" as forms %}
+{% import "todos/assignee.html" as assignee %}
+{% import "ui.html" as ui %}
+
+{% let merging = panel.merge(shell) %}
+<header class="mb-4 flex flex-wrap items-start justify-between gap-2">
+  <div>
+    <h1 class="text-[22px] leading-7 font-semibold tracking-[-0.02em]">Action items</h1>
+    {% if let Some(items) = panel.data %}
+    <p class="mt-1 text-muted tabular-nums">{{ items.open }} open across {{ items.open_people }} {% if items.open_people == 1 %}person{% else %}people{% endif %}</p>
+    {% endif %}
+  </div>
+  {% if let Some(items) = panel.data %}
+  {% if shell.user.is_admin && !merging && items.rows.len() >= 2 %}
+  <a {{ forms::navigate(panel.merge_url()) }} class="btn text-secondary hover:text-text">{{ item_icons::merge() }} Merge duplicates</a>
+  {% endif %}
+  {% endif %}
+</header>
+
+{% if let Some(error) = panel.feedback.error %}
+<p role="alert" class="mb-3 flex items-start gap-2">
+  {{ icons::warning("size-4 shrink-0 text-secondary") }}
+  <span>{{ error.message() }}
+    {% if panel.data.is_none() && shell.guild().is_some() %}<a {{ forms::navigate(panel.base_url()) }} class="font-medium text-accent hover:underline">Retry</a>{% endif %}
+  </span>
+</p>
+{% endif %}
+{% if shell.guild().is_none() %}
+{% include "_no_discord_server.html" %}
+{% else if let Some(items) = panel.data %}
+{% let guild = shell.guild().unwrap() %}
+{% let show_completed = panel.query.completed() %}
+{% let focus_item = panel.focus_item(items) %}
+<fieldset id="action-item-controls" class="min-w-0 space-y-4">
+  <legend class="sr-only">Action item controls</legend>
+  <div class="flex flex-wrap items-start justify-between gap-3">
+    <nav aria-label="Filter by assignee" class="flex min-w-0 flex-wrap gap-1">
+      {% for filter in items.filters %}
+      <a href="{{ filter.href }}" {{ ui::filter_chip(filter.current) }} {{ forms::get(filter.href) }}>
+        <span class="min-w-0">{{ filter.name }}{% if filter.unlinked %} {{ assignee::unlinked() }}{% endif %}</span> <span class="text-muted tabular-nums">{{ filter.count }}</span>
+      </a>
+      {% endfor %}
+    </nav>
+    <form method="get" action="/action-items" {{ forms::get("/action-items") }}>
+      {% if let Some(person) = panel.query.person %}<input type="hidden" name="person" value="{{ person }}">{% endif %}
+      {% if !show_completed %}<input type="hidden" name="completed" value="1">{% endif %}
+      <button type="submit" aria-pressed="{{ show_completed }}"{% if panel.feedback.focus_item.is_some() && focus_item.is_none() %} autofocus{% endif %} class="group/toggle inline-flex min-h-8 cursor-pointer items-center gap-2 rounded-control px-2 text-secondary hover:text-text">
+        Show completed
+        <span aria-hidden="true" class="flex h-4 w-7 items-center rounded-full border border-muted bg-surface px-0.5 group-aria-pressed/toggle:justify-end group-aria-pressed/toggle:border-accent group-aria-pressed/toggle:bg-accent">
+          <span class="size-2.5 rounded-full bg-secondary group-aria-pressed/toggle:bg-on-accent"></span>
+        </span>
+      </button>
+    </form>
+  </div>
+
+  {% if let Some(id) = items.undo %}
+  <div class="flex w-fit max-w-full flex-wrap items-center gap-2 rounded-control border border-border bg-surface px-3 py-1">
+    <span>Task deleted.</span>
+    <form {{ forms::post(panel.write_url("/todos/{}/restore"|format(id), guild.id.as_str())) }}>
+      <button class="btn border-transparent px-2 text-accent" type="submit"{% if panel.feedback.focus_undo %} autofocus{% endif %}>Undo</button>
+    </form>
+    <form {{ forms::post(panel.write_url("/todos/undo/dismiss", guild.id.as_str())) }}>
+      <button class="btn w-8 border-transparent px-0 text-secondary" type="submit" aria-label="Dismiss deletion notice">{{ item_icons::dismiss() }}</button>
+    </form>
+  </div>
+  {% endif %}
+  {% if !panel.feedback.notice.is_empty() %}<p class="text-secondary">{{ panel.feedback.notice }}</p>{% endif %}
+
+  {% if merging %}
+  <form {{ forms::post(panel.write_url("/todos/merge", guild.id.as_str()), "#action-items-merging") }} aria-label="Merge duplicate action items" class="space-y-3">
+    <div class="flex flex-wrap items-center justify-between gap-3 border-y border-border py-2">
+      <div>
+        <p class="font-medium">Select at least two action items to merge.</p>
+        <p class="text-muted">The oldest keeps its text and meeting and gets every assignee. It is complete only if all selected items are complete.</p>
+      </div>
+      <div class="flex gap-2">
+        <a {{ forms::navigate(panel.base_url()) }} class="btn">Cancel</a>
+        <button type="submit" class="btn btn-primary"{% if items.rows.is_empty() %} autofocus{% endif %}>Merge selected</button>
+      </div>
+    </div>
+    {% include "action_items/_list.html" %}
+  </form>
+  {% else %}
+  {% include "action_items/_list.html" %}
+  {% endif %}
+</fieldset>
+{% endif %}

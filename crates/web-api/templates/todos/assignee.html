@@ -1,0 +1,13 @@
+{%- import "people.html" as people -%}
+
+{%- macro label(owner, dot = true) -%}
+{%- let name = owner.name.as_deref().or(owner.user_id.as_deref()).unwrap_or("Unknown assignee") -%}
+<span class="inline-flex min-w-0 items-baseline gap-1.5">
+  {% if dot %}{{ people::dot(name) }}{% endif %}
+  <span class="wrap-break-word">{{ name }}{% if owner.user_id.is_none() %} {{ unlinked() }}{% endif %}</span>
+</span>
+{%- endmacro -%}
+
+{%- macro unlinked() -%}
+<span class="text-xs text-muted" title="Not linked to a Discord member">(not linked<span class="sr-only"> to a Discord member</span>)</span>
+{%- endmacro -%}

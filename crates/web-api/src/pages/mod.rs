@@ -3,10 +3,12 @@
 //! Every page handler takes a [`Shell`]: the extractor sends signed-out visitors to
 //! `/login` and users who must replace a seeded password to `/password`.
 
+mod action_items;
 mod assets;
 mod auth;
 mod format;
 mod live;
+mod todos;
 
 use std::sync::Arc;
 
@@ -39,6 +41,8 @@ pub(crate) fn routes() -> Router<AppState> {
         .merge(assets::routes())
         .merge(auth::routes())
         .merge(live::routes())
+        .merge(action_items::routes())
+        .merge(todos::routes())
         .layer(middleware::from_fn(request::same_origin))
 }
 

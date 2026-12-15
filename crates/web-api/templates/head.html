@@ -1,0 +1,10 @@
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+{#- Back/Forward reload the full page: htmx's own restore would ask page routes for a fragment. #}
+<meta name="htmx-config" content='{"history":"reload"}'>
+<link rel="preload" href="{{ crate::pages::asset("InterVariable.woff2") }}" as="font" type="font/woff2" crossorigin>
+<style>@font-face{font-family:Inter;src:url("{{ crate::pages::asset("InterVariable.woff2") }}") format("woff2");font-weight:100 900;font-style:normal;font-display:swap}</style>
+<link rel="stylesheet" href="{{ crate::pages::asset("app.css") }}">
+<script>{const z=Intl.DateTimeFormat().resolvedOptions().timeZone,c="parley_tz="+encodeURIComponent(z);if(z&&!document.cookie.split("; ").includes(c))document.cookie=c+";path=/;max-age=31536000;samesite=lax"}</script>
+<script src="{{ crate::pages::asset("htmx.min.js") }}" defer></script>

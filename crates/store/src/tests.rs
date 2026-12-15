@@ -181,6 +181,47 @@ fn transcript_replacement_rolls_back_after_insert_error() {
 }
 
 #[test]
+fn claimed_merge_moves_transcript_only_if_every_meeting_is_inactive() {
+    let store = Store::open(":memory:").unwrap();
+    let target = meeting(&store, "g");
+    let source = meeting(&store, "g");
+    store.set_meeting_status(target, "empty", None).unwrap();
+    store
+        .replace_utterances(source, &[say("merged speech", 0)], true)
+        .unwrap();
+    let snapshot = store.get_meeting(target).unwrap().unwrap();
+    assert!(matches!(
+        store.merge_meetings_and_claim(&snapshot, &[source]),
+        Err(Error::MeetingBusy)
+    ));
+    assert_eq!(store.get_meeting(target).unwrap().unwrap().status, "empty");
+    assert_eq!(store.list_utterances(source).unwrap().len(), 1);
+    store.set_meeting_status(source, "done", None).unwrap();
+    store.set_meeting_status(target, "done", None).unwrap();
+    assert!(matches!(
+        store.merge_meetings_and_claim(&snapshot, &[source]),
+        Err(Error::MeetingBusy)
+    ));
+    let snapshot = store.get_meeting(target).unwrap().unwrap();
+    assert_eq!(
+        store
+            .merge_meetings_and_claim(&snapshot, &[source])
+            .unwrap(),
+        [source]
+    );
+    assert_eq!(
+        store.get_meeting(target).unwrap().unwrap().status,
+        "processing"
+    );
+    assert!(matches!(
+        store.delete_meeting(target),
+        Err(Error::MeetingBusy)
+    ));
+    assert!(store.get_meeting(source).unwrap().is_none());
+    assert_eq!(store.list_utterances(target).unwrap().len(), 1);
+}
+
+#[test]
 fn merge_moves_only_touched_todos_and_delete_cleans_fts() {
     let store = Store::open(":memory:").unwrap();
     let target = meeting(&store, "g");

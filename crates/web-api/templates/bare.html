@@ -1,0 +1,12 @@
+<!doctype html>
+<html lang="en">
+<head>
+{% include "head.html" %}
+<title>{% block title %}{% endblock %} · Parley</title>
+</head>
+<body class="min-h-dvh text-[13px] leading-[18px]">
+<main id="main" class="flex min-h-dvh items-center justify-center p-6">
+  {%- block content %}{% endblock %}
+</main>
+</body>
+</html>

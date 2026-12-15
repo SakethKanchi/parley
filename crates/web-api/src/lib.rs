@@ -80,6 +80,10 @@ pub struct AppState {
     proxy: request::TrustedProxy,
     login_limiter: Arc<Mutex<auth::LoginLimiter>>,
     auth_writes: Arc<Mutex<()>>,
+    /// Meetings a dashboard retry is reprocessing right now; the bot does not report these.
+    retrying: Arc<Mutex<std::collections::HashSet<i64>>>,
+    retry_failures: Arc<Mutex<std::collections::HashMap<i64, &'static str>>>,
+    api_merges: Arc<Mutex<std::collections::HashMap<i64, usize>>>,
     clock: Arc<dyn Fn() -> u64 + Send + Sync>,
 }
 
@@ -111,6 +115,9 @@ impl AppState {
             proxy,
             login_limiter: Arc::default(),
             auth_writes: Arc::default(),
+            retrying: Arc::default(),
+            retry_failures: Arc::default(),
+            api_merges: Arc::default(),
             clock: Arc::new(|| {
                 SystemTime::now()
                     .duration_since(UNIX_EPOCH)
@@ -155,9 +162,8 @@ pub fn router(state: AppState) -> Router {
         .layer(middleware::from_fn(request::same_origin));
     let mut app = Router::new().nest("/api", api);
     if state.dashboard_next {
-        app = app.merge(pages::routes());
-    }
-    if state.dist.exists() {
+        app = app.merge(pages::routes()).fallback(pages::not_found);
+    } else if state.dist.exists() {
         let dist = state.dist.clone();
         app = app.fallback(move |req| static_file(dist, req));
     }
@@ -283,6 +289,13 @@ impl Error {
 
     fn upstream(message: impl Into<String>) -> Self {
         Self::new(StatusCode::BAD_GATEWAY, message)
+    }
+
+    /// The human-readable message, for pages that show the error inline.
+    fn message(&self) -> &str {
+        self.body["error"]
+            .as_str()
+            .unwrap_or("Something went wrong.")
     }
 }
 

@@ -11,8 +11,10 @@ use std::collections::{HashMap, HashSet};
 
 const INSERT_ASSIGNEE: &str =
     "INSERT INTO todo_assignees (todo_id, user_id, display_name) VALUES (?, ?, ?)";
-const TODO_SELECT: &str = "SELECT t.*, json_extract(s.notes_json, '$.title') AS meeting_title
-    FROM todos t LEFT JOIN summaries s ON s.meeting_id = t.meeting_id";
+const TODO_SELECT: &str = "SELECT t.*, json_extract(s.notes_json, '$.title') AS meeting_title,
+    m.started_at AS meeting_started_at
+    FROM todos t LEFT JOIN summaries s ON s.meeting_id = t.meeting_id
+    LEFT JOIN meetings m ON m.id = t.meeting_id";
 
 #[derive(Debug, Serialize)]
 pub struct Todo {
@@ -27,6 +29,8 @@ pub struct Todo {
     pub touched: i64,
     pub deleted_at: Option<String>,
     pub meeting_title: Value,
+    #[serde(skip)]
+    pub meeting_started_at: Option<String>,
     pub assignees: Vec<TodoAssignee>,
 }
 
@@ -44,6 +48,7 @@ impl Todo {
             touched: r.get("touched")?,
             deleted_at: r.get("deleted_at")?,
             meeting_title: sql_json(r.get_ref("meeting_title")?),
+            meeting_started_at: r.get("meeting_started_at")?,
             assignees: Vec::new(),
         })
     }

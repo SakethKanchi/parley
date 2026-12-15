@@ -107,6 +107,30 @@ pub fn retry_plan(store: &Store, id: i64, data_dir: &Path) -> Result<RetryPlan> 
 
 pub async fn retry_meeting(store: &Store, id: i64, opts: RetryOptions<'_>) -> Result<RetryResult> {
     let plan = retry_plan(store, id, opts.data_dir)?;
+    retry_from_plan(store, id, &plan, opts, false).await
+}
+
+/// Retry using the eligible snapshot already claimed with `Store::claim_meeting_retry`.
+pub async fn retry_claimed_meeting(
+    store: &Store,
+    plan: RetryPlan,
+    opts: RetryOptions<'_>,
+) -> Result<RetryResult> {
+    let meeting = plan
+        .meeting
+        .as_ref()
+        .filter(|_| plan.ok)
+        .ok_or_else(|| Error::new(NOT_RETRYABLE))?;
+    retry_from_plan(store, meeting.id, &plan, opts, true).await
+}
+
+async fn retry_from_plan(
+    store: &Store,
+    id: i64,
+    plan: &RetryPlan,
+    opts: RetryOptions<'_>,
+    preclaimed: bool,
+) -> Result<RetryResult> {
     let mut result = RetryResult {
         ok: plan.ok,
         action: plan.action,
@@ -114,20 +138,24 @@ pub async fn retry_meeting(store: &Store, id: i64, opts: RetryOptions<'_>) -> Re
         reason: plan.reason.map(str::to_owned),
         empty: None,
     };
-    let Some(meeting) = plan.meeting else {
+    let Some(meeting) = plan.meeting.as_ref() else {
         return Ok(result);
     };
     if !plan.ok {
-        result.status = Some(meeting.status);
+        result.status = Some(meeting.status.clone());
         return Ok(result);
     }
+    let restore = |error| restore_retry_status(store, meeting, error);
+    let prepare_error = |error| if preclaimed { restore(error) } else { error };
     let cfg = match meeting.guild_id.as_deref() {
-        Some(guild_id) => get_guild_config(store, guild_id)?,
+        Some(guild_id) => {
+            get_guild_config(store, guild_id).map_err(|error| prepare_error(error.into()))?
+        }
         None => Default::default(),
     };
     let dir = audio_dir(opts.data_dir, id);
     let retranscribe = if plan.action == RetryAction::Retranscribe {
-        let tracks = saved_tracks(store, id, &dir)?;
+        let tracks = saved_tracks(store, id, &dir).map_err(prepare_error)?;
         let transcriber = stt_client::get_stt(&stt_config(&cfg), opts.stt_env);
         Some((tracks, transcriber))
     } else {
@@ -136,13 +164,14 @@ pub async fn retry_meeting(store: &Store, id: i64, opts: RetryOptions<'_>) -> Re
     let summarizer = match create_summarizer(&cfg, opts.env) {
         Ok(summarizer) => summarizer,
         Err(error) => {
+            let error = prepare_error(error);
             result.ok = false;
-            result.status = Some(meeting.status);
+            result.status = Some(meeting.status.clone());
             result.reason = Some(error.message);
             return Ok(result);
         }
     };
-    if !store.claim_meeting_retry(&meeting)? {
+    if !preclaimed && !store.claim_meeting_retry(meeting)? {
         let current = store.get_meeting(id)?;
         result.ok = false;
         result.action = RetryAction::None;
@@ -157,10 +186,9 @@ pub async fn retry_meeting(store: &Store, id: i64, opts: RetryOptions<'_>) -> Re
         result.status = current.map(|meeting| meeting.status);
         return Ok(result);
     }
-    let restore = |error| restore_retry_status(store, &meeting, error);
 
     match retranscribe {
-        None => match summarize_with(store, &meeting, &cfg, summarizer.as_ref()).await {
+        None => match summarize_with(store, meeting, &cfg, summarizer.as_ref()).await {
             Ok(summary) => {
                 mark_done(store, id).map_err(restore)?;
                 if meeting.transcription_complete == Some(1) {
@@ -189,7 +217,7 @@ pub async fn retry_meeting(store: &Store, id: i64, opts: RetryOptions<'_>) -> Re
         Some((tracks, transcriber)) => {
             match process_claimed_meeting(
                 store,
-                &meeting,
+                meeting,
                 ProcessOptions {
                     tracks: &tracks,
                     cfg: &cfg,
@@ -239,6 +267,15 @@ fn log_delivery_error(id: i64, error: &str) {
 
 fn audio_dir(data_dir: &Path, id: i64) -> PathBuf {
     data_dir.join("audio").join(id.to_string())
+}
+
+/// Whether the meeting still has saved PCM tracks that a retry could transcribe.
+pub fn has_saved_audio(data_dir: &Path, id: i64) -> io::Result<bool> {
+    match pcm_paths(&audio_dir(data_dir, id)) {
+        Ok(paths) => Ok(!paths.is_empty()),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(false),
+        Err(error) => Err(error),
+    }
 }
 
 fn pcm_paths(dir: &Path) -> io::Result<Vec<PathBuf>> {

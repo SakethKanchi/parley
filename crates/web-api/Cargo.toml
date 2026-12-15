@@ -9,7 +9,9 @@ askama = "0.16"
 async-trait = "0.1"
 axum = "0.8"
 chrono = "0.4"
+chrono-tz = "0.10"
 delivery = { path = "../delivery" }
+futures-util = { version = "0.3.34", default-features = false }
 httpdate = "1"
 ipnet = "2"
 percent-encoding = "2"

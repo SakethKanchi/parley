@@ -508,6 +508,49 @@ async fn retranscribing_keeps_pcm_on_failure_and_removes_it_after_empty_success(
 }
 
 #[tokio::test]
+async fn preclaimed_retry_regenerates_notes_and_restores_status_on_setup_failure() {
+    let dir = TestDir::new();
+    let (store, id) = seed();
+    save_transcript(&store, id, None, "the stored transcript");
+    let env = Env::default();
+    let stt_env = SttEnv::default();
+    let opts = || RetryOptions {
+        data_dir: dir.path(),
+        env: &env,
+        stt_env: &stt_env,
+        deliver: None,
+    };
+    for provider in ["openai", "fake"] {
+        set_guild_config(
+            &store,
+            "g",
+            json!({"summarizerProvider": provider}).as_object().unwrap(),
+        )
+        .unwrap();
+        let plan = retry_plan(&store, id, dir.path()).unwrap();
+        assert!(
+            store
+                .claim_meeting_retry(plan.meeting.as_ref().unwrap())
+                .unwrap()
+        );
+        let result = crate::retry_claimed_meeting(&store, plan, opts())
+            .await
+            .unwrap();
+        if provider == "openai" {
+            assert!(!result.ok);
+            assert_eq!(
+                store.get_meeting(id).unwrap().unwrap().status,
+                "summary_failed"
+            );
+        } else {
+            assert!(result.ok);
+            assert_eq!(store.get_meeting(id).unwrap().unwrap().status, "done");
+            assert!(store.get_summary(id).unwrap().is_some());
+        }
+    }
+}
+
+#[tokio::test]
 async fn retry_refuses_a_recording_and_a_claimed_meeting() {
     let dir = TestDir::new();
     let (store, id) = seed();

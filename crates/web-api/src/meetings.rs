@@ -1,9 +1,12 @@
-use std::{collections::HashSet, sync::Arc};
+use std::{
+    collections::{HashMap, HashSet},
+    sync::{Arc, Mutex, MutexGuard},
+};
 
 use axum::{
     Extension, Json, Router,
     extract::{Path, RawQuery, State},
-    http::header,
+    http::{StatusCode, header},
     middleware,
     response::{IntoResponse, Response},
     routing::{get, post},
@@ -12,7 +15,7 @@ use delivery::RenderMeta;
 use serde_json::{Value, json};
 use setup::javascript::{js_string, js_trim, js_truthy};
 use store::{
-    Meeting, Store,
+    Attendee, GuildStats, Meeting, RichMeeting, SearchHit, Store, Summary, TalkTime, Utterance,
     config::{GuildConfig, get_guild_config},
 };
 use stt_client::SttEnv;
@@ -20,6 +23,7 @@ use stt_client::SttEnv;
 use crate::{
     AppState, BotControl, Error, Reply, Result, audio_dir,
     auth::require_admin,
+    control::LiveMeeting,
     pipeline_task,
     request::{integer_id, js_number, path_id, query},
 };
@@ -80,60 +84,135 @@ async fn guilds(State(state): State<AppState>) -> Reply {
     Ok(Json(json!(guild_list(&state).await?)))
 }
 
-async fn recent(State(state): State<AppState>, Path(guild): Path<String>) -> Reply {
+pub(crate) async fn recent_meetings(
+    state: &AppState,
+    guild: String,
+    limit: Option<i64>,
+) -> Result<Vec<RichMeeting>> {
+    // SQLite's negative LIMIT keeps the full history for the dashboard.
     state
-        .db(move |db| Ok(Json(json!(db.list_recent_rich(&guild, Some(100))?))))
+        .db(move |db| Ok(db.list_recent_rich(&guild, Some(limit.unwrap_or(-1)))?))
+        .await
+}
+
+async fn recent(State(state): State<AppState>, Path(guild): Path<String>) -> Reply {
+    Ok(Json(json!(
+        recent_meetings(&state, guild, Some(100)).await?
+    )))
+}
+
+#[derive(PartialEq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct LiveAttendee {
+    pub id: Option<String>,
+    pub display_name: Option<String>,
+}
+
+#[derive(serde::Serialize)]
+pub(crate) struct LiveSession {
+    #[serde(flatten)]
+    pub meeting: LiveMeeting,
+    pub attendees: Vec<LiveAttendee>,
+}
+
+impl PartialEq for LiveSession {
+    fn eq(&self, other: &Self) -> bool {
+        let (a, b) = (&self.meeting, &other.meeting);
+        a.meeting_id == b.meeting_id
+            && a.guild_id == b.guild_id
+            && a.channel_id == b.channel_id
+            && a.channel_name == b.channel_name
+            && a.phase == b.phase
+            && a.started_at == b.started_at
+            && a.stopped_at == b.stopped_at
+            && self.attendees == other.attendees
+    }
+}
+
+impl LiveSession {
+    pub(crate) fn attendee_names(&self) -> impl Iterator<Item = &str> {
+        self.attendees
+            .iter()
+            .filter_map(|attendee| attendee.display_name.as_deref())
+            .filter(|name| !name.trim().is_empty())
+    }
+
+    pub(crate) fn is_recording(&self) -> bool {
+        self.meeting.phase == "recording"
+    }
+}
+
+pub(crate) fn is_recording(state: &AppState, guild: &str) -> bool {
+    state.bot.as_ref().is_some_and(|bot| {
+        bot.live_meetings()
+            .iter()
+            .any(|meeting| meeting.guild_id == guild && meeting.phase == "recording")
+    })
+}
+
+pub(crate) async fn live_sessions(state: &AppState, guild: &str) -> Result<Vec<LiveSession>> {
+    let Some(bot) = state.bot.as_ref() else {
+        return Ok(Vec::new());
+    };
+    let mut sessions = bot.live_meetings();
+    sessions.retain(|meeting| meeting.guild_id == guild);
+    if sessions.is_empty() {
+        return Ok(Vec::new());
+    }
+    let bot = bot.clone();
+    state
+        .db(move |db| {
+            sessions
+                .into_iter()
+                .map(|meeting| {
+                    let mut attendees = if meeting.phase != "processing" {
+                        bot.voice_members(&meeting.guild_id, &meeting.channel_id)
+                            .into_iter()
+                            .filter(|m| !m.bot)
+                            .map(|m| LiveAttendee {
+                                id: Some(m.id),
+                                display_name: Some(m.display_name),
+                            })
+                            .collect::<Vec<_>>()
+                    } else {
+                        Vec::new()
+                    };
+                    if attendees.is_empty() {
+                        attendees = db
+                            .list_attendees(meeting.meeting_id)?
+                            .into_iter()
+                            .map(|a| LiveAttendee {
+                                id: a.user_id,
+                                display_name: a.display_name,
+                            })
+                            .collect();
+                    }
+                    Ok(LiveSession { meeting, attendees })
+                })
+                .collect()
+        })
         .await
 }
 
 async fn live(State(state): State<AppState>, Path(guild): Path<String>) -> Reply {
-    let Some(bot) = state.bot.clone() else {
-        return Ok(Json(json!({"live":[]})));
-    };
-    let sessions = bot.live_meetings();
-    state
-        .db(move |db| {
-            let mut live = Vec::new();
-            for meeting in sessions
-                .into_iter()
-                .filter(|meeting| meeting.guild_id == guild)
-            {
-                let members = if meeting.phase != "processing" {
-                    bot.voice_members(&guild, &meeting.channel_id)
-                        .into_iter()
-                        .filter(|m| !m.bot)
-                        .map(|m| json!({"id":m.id,"displayName":m.display_name}))
-                        .collect::<Vec<_>>()
-                } else {
-                    Vec::new()
-                };
-                let attendees = if members.is_empty() {
-                    db.list_attendees(meeting.meeting_id)?
-                        .into_iter()
-                        .map(|a| json!({"id":a.user_id,"displayName":a.display_name}))
-                        .collect::<Vec<_>>()
-                } else {
-                    members
-                };
-                let mut payload = json!(meeting);
-                payload["attendees"] = json!(attendees);
-                live.push(payload);
-            }
-            Ok(Json(json!({"live":live})))
-        })
-        .await
+    Ok(Json(json!({"live": live_sessions(&state, &guild).await?})))
 }
 
 async fn stop(
     State(state): State<AppState>,
     Path((guild, channel)): Path<(String, String)>,
 ) -> Reply {
+    stop_recording(&state, &guild, &channel).await?;
+    Ok(Json(json!({"ok":true})))
+}
+
+pub(crate) async fn stop_recording(state: &AppState, guild: &str, channel: &str) -> Result<()> {
     let bot = state
         .bot
         .as_ref()
         .ok_or_else(|| Error::bad("Live recording is not managed by this server."))?;
     let result = bot
-        .stop_meeting(&guild, &channel)
+        .stop_meeting(guild, channel)
         .await
         .map_err(Error::failed)?;
     if !js_truthy(&result["ok"]) {
@@ -142,15 +221,28 @@ async fn stop(
             body: result,
         });
     }
-    Ok(Json(json!({"ok":true})))
+    Ok(())
+}
+
+pub(crate) struct GuildAnalytics {
+    pub stats: GuildStats,
+    pub leaderboard: Vec<TalkTime>,
+}
+
+pub(crate) fn guild_analytics(db: &Store, guild: &str) -> store::Result<GuildAnalytics> {
+    Ok(GuildAnalytics {
+        stats: db.guild_stats(guild)?,
+        leaderboard: db.talk_time_leaderboard(guild)?,
+    })
 }
 
 async fn stats(State(state): State<AppState>, Path(guild): Path<String>) -> Reply {
     state
         .db(move |db| {
+            let GuildAnalytics { stats, leaderboard } = guild_analytics(db, &guild)?;
             Ok(Json(json!({
-                "stats": db.guild_stats(&guild)?,
-                "leaderboard": db.talk_time_leaderboard(&guild)?,
+                "stats": stats,
+                "leaderboard": leaderboard,
                 "timeline": db.meetings_timeline(&guild, Some(30))?,
             })))
         })
@@ -168,12 +260,28 @@ async fn search(
     } else {
         q.as_str().ok_or_else(Error::internal)?
     };
-    let q = js_trim(q).to_owned();
-    if q.is_empty() {
-        return Ok(Json(json!([])));
+    Ok(Json(json!(
+        search_transcripts(&state, guild, js_trim(q).to_owned(), false).await?
+    )))
+}
+
+pub(crate) async fn search_transcripts(
+    state: &AppState,
+    guild: String,
+    query: String,
+    highlight: bool,
+) -> Result<Vec<SearchHit>> {
+    if query.is_empty() {
+        return Ok(Vec::new());
     }
     state
-        .db(move |db| Ok(Json(json!(db.search_utterances(&guild, &q)?))))
+        .db(move |db| {
+            Ok(if highlight {
+                db.search_utterances_with_highlights(&guild, &query)?
+            } else {
+                db.search_utterances(&guild, &query)?
+            })
+        })
         .await
 }
 
@@ -181,7 +289,7 @@ fn missing() -> Error {
     Error::missing("meeting not found")
 }
 
-fn meeting_id(id: &str) -> Result<i64> {
+pub(crate) fn meeting_id(id: &str) -> Result<i64> {
     path_id(id).ok_or_else(missing)
 }
 
@@ -189,24 +297,42 @@ fn get_meeting(db: &Store, id: i64) -> Result<Meeting> {
     db.get_meeting(id)?.ok_or_else(missing)
 }
 
+#[derive(serde::Serialize)]
+pub(crate) struct MeetingDetail {
+    pub meeting: Meeting,
+    pub summary: Option<Summary>,
+    pub attendees: Vec<Attendee>,
+    pub utterances: Vec<Utterance>,
+    pub retry: MeetingRetry,
+}
+
+#[derive(serde::Serialize)]
+pub(crate) struct MeetingRetry {
+    pub eligible: bool,
+    pub action: pipeline::RetryAction,
+    pub reason: Option<&'static str>,
+}
+
 async fn detail(State(state): State<AppState>, Path(id): Path<String>) -> Reply {
-    let id = meeting_id(&id)?;
+    Ok(Json(json!(meeting_detail(&state, meeting_id(&id)?).await?)))
+}
+
+pub(crate) async fn meeting_detail(state: &AppState, id: i64) -> Result<MeetingDetail> {
     let data_dir = state.data_dir.clone();
     state
         .db(move |db| {
             let plan = pipeline::retry_plan(db, id, &data_dir).map_err(|_| Error::internal())?;
-            let meeting = plan.meeting.ok_or_else(missing)?;
-            Ok(Json(json!({
-                "meeting": meeting,
-                "summary": db.get_summary(id)?,
-                "attendees": db.list_attendees(id)?,
-                "utterances": db.list_utterances(id)?,
-                "retry": {
-                    "eligible": plan.ok,
-                    "action": plan.action,
-                    "reason": plan.reason,
+            Ok(MeetingDetail {
+                meeting: plan.meeting.ok_or_else(missing)?,
+                summary: db.get_summary(id)?,
+                attendees: db.list_attendees(id)?,
+                utterances: db.list_utterances(id)?,
+                retry: MeetingRetry {
+                    eligible: plan.ok,
+                    action: plan.action,
+                    reason: plan.reason,
                 },
-            })))
+            })
         })
         .await
 }
@@ -216,18 +342,41 @@ async fn export(
     Path(id): Path<String>,
     RawQuery(raw): RawQuery,
 ) -> Result<Response> {
-    let id = meeting_id(&id)?;
     let markdown = query(raw.as_deref(), "format") == "md";
-    state
-        .db(move |db| {
-            let meeting = get_meeting(db, id)?;
-            let summary = db.get_summary(id)?;
-            let attendees: Vec<_> = db
+    download(&state, meeting_id(&id)?, markdown).await
+}
+
+struct MeetingExport {
+    meeting: Meeting,
+    summary: Option<Summary>,
+    attendees: Vec<Option<String>>,
+    utterances: Vec<Utterance>,
+}
+
+impl MeetingExport {
+    fn load(db: &Store, id: i64) -> Result<Self> {
+        Ok(Self {
+            meeting: get_meeting(db, id)?,
+            summary: db.get_summary(id)?,
+            attendees: db
                 .list_attendees(id)?
                 .into_iter()
                 .map(|a| a.display_name)
-                .collect();
-            let utterances = db.list_utterances(id)?;
+                .collect(),
+            utterances: db.list_utterances(id)?,
+        })
+    }
+}
+
+pub(crate) async fn download(state: &AppState, id: i64, markdown: bool) -> Result<Response> {
+    state
+        .db(move |db| {
+            let MeetingExport {
+                meeting,
+                summary,
+                attendees,
+                utterances,
+            } = MeetingExport::load(db, id)?;
             let started_at = meeting.started_at.as_deref().unwrap_or_default();
             let date: String = started_at.chars().take(10).collect();
             let ext = if markdown { "md" } else { "json" };
@@ -296,7 +445,11 @@ async fn export(
 }
 
 async fn delete_meeting(State(state): State<AppState>, Path(id): Path<String>) -> Reply {
-    let id = meeting_id(&id)?;
+    remove_meeting(&state, meeting_id(&id)?).await?;
+    Ok(Json(json!({"ok":true})))
+}
+
+pub(crate) async fn remove_meeting(state: &AppState, id: i64) -> Result<()> {
     state
         .db(move |db| {
             get_meeting(db, id)?;
@@ -305,7 +458,23 @@ async fn delete_meeting(State(state): State<AppState>, Path(id): Path<String>) -
         })
         .await?;
     let _ = tokio::fs::remove_dir_all(audio_dir(&state.data_dir, id)).await;
-    Ok(Json(json!({"ok":true})))
+    Ok(())
+}
+
+pub(crate) async fn remove_dashboard_meeting(state: &AppState, id: i64) -> Result<()> {
+    let shared = state.clone();
+    state
+        .db(move |db| {
+            let merging = active_api_merges(&shared);
+            check_api_merge(&merging, id)?;
+            get_meeting(db, id)?;
+            db.delete_meeting(id)?;
+            retry_failures(&shared).remove(&id);
+            Ok(())
+        })
+        .await?;
+    let _ = tokio::fs::remove_dir_all(audio_dir(&state.data_dir, id)).await;
+    Ok(())
 }
 
 fn delivery_callback(
@@ -333,46 +502,198 @@ fn config(store: &Store, meeting: &Meeting) -> store::Result<GuildConfig> {
 }
 
 async fn retry(State(state): State<AppState>, Path(id): Path<String>) -> Reply {
-    let id = meeting_id(&id)?;
+    let (result, meeting) = retry_recording(state, meeting_id(&id)?).await?;
+    let mut payload = json!(result);
+    payload["meeting"] = json!(meeting);
+    Ok(Json(payload))
+}
+
+struct Retrying(Arc<Mutex<HashSet<i64>>>, i64);
+
+impl Retrying {
+    fn claim(state: &AppState, id: i64) -> Result<Self> {
+        let mut running = state.retrying.lock().unwrap_or_else(|e| e.into_inner());
+        if !running.insert(id) {
+            return Err(Error::new(
+                StatusCode::CONFLICT,
+                "This meeting is still being recorded or processed.",
+            ));
+        }
+        Ok(Self(state.retrying.clone(), id))
+    }
+}
+
+impl Drop for Retrying {
+    fn drop(&mut self) {
+        self.0
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(&self.1);
+    }
+}
+
+/// Meeting ids a dashboard retry is reprocessing now.
+pub(crate) fn retrying(state: &AppState) -> HashSet<i64> {
+    state
+        .retrying
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone()
+}
+
+pub(crate) fn is_reprocessing(state: &AppState, id: i64) -> bool {
+    state
+        .retrying
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .contains(&id)
+}
+
+fn retry_failures(state: &AppState) -> MutexGuard<'_, HashMap<i64, &'static str>> {
+    state
+        .retry_failures
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+}
+
+pub(crate) fn retry_failure(state: &AppState, id: i64) -> Option<&'static str> {
+    retry_failures(state).get(&id).copied()
+}
+
+pub(crate) async fn start_retry(state: AppState, id: i64) -> Result<()> {
+    let shared = state.clone();
+    state
+        .db(move |db| {
+            let claim = Retrying::claim(&shared, id)?;
+            let merging = active_api_merges(&shared);
+            check_api_merge(&merging, id)?;
+            let plan =
+                pipeline::retry_plan(db, id, &shared.data_dir).map_err(|_| Error::internal())?;
+            let meeting = plan.meeting.as_ref().ok_or_else(missing)?;
+            if meeting.is_active() {
+                return Err(store::Error::MeetingBusy.into());
+            }
+            if !plan.ok {
+                return Err(Error::upstream(plan.reason.unwrap_or("Retry failed.")));
+            }
+            let context = RetryContext::load(&shared, db, id)?;
+            let cfg = summarizer_config(config(db, meeting)?);
+            summarizers::get_summarizer(&cfg, &context.env)
+                .map_err(|error| Error::upstream(error.message))?;
+            if !db.claim_meeting_retry(meeting)? {
+                return Err(store::Error::MeetingBusy.into());
+            }
+            drop(merging);
+            retry_failures(&shared).remove(&id);
+            // Start the worker from the blocking preflight so a disconnected request cannot strand the claim.
+            tokio::spawn(finish_dashboard_retry(shared, id, claim, plan, context));
+            Ok(())
+        })
+        .await
+}
+
+async fn finish_dashboard_retry(
+    state: AppState,
+    id: i64,
+    _claim: Retrying,
+    plan: pipeline::RetryPlan,
+    context: RetryContext,
+) {
+    let action = plan.action;
     let runtime = tokio::runtime::Handle::current();
-    pipeline_task(move || {
-        let db = &state.store;
+    let shared = state.clone();
+    let result = pipeline_task(move || {
+        runtime
+            .block_on(context.run(&shared, id, Some(plan)))
+            .map_err(|error| Error::failed(error.message))
+    })
+    .await;
+    match result {
+        Ok(result) if result.ok => return,
+        Ok(result) => {
+            // Provider error bodies may contain credentials. Log the failed stage, not the body.
+            eprintln!(
+                "[web] Retry for meeting {id} failed with status {:?}",
+                result.status
+            );
+        }
+        Err(error) => eprintln!("[web] Retry for meeting {id} failed: {:?}", error.message()),
+    }
+    let message = match action {
+        pipeline::RetryAction::Retranscribe => {
+            "Could not retry transcription. Check the saved audio and transcription settings."
+        }
+        _ => "Could not retry summary. Check the notes provider settings.",
+    };
+    retry_failures(&state).insert(id, message);
+}
+
+struct RetryContext {
+    env: summarizers::Env,
+    stt_url: String,
+    deliver: Option<Box<pipeline::Delivery<'static>>>,
+}
+
+impl RetryContext {
+    fn load(state: &AppState, db: &Store, id: i64) -> Result<Self> {
         let meeting = get_meeting(db, id)?;
         let deliver = match state
             .bot
+            .as_ref()
             .filter(|bot| js_truthy(&bot.status()["connected"]))
         {
             Some(bot) => {
                 let cfg = config(db, &meeting)?;
-                Some(delivery_callback(bot, meeting, cfg))
+                Some(delivery_callback(bot.clone(), meeting, cfg))
             }
             None => None,
         };
-        let (env, stt_url) = {
-            let env = state.env.read().map_err(|_| Error::internal())?;
-            (env.summarizers.clone(), env.settings.stt_url.clone())
+        let env = state.env.read().map_err(|_| Error::internal())?;
+        Ok(Self {
+            env: env.summarizers.clone(),
+            stt_url: env.settings.stt_url.clone(),
+            deliver,
+        })
+    }
+
+    async fn run(
+        &self,
+        state: &AppState,
+        id: i64,
+        plan: Option<pipeline::RetryPlan>,
+    ) -> pipeline::Result<pipeline::RetryResult> {
+        let opts = pipeline::RetryOptions {
+            data_dir: &state.data_dir,
+            env: &self.env,
+            stt_env: &SttEnv {
+                stt_url: Some(&self.stt_url),
+                openai_base_url: Some(&self.env.openai.base_url),
+                openai_api_key: self.env.openai.api_key.as_deref(),
+            },
+            deliver: self.deliver.as_deref(),
         };
+        match plan {
+            Some(plan) => pipeline::retry_claimed_meeting(&state.store, plan, opts).await,
+            None => pipeline::retry_meeting(&state.store, id, opts).await,
+        }
+    }
+}
+
+async fn retry_recording(
+    state: AppState,
+    id: i64,
+) -> Result<(pipeline::RetryResult, Option<Meeting>)> {
+    let runtime = tokio::runtime::Handle::current();
+    pipeline_task(move || {
+        let context = RetryContext::load(&state, &state.store, id)?;
         let result = runtime
-            .block_on(pipeline::retry_meeting(
-                db,
-                id,
-                pipeline::RetryOptions {
-                    data_dir: &state.data_dir,
-                    env: &env,
-                    stt_env: &SttEnv {
-                        stt_url: Some(&stt_url),
-                        openai_base_url: Some(&env.openai.base_url),
-                        openai_api_key: env.openai.api_key.as_deref(),
-                    },
-                    deliver: deliver.as_deref(),
-                },
-            ))
+            .block_on(context.run(&state, id, None))
             .map_err(|e| Error::failed(e.message))?;
-        let mut payload = json!(result);
         if result.ok {
-            payload["meeting"] = json!(db.get_meeting(id)?);
-            Ok(Json(payload))
+            retry_failures(&state).remove(&id);
+            Ok((result, state.store.get_meeting(id)?))
         } else {
+            let mut payload = json!(result);
             payload["error"] = json!(
                 result
                     .reason
@@ -395,55 +716,185 @@ async fn merge(
     Extension(body): Extension<Value>,
 ) -> Reply {
     let id = meeting_id(&id)?;
-    let runtime = tokio::runtime::Handle::current();
-    let data_dir = state.data_dir.clone();
-    let merged = pipeline_task(move || {
-        let db = &state.store;
-        let target = get_meeting(db, id)?;
-        let sources: Vec<_> = body["sourceIds"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .map(js_number)
-            .filter(|n| *n != 0.0 && !n.is_nan() && integer_id(*n) != Some(id))
-            .collect();
-        if sources.is_empty() {
-            return Err(Error::bad("sourceIds required"));
-        }
-        let mut ids = Vec::with_capacity(sources.len());
-        for source in sources {
-            let missing = || Error::missing(format!("meeting {source} not found"));
-            let id = integer_id(source).ok_or_else(missing)?;
-            let meeting = db.get_meeting(id)?.ok_or_else(missing)?;
-            if meeting.guild_id != target.guild_id {
-                return Err(Error::bad("meetings belong to different guilds"));
-            }
-            ids.push(id);
-        }
-        let cfg = config(db, &target)?;
-        let env = state
-            .env
-            .read()
-            .map_err(|_| Error::internal())?
-            .summarizers
-            .clone();
-        let merged = db.merge_meetings(id, &ids)?;
-        runtime.block_on(async {
-            for &source in &merged {
-                let _ = tokio::fs::remove_dir_all(audio_dir(&data_dir, source)).await;
-            }
-            if let Err(error) = pipeline::summarize_saved_transcript(db, id, &cfg, &env).await {
-                db.set_meeting_status(id, "summary_failed", None)?;
-                return Err(Error {
-                    status: axum::http::StatusCode::BAD_GATEWAY,
-                    body: json!({"error":error.message,"merged":merged}),
-                });
-            }
-            Ok(merged)
-        })
-    })
-    .await?;
+    let sources = body["sourceIds"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(js_number)
+        .filter(|n| *n != 0.0 && !n.is_nan())
+        .map(|n| integer_id(n).ok_or_else(|| Error::missing(format!("meeting {n} not found"))))
+        .collect();
+    let merged = merge_recordings(state, id, sources).await?;
     Ok(Json(json!({"ok":true,"merged":merged})))
+}
+
+fn active_api_merges(state: &AppState) -> MutexGuard<'_, HashMap<i64, usize>> {
+    state.api_merges.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+fn check_api_merge(active: &HashMap<i64, usize>, id: i64) -> Result<()> {
+    if active.contains_key(&id) {
+        return Err(store::Error::MeetingBusy.into());
+    }
+    Ok(())
+}
+
+// Legacy API merges leave the status alone during regeneration. Dashboard writes still
+// need to know a regeneration is active, without changing the legacy API's own behavior.
+struct ApiMerge<'a>(&'a AppState, i64);
+
+impl ApiMerge<'_> {
+    fn begin(state: &AppState, id: i64) -> ApiMerge<'_> {
+        *active_api_merges(state).entry(id).or_default() += 1;
+        ApiMerge(state, id)
+    }
+}
+
+impl Drop for ApiMerge<'_> {
+    fn drop(&mut self) {
+        let mut active = active_api_merges(self.0);
+        let remaining = active.get_mut(&self.1).expect("merge was registered");
+        *remaining -= 1;
+        if *remaining == 0 {
+            active.remove(&self.1);
+        }
+    }
+}
+
+async fn merge_recordings(state: AppState, id: i64, sources: Vec<Result<i64>>) -> Result<Vec<i64>> {
+    let runtime = tokio::runtime::Handle::current();
+    pipeline_task(move || {
+        let _running = state.dashboard_next.then(|| ApiMerge::begin(&state, id));
+        let merged = merge_transcripts(&state, id, sources, false)?;
+        let result = runtime.block_on(merged.regenerate(&state.store, &state.data_dir, id));
+        if result.is_ok() {
+            retry_failures(&state).remove(&id);
+        }
+        result
+    })
+    .await
+}
+
+pub(crate) async fn start_merge(state: AppState, id: i64, sources: Vec<Result<i64>>) -> Result<()> {
+    let shared = state.clone();
+    state
+        .db(move |_| {
+            let claim = Retrying::claim(&shared, id)?;
+            let merged = merge_transcripts(&shared, id, sources, true)?;
+            let mut failures = retry_failures(&shared);
+            failures.remove(&id);
+            for source in &merged.sources {
+                failures.remove(source);
+            }
+            drop(failures);
+            let runtime = tokio::runtime::Handle::current();
+            // The transcript move has committed; provider work no longer needs the request.
+            tokio::spawn(async move {
+                let result = pipeline_task(move || {
+                    let _claim = claim;
+                    runtime.block_on(merged.regenerate(&shared.store, &shared.data_dir, id))
+                })
+                .await;
+                if result.is_err() {
+                    eprintln!("[web] Could not regenerate notes for merged meeting {id}");
+                }
+            });
+            Ok(())
+        })
+        .await
+}
+
+struct MergedTranscripts {
+    sources: Vec<i64>,
+    cfg: GuildConfig,
+    env: summarizers::Env,
+    dashboard: bool,
+}
+
+fn merge_transcripts(
+    state: &AppState,
+    id: i64,
+    mut sources: Vec<Result<i64>>,
+    dashboard: bool,
+) -> Result<MergedTranscripts> {
+    let db = &state.store;
+    let target = get_meeting(db, id)?;
+    sources.retain(|source| source.as_ref().ok() != Some(&id));
+    if sources.is_empty() {
+        return Err(Error::bad("sourceIds required"));
+    }
+    let mut ids = Vec::with_capacity(sources.len());
+    for source in sources {
+        let source = source?;
+        let missing = || Error::missing(format!("meeting {} not found", source as f64));
+        let meeting = db.get_meeting(source)?.ok_or_else(missing)?;
+        if meeting.guild_id != target.guild_id {
+            return Err(Error::bad("meetings belong to different guilds"));
+        }
+        ids.push(source);
+    }
+    let cfg = config(db, &target)?;
+    let env = state
+        .env
+        .read()
+        .map_err(|_| Error::internal())?
+        .summarizers
+        .clone();
+    let sources = if dashboard {
+        let merging = active_api_merges(state);
+        check_api_merge(&merging, id)?;
+        for &source in &ids {
+            check_api_merge(&merging, source)?;
+        }
+        if target.transcription_complete != Some(1)
+            && pipeline::has_saved_audio(&state.data_dir, id).map_err(|_| Error::internal())?
+        {
+            return Err(Error::new(
+                StatusCode::CONFLICT,
+                "Retry transcription before merging into this meeting. Retrying afterward could erase the merged transcript.",
+            ));
+        }
+        db.merge_meetings_and_claim(&target, &ids)?
+    } else {
+        db.merge_meetings(id, &ids)?
+    };
+    Ok(MergedTranscripts {
+        sources,
+        cfg,
+        env,
+        dashboard,
+    })
+}
+
+impl MergedTranscripts {
+    async fn regenerate(self, db: &Store, data_dir: &std::path::Path, id: i64) -> Result<Vec<i64>> {
+        for &source in &self.sources {
+            let _ = tokio::fs::remove_dir_all(audio_dir(data_dir, source)).await;
+        }
+        if let Err(error) = pipeline::summarize_saved_transcript(db, id, &self.cfg, &self.env).await
+        {
+            db.set_meeting_status(id, "summary_failed", None)?;
+            return Err(Error {
+                status: StatusCode::BAD_GATEWAY,
+                body: json!({"error":error.message,"merged":self.sources}),
+            });
+        }
+        if self.dashboard {
+            db.set_meeting_status(id, "done", None)?;
+        }
+        Ok(self.sources)
+    }
+}
+
+fn summarizer_config(cfg: GuildConfig) -> summarizers::Config {
+    summarizers::Config {
+        summarizer_provider: cfg
+            .summarizer_provider
+            .unwrap_or_else(|| "undefined".into()),
+        summarizer_model: cfg.summarizer_model,
+        summarizer_fallback_provider: cfg.summarizer_fallback_provider,
+        summarizer_fallback_model: cfg.summarizer_fallback_model,
+    }
 }
 
 async fn ask(
@@ -452,15 +903,29 @@ async fn ask(
     Extension(body): Extension<Value>,
 ) -> Reply {
     let id = meeting_id(&id)?;
+    let question = if js_truthy(&body["question"]) {
+        body["question"]
+            .as_str()
+            .map(str::to_owned)
+            .ok_or_else(Error::internal)
+    } else {
+        Ok(String::new())
+    };
+    Ok(Json(
+        json!({"answer": ask_recording(&state, id, question).await?}),
+    ))
+}
+
+pub(crate) async fn ask_recording(
+    state: &AppState,
+    id: i64,
+    question: Result<String>,
+) -> Result<String> {
     let (cfg, question, transcript, meta) = state
         .db(move |db| {
             let meeting = get_meeting(db, id)?;
-            let question = if js_truthy(&body["question"]) {
-                body["question"].as_str().ok_or_else(Error::internal)?
-            } else {
-                ""
-            };
-            let question = js_trim(question).to_owned();
+            let question = question?;
+            let question = js_trim(&question).to_owned();
             if question.is_empty() {
                 return Err(Error::bad("question required"));
             }
@@ -502,8 +967,7 @@ async fn ask(
         .map_err(|_| Error::internal())?
         .summarizers
         .clone();
-    let answer = summarizers::ask_meeting(&cfg, &env, &question, &transcript, &meta)
+    summarizers::ask_meeting(&cfg, &env, &question, &transcript, &meta)
         .await
-        .map_err(|err| Error::upstream(err.message))?;
-    Ok(Json(json!({"answer":answer})))
+        .map_err(|err| Error::upstream(err.message))
 }

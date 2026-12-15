@@ -13,8 +13,8 @@ pub use orchestrator::{
 };
 pub use pcm_track::Track;
 pub use retry::{
-    RETRYABLE_STATUSES, RetryAction, RetryOptions, RetryPlan, RetryResult, retry_meeting,
-    retry_plan,
+    RETRYABLE_STATUSES, RetryAction, RetryOptions, RetryPlan, RetryResult, has_saved_audio,
+    retry_claimed_meeting, retry_meeting, retry_plan,
 };
 pub use summarize::{TalkTime, build_transcript, compute_talk_time, format_ms};
 pub use transcribe::{TrackFailure, Transcription, transcribe_tracks};

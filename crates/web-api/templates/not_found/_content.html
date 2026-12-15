@@ -1,0 +1,12 @@
+{%- macro content(heading, back_href, back_label, missing_path = "") -%}
+<div class="w-full max-w-sm [overflow-wrap:anywhere]">
+  <p class="mb-1 text-muted tabular-nums">404</p>
+  <h1 class="text-[22px] leading-7 font-semibold tracking-[-0.02em]">{{ heading }}</h1>
+  {% if !missing_path.is_empty() %}
+  <p class="mt-2 text-secondary">No page exists at <span class="text-text">{{ missing_path }}</span>.</p>
+  {% endif %}
+  <a href="{{ back_href }}" class="btn btn-primary mt-5">{{ back_label }}</a>
+</div>
+{%- endmacro -%}
+
+{{ content("Page not found", "/", "Back to Meetings", path) }}

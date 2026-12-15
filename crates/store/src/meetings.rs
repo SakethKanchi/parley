@@ -37,6 +37,14 @@ impl Meeting {
     }
 }
 
+fn claim_meeting_retry(db: &Connection, meeting: &Meeting) -> Result<bool> {
+    Ok(db.execute(
+        "UPDATE meetings SET status = 'processing'
+         WHERE id = ? AND status = ? AND transcription_complete IS ?",
+        params![meeting.id, meeting.status, meeting.transcription_complete],
+    )? == 1)
+}
+
 #[derive(Debug, Serialize)]
 pub struct RecentMeeting {
     #[serde(flatten)]
@@ -83,6 +91,9 @@ impl Utterance {
         })
     }
 }
+
+/// Start and end markers in search hits returned with highlights.
+pub const SEARCH_HIGHLIGHT_MARKERS: [char; 2] = ['\u{e000}', '\u{e001}'];
 
 #[derive(Debug, Serialize)]
 pub struct SearchHit {
@@ -193,6 +204,24 @@ impl Store {
     }
 
     pub fn merge_meetings(&self, target_id: i64, source_ids: &[i64]) -> Result<Vec<i64>> {
+        self.merge_meetings_inner(target_id, source_ids, None)
+    }
+
+    /// Claim the target for regeneration in the same transaction that moves the transcript.
+    pub fn merge_meetings_and_claim(
+        &self,
+        target: &Meeting,
+        source_ids: &[i64],
+    ) -> Result<Vec<i64>> {
+        self.merge_meetings_inner(target.id, source_ids, Some(target))
+    }
+
+    fn merge_meetings_inner(
+        &self,
+        target_id: i64,
+        source_ids: &[i64],
+        claim: Option<&Meeting>,
+    ) -> Result<Vec<i64>> {
         let sources: Vec<_> = source_ids
             .iter()
             .copied()
@@ -206,6 +235,11 @@ impl Store {
             require_inactive_meeting(db, target_id)?;
             for &id in &sources {
                 require_inactive_meeting(db, id)?;
+            }
+            if let Some(target) = claim
+                && !claim_meeting_retry(db, target)?
+            {
+                return Err(Error::MeetingBusy);
             }
             let target_and_sources = || params_from_iter(std::iter::once(&target_id).chain(&sources));
             db.execute(&format!("UPDATE utterances SET meeting_id = ? WHERE meeting_id IN ({slots})"), target_and_sources())?;
@@ -247,13 +281,7 @@ impl Store {
         if meeting.is_active() {
             return Ok(false);
         }
-        self.with_connection(|db| {
-            Ok(db.execute(
-                "UPDATE meetings SET status = 'processing'
-                 WHERE id = ? AND status = ? AND transcription_complete IS ?",
-                params![meeting.id, meeting.status, meeting.transcription_complete],
-            )? == 1)
-        })
+        self.with_connection(|db| claim_meeting_retry(db, meeting))
     }
 
     pub fn list_recent(&self, guild_id: &str, limit: Option<i64>) -> Result<Vec<RecentMeeting>> {
@@ -351,28 +379,81 @@ impl Store {
     }
 
     pub fn search_utterances(&self, guild_id: &str, keyword: &str) -> Result<Vec<SearchHit>> {
+        self.search_hits(guild_id, keyword, false)
+    }
+
+    /// Add match delimiters to the utterance text. The result is still plain text.
+    pub fn search_utterances_with_highlights(
+        &self,
+        guild_id: &str,
+        keyword: &str,
+    ) -> Result<Vec<SearchHit>> {
+        self.search_hits(guild_id, keyword, true)
+    }
+
+    fn search_hits(
+        &self,
+        guild_id: &str,
+        keyword: &str,
+        highlight: bool,
+    ) -> Result<Vec<SearchHit>> {
         let safe = format!("\"{}\"", keyword.replace('"', "\"\""));
-        self.with_connection(|db| {
-            all(
-                db,
-                "SELECT u.*, m.started_at AS meeting_started_at, m.channel_name AS meeting_channel,
+        let [start, end] = SEARCH_HIGHLIGHT_MARKERS.map(u32::from);
+        let highlighted_params = params![guild_id, safe, start, end];
+        let plain_params = params![guild_id, safe];
+        let (sql, bindings) = if highlight {
+            // shortcut: omit highlights on marker collisions; use per-row delimiters if collisions become common.
+            // Drive highlighting from the limited IDs; FTS needs MATCH again to locate the spans.
+            (
+                "WITH hits AS MATERIALIZED (
+                    SELECT u.id, julianday(m.started_at) AS meeting_day
+                    FROM utterances_fts f
+                    JOIN utterances u ON u.id = f.rowid
+                    JOIN meetings m ON m.id = u.meeting_id
+                    WHERE m.guild_id = ?1 AND utterances_fts MATCH ?2
+                    ORDER BY meeting_day DESC, u.meeting_id DESC, u.start_ms, u.id
+                    LIMIT 50
+                )
+                SELECT u.id, u.meeting_id, u.user_id, u.display_name, u.start_ms, u.end_ms,
+                    CASE
+                        WHEN instr(u.text, char(?3)) OR instr(u.text, char(?4))
+                        THEN replace(replace(u.text, char(?3), ''), char(?4), '')
+                        ELSE highlight(utterances_fts, 0, char(?3), char(?4))
+                    END AS text,
+                    m.started_at AS meeting_started_at, m.channel_name AS meeting_channel,
                     json_extract(s.notes_json, '$.title') AS meeting_title
-             FROM utterances_fts f
-             JOIN utterances u ON u.id = f.rowid
-             JOIN meetings m ON m.id = u.meeting_id
-             LEFT JOIN summaries s ON s.meeting_id = m.id
-             WHERE m.guild_id = ? AND utterances_fts MATCH ?
-             ORDER BY u.meeting_id DESC LIMIT 50",
-                params![guild_id, safe],
-                |r| {
-                    Ok(SearchHit {
-                        utterance: Utterance::row(r)?,
-                        meeting_started_at: r.get("meeting_started_at")?,
-                        meeting_channel: r.get("meeting_channel")?,
-                        meeting_title: sql_json(r.get_ref("meeting_title")?),
-                    })
-                },
+                FROM hits
+                CROSS JOIN utterances_fts f ON f.rowid = hits.id AND utterances_fts MATCH ?2
+                JOIN utterances u ON u.id = hits.id
+                JOIN meetings m ON m.id = u.meeting_id
+                LEFT JOIN summaries s ON s.meeting_id = m.id
+                ORDER BY hits.meeting_day DESC, u.meeting_id DESC, u.start_ms, u.id",
+                highlighted_params,
             )
+        } else {
+            (
+                "SELECT u.id, u.meeting_id, u.user_id, u.display_name, u.start_ms, u.end_ms, u.text,
+                    m.started_at AS meeting_started_at, m.channel_name AS meeting_channel,
+                    json_extract(s.notes_json, '$.title') AS meeting_title
+                FROM utterances_fts f
+                JOIN utterances u ON u.id = f.rowid
+                JOIN meetings m ON m.id = u.meeting_id
+                LEFT JOIN summaries s ON s.meeting_id = m.id
+                WHERE m.guild_id = ?1 AND utterances_fts MATCH ?2
+                ORDER BY u.meeting_id DESC
+                LIMIT 50",
+                plain_params,
+            )
+        };
+        self.with_connection(|db| {
+            all(db, sql, bindings, |r| {
+                Ok(SearchHit {
+                    utterance: Utterance::row(r)?,
+                    meeting_started_at: r.get("meeting_started_at")?,
+                    meeting_channel: r.get("meeting_channel")?,
+                    meeting_title: sql_json(r.get_ref("meeting_title")?),
+                })
+            })
         })
     }
 
@@ -453,4 +534,40 @@ impl Store {
             .transpose()
         })
     }
+}
+
+#[cfg(test)]
+#[test]
+fn highlighted_search_marks_the_fts_phrase_without_changing_plain_hits() {
+    let store = Store::open(":memory:").unwrap();
+    let id = store.create_meeting(Some("g"), None, None, None).unwrap();
+    let text = "Check the Café-sensor and café sensor.";
+    let with_markers = "Use the café sensor. \u{e000}Unrelated\u{e001}";
+    store
+        .replace_utterances(
+            id,
+            &[text, with_markers].map(|text| UtteranceContent {
+                text: Some(text.into()),
+                ..UtteranceContent::default()
+            }),
+            true,
+        )
+        .unwrap();
+    let hits = store
+        .search_utterances_with_highlights("g", "cafe sensor")
+        .unwrap();
+    assert_eq!(
+        hits[0].utterance.content.text.as_deref(),
+        Some("Check the \u{e000}Café-sensor\u{e001} and \u{e000}café sensor\u{e001}.")
+    );
+    assert_eq!(
+        hits[1].utterance.content.text.as_deref(),
+        Some("Use the café sensor. Unrelated")
+    );
+    let plain = store.search_utterances("g", "cafe sensor").unwrap();
+    assert_eq!(plain[0].utterance.content.text.as_deref(), Some(text));
+    assert_eq!(
+        plain[1].utterance.content.text.as_deref(),
+        Some(with_markers)
+    );
 }

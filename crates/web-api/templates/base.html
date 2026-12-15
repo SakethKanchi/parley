@@ -1,31 +1,41 @@
 {%- import "icons.html" as icons -%}
+{%- import "live/_controls.html" as live -%}
 {%- macro nav(href, label) -%}
-<a href="{{ href }}"{% if shell.path == href %} aria-current="page"{% endif %} class="flex items-center gap-2.5 rounded-control px-2.5 py-1.5 font-medium text-secondary transition-colors duration-150 hover:bg-hover hover:text-text aria-[current=page]:bg-hover aria-[current=page]:text-text [&[aria-current=page]>svg]:text-accent">
+<a href="{{ href }}"{% if shell.is_current(href) %} aria-current="page"{% endif %} class="flex items-center gap-2.5 rounded-control px-2.5 py-1.5 font-medium text-secondary hover:bg-hover hover:text-text aria-[current=page]:bg-hover aria-[current=page]:text-text aria-[current=page]:underline aria-[current=page]:underline-offset-4 [&[aria-current=page]>svg]:text-accent">
   {{- caller() -}}
   <span>{{ label }}</span>
+  {% if href == "/live" %}<span id="sidebar-live-dot" class="ml-auto" aria-live="polite">{{ live::dot(shell.recording) }}</span>{% endif %}
 </a>
 {%- endmacro -%}
 <!doctype html>
 <html lang="en">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="color-scheme" content="dark">
+{% include "head.html" %}
+{% if shell.guild().is_some() %}<script src="{{ crate::pages::asset("hx-sse.min.js") }}" defer></script>{% endif %}
 <title>{% block title %}{% endblock %} · Parley</title>
-<link rel="preload" href="{{ self::asset("InterVariable.woff2") }}" as="font" type="font/woff2" crossorigin>
-<style>@font-face{font-family:Inter;src:url("{{ self::asset("InterVariable.woff2") }}") format("woff2");font-weight:100 900;font-style:normal;font-display:swap}</style>
-<link rel="stylesheet" href="{{ self::asset("app.css") }}">
-<script src="{{ self::asset("htmx.min.js") }}" defer></script>
 </head>
 <body class="min-h-dvh text-[13px] leading-[18px]">
+{% if let Some(guild) = shell.guild() %}
+<div hidden hx-sse:connect="/live/stream?guild={{ guild.id }}" hx-sse:close="signed-out" hx-swap="none"></div>
+{% endif %}
 <a href="#main" class="sr-only rounded-control bg-accent px-3 py-1.5 text-on-accent focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50">Skip to content</a>
-<div class="mx-auto flex min-h-dvh w-full max-w-[1440px]">
-  <aside class="sticky top-0 flex h-dvh w-[232px] shrink-0 flex-col justify-between border-r border-border bg-surface px-3 py-5">
+<div class="dashboard-layout mx-auto grid min-h-dvh w-full max-w-[1440px] grid-rows-[auto_1fr]">
+  <header class="sticky top-0 z-20 flex min-h-12 items-center justify-between gap-3 border-b border-border bg-bg px-4 py-1.5 sm:px-6">
+    <button id="dashboard-menu-button" type="button" popovertarget="dashboard-menu" aria-controls="dashboard-menu" class="btn">
+      {% call icons::svg("size-4") %}<path d="M4 6h16M4 12h16M4 18h16"/>{% endcall %} Menu
+    </button>
+    <div class="dashboard-crumb min-w-0 py-1 font-medium">{% block crumb %}{% endblock %}</div>
+    <form action="/search" method="get" role="search" aria-label="Global transcript search" class="relative flex min-w-0 flex-1 items-center md:max-w-64">
+      {{ icons::search("pointer-events-none absolute left-2.5 size-4 text-secondary") }}
+      <input type="search" name="q" aria-label="Search transcripts" placeholder="Search transcripts…" enterkeyhint="search" class="input pr-3 pl-8">
+    </form>
+  </header>
+  <aside id="dashboard-menu" popover="auto" aria-label="Workspace" class="dashboard-menu bg-surface px-3 py-4 text-text">
     <div class="flex flex-col gap-5">
       <div class="flex flex-col gap-2.5 px-2">
         <span class="text-base leading-6 font-semibold tracking-[-0.01em]">Parley</span>
         {%- if let Some(guild) = shell.guild() %}
-        <button type="button" popovertarget="guild-menu" class="flex w-full items-center justify-between gap-2 rounded-control border border-border bg-bg px-2 py-1.5 text-left transition-colors duration-150 [anchor-name:--guild-switcher] hover:bg-hover">
+        <button type="button" popovertarget="guild-menu" aria-controls="guild-menu" class="flex w-full items-center justify-between gap-2 rounded-control border border-control bg-bg px-2 py-1.5 text-left [anchor-name:--guild-switcher] hover:bg-hover">
           <span class="flex min-w-0 items-center gap-2">
             <span aria-hidden="true" class="flex size-5 shrink-0 items-center justify-center rounded-mark border border-border bg-hover text-xs font-medium">{{ shell.initial() }}</span>
             <span class="sr-only">Discord server: </span>
@@ -33,12 +43,12 @@
           </span>
           {{ icons::chevrons("size-4 text-secondary") }}
         </button>
-        <div id="guild-menu" popover class="popover-menu below rounded-control border border-border bg-surface p-1 text-text [position-anchor:--guild-switcher]">
+        <div id="guild-menu" popover="auto" class="popover-menu below rounded-control border border-control bg-surface p-1 text-text [position-anchor:--guild-switcher]">
           {%- for g in shell.guilds %}
           <form method="post" action="/guild">
             <input type="hidden" name="guild" value="{{ g.id }}">
             <input type="hidden" name="next" value="{{ shell.path }}">
-            <button class="w-full truncate rounded-mark px-2 py-1.5 text-left text-secondary hover:bg-hover hover:text-text aria-[current=true]:text-text aria-[current=true]:font-medium"{% if loop.index0 == shell.current %} aria-current="true"{% endif %}>{{ g.name }}</button>
+            <button class="w-full rounded-mark px-2 py-1.5 text-left text-secondary [overflow-wrap:anywhere] hover:bg-hover hover:text-text aria-[current=true]:text-text aria-[current=true]:font-medium"{% if loop.index0 == shell.current %} aria-current="true"{% endif %}>{{ g.name }}</button>
           </form>
           {%- endfor %}
         </div>
@@ -57,28 +67,78 @@
         {%- endif %}
       </nav>
     </div>
-    <div class="border-t border-border pt-3">
-      <button type="button" popovertarget="user-menu" class="flex w-full items-center gap-2.5 rounded-control px-2.5 py-1.5 text-left font-medium text-secondary transition-colors duration-150 [anchor-name:--user-menu] hover:bg-hover hover:text-text">
+    <div class="mt-4 border-t border-border pt-3">
+      <button type="button" popovertarget="user-menu" aria-controls="user-menu" class="flex w-full items-center gap-2.5 rounded-control px-2.5 py-1.5 text-left font-medium text-secondary [anchor-name:--user-menu] hover:bg-hover hover:text-text">
         {{ icons::user() }}
-        <span class="truncate">{{ shell.user.username }}</span>
+        <span class="sr-only">Account menu: </span><span class="truncate">{{ shell.user.username }}</span>
       </button>
-      <div id="user-menu" popover class="popover-menu above rounded-control border border-border bg-surface p-1 text-text [position-anchor:--user-menu]">
-        <a href="/account" class="block rounded-mark px-2 py-1.5 text-secondary hover:bg-hover hover:text-text">{% if shell.user.is_admin %}Account &amp; Users{% else %}Account{% endif %}</a>
+      <div id="user-menu" popover="auto" class="popover-menu above rounded-control border border-control bg-surface p-1 text-text [position-anchor:--user-menu]">
+        <a href="/account"{% if shell.is_current("/account") %} aria-current="page"{% endif %} class="block rounded-mark px-2 py-1.5 text-secondary hover:bg-hover hover:text-text">{% if shell.user.is_admin %}Account &amp; Users{% else %}Account{% endif %}</a>
+        <form method="post" action="/logout">
+          <button class="w-full rounded-mark px-2 py-1.5 text-left text-secondary hover:bg-hover hover:text-text">Sign out</button>
+        </form>
       </div>
     </div>
   </aside>
-  <div class="flex min-w-0 flex-1 flex-col">
-    <header class="sticky top-0 z-20 flex h-12 items-center justify-between border-b border-border bg-bg px-6">
-      <span class="font-medium">{% block crumb %}{% endblock %}</span>
-      <form action="/search" method="get" role="search" class="relative flex items-center">
-        {{ icons::search("pointer-events-none absolute left-2.5 size-4 text-secondary") }}
-        <input type="search" name="q" aria-label="Search transcripts" placeholder="Search transcripts…" class="h-8 w-64 rounded-control border border-border bg-surface pr-3 pl-8 placeholder:text-secondary focus:border-accent">
-      </form>
-    </header>
-    <main id="main" class="mx-auto w-full max-w-[1120px] flex-1 px-6 py-7">
-      {%- block content %}{% endblock %}
-    </main>
-  </div>
+  <main id="main" tabindex="-1" class="mx-auto w-full min-w-0 max-w-[1120px] px-4 py-6 [overflow-wrap:anywhere] sm:px-6 sm:py-7">
+    {%- block content %}{% endblock %}
+  </main>
 </div>
+<script>
+{
+  const menu = document.getElementById('dashboard-menu');
+  const menuButton = document.getElementById('dashboard-menu-button');
+  const wide = matchMedia('(min-width: 48rem)');
+  function syncMenu() {
+    const focused = document.activeElement;
+    menu.toggleAttribute('popover', !wide.matches);
+    if (wide.matches && (focused === menuButton || menu.contains(focused))) {
+      (focused.getClientRects().length ? focused : menu.querySelector('button, a')).focus();
+    } else if (!wide.matches && menu.contains(focused)) {
+      menuButton.focus();
+    }
+  }
+  for (const button of document.querySelectorAll('.dashboard-layout [popovertarget]')) {
+    const panel = document.getElementById(button.getAttribute('popovertarget'));
+    panel.addEventListener('beforetoggle', event => {
+      // Nested popovers can close without restoring focus to their invoker.
+      if (event.newState === 'closed' && panel.contains(document.activeElement)) {
+        button.focus({preventScroll: true});
+      }
+    });
+  }
+  wide.addEventListener('change', syncMenu);
+  syncMenu();
+}
+</script>
+{% if shell.path == "/live" || shell.path == "/" %}
+<script>
+{
+  let timer;
+  const pad = value => String(value).padStart(2, '0');
+  function tick() {
+    const now = Date.now();
+    for (const element of document.querySelectorAll('[data-elapsed-since]')) {
+      const start = Number(element.dataset.elapsedSince);
+      if (!start) continue;
+      const seconds = Math.max(0, Math.floor((now - start) / 1000));
+      const hours = Math.floor(seconds / 3600);
+      const elapsed = (hours ? hours + ':' : '') + pad(Math.floor(seconds / 60) % 60) + ':' + pad(seconds % 60);
+      const label = (element.dataset.elapsedPrefix || '') + elapsed;
+      if (element.textContent !== label) element.textContent = label;
+    }
+  }
+  function syncTimer() {
+    clearInterval(timer);
+    if (!document.hidden) {
+      tick();
+      timer = setInterval(tick, 1000);
+    }
+  }
+  document.addEventListener('visibilitychange', syncTimer);
+  syncTimer();
+}
+</script>
+{% endif %}
 </body>
 </html>

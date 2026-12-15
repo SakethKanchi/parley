@@ -21,7 +21,7 @@
 </p>
 
 <p align="center">
-  <img src="./assets/screenshots/dashboard-dark.webp" width="820" alt="Parley dashboard with meeting counts, activity chart, top speakers, and recent meetings" />
+  <img src="./assets/screenshots/dashboard-dark.webp" width="820" alt="Parley dashboard showing a meeting's notes: summary, topics with timestamp links, decisions, action items, and talk time per speaker" />
 </p>
 
 ## Features

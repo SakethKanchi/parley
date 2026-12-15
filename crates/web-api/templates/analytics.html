@@ -1,0 +1,108 @@
+{% extends "base.html" %}
+{% import "icons.html" as icons %}
+{% import "people.html" as people %}
+{% block title %}Analytics{% endblock %}
+{% block crumb %}Analytics{% endblock %}
+{% block content %}
+<h1 class="text-[22px] leading-7 font-semibold tracking-[-0.02em]">Analytics</h1>
+{% if shell.guild().is_some() %}<p class="mt-1 text-secondary">How this server meets</p>{% endif %}
+{% if failed %}
+  <p role="alert" class="mt-8 flex items-start gap-2">{{ icons::warning("size-4 shrink-0 text-secondary") }}<span>Could not load analytics. Reload this page to try again.</span></p>
+{% else if let Some(analytics) = analytics %}
+  <dl class="mt-8 grid grid-cols-2 gap-x-4 gap-y-6 pb-7 tabular-nums lg:grid-cols-4">
+    <div class="flex flex-col">
+      <dt class="mt-1 order-2 text-secondary">Meetings <span class="text-muted">· {{ analytics.active_days }} active day{% if analytics.active_days != 1 %}s{% endif %}</span></dt>
+      <dd class="text-[28px] leading-8 font-semibold tracking-[-0.02em]">{{ analytics.total_meetings }}</dd>
+    </div>
+    <div class="flex flex-col">
+      <dt class="mt-1 order-2 text-secondary">Talk time <span class="text-muted">· {{ analytics.utterances }} utterance{% if analytics.utterances != 1 %}s{% endif %}</span></dt>
+      <dd class="text-[28px] leading-8 font-semibold tracking-[-0.02em]">{{ analytics.talk_time }}</dd>
+    </div>
+    <div class="flex flex-col">
+      <dt class="mt-1 order-2 text-secondary">Meetings per active day</dt>
+      <dd class="text-[28px] leading-8 font-semibold tracking-[-0.02em]">{{ analytics.meetings_per_day }}</dd>
+    </div>
+    <div class="flex flex-col">
+      <dt class="mt-1 order-2 text-secondary">Action items <span class="text-muted">· {{ analytics.tasks_open }} open · {{ analytics.tasks_done_percent }}% done</span></dt>
+      <dd class="text-[28px] leading-8 font-semibold tracking-[-0.02em]">{{ analytics.tasks_total }}</dd>
+    </div>
+  </dl>
+
+  <section class="border-t border-border py-7">
+    <div class="flex flex-wrap items-baseline gap-x-3">
+      <h2 class="text-[15px] font-semibold">Meetings per day</h2>
+      <p class="text-xs text-muted">Last 30 days</p>
+    </div>
+    {% if analytics.total_meetings == 0 %}<p class="mt-3 text-muted">No meetings yet.</p>{% endif %}
+    {% include "analytics/timeline.html" %}
+  </section>
+
+  <section class="border-t border-border py-7">
+    <h2 class="text-[15px] font-semibold">Talk time by person</h2>
+    {% if analytics.talk_leaders == 0 %}
+      <p class="mt-3 text-muted">No speaker data yet.</p>
+    {% else %}
+      <ol role="list" class="mt-4 space-y-3 tabular-nums">
+        {% for person in analytics.people.iter().take(*analytics.talk_leaders) %}
+        <li class="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1 max-lg:pb-1 lg:grid-cols-[minmax(8rem,1fr)_minmax(0,3fr)_minmax(12rem,auto)]">
+          <span class="wrap-anywhere">{{ person.name }}</span>
+          <svg aria-hidden="true" class="order-last h-1.5 w-full max-lg:col-span-2 lg:order-none" viewBox="0 0 100 6" preserveAspectRatio="none">
+            <rect class="fill-hover" width="100" height="6"/>
+            <rect class="fill-accent" width="{{ person.talk_percent }}" height="6"/>
+          </svg>
+          <span class="text-right text-xs text-secondary">{{ person.talk_time() }} · {{ person.talk_percent }}% <span class="text-muted">· {{ person.words }} word{% if person.words != 1 %}s{% endif %}</span></span>
+        </li>
+        {% endfor %}
+      </ol>
+      {% if !analytics.word_leaders.is_empty() %}
+      <details class="mt-5">
+        <summary class="w-fit cursor-pointer rounded-mark text-secondary hover:text-text">Words spoken</summary>
+        <ol role="list" class="mt-3 max-w-sm divide-y divide-border tabular-nums">
+          {% for i in analytics.word_leaders %}
+          {% let person = analytics.people[*i] %}
+          <li class="flex justify-between gap-4 py-2"><span class="wrap-anywhere">{{ person.name }}</span><span class="text-secondary">{{ person.words }}</span></li>
+          {% endfor %}
+        </ol>
+      </details>
+      {% endif %}
+    {% endif %}
+  </section>
+
+  <section class="border-t border-border py-7">
+    <div class="flex flex-wrap items-baseline gap-x-3">
+      <h2 id="participation-heading" class="text-[15px] font-semibold">Participation</h2>
+      <p class="text-xs text-muted tabular-nums">{{ analytics.people.len() }} {% if analytics.people.len() == 1 %}person{% else %}people{% endif %}</p>
+    </div>
+    {% if analytics.people.is_empty() %}
+      <p class="mt-3 text-muted">No participation data yet.</p>
+    {% else %}
+      <div class="mt-3 -mx-1 overflow-x-auto p-1" role="region" aria-labelledby="participation-heading" tabindex="0">
+        <table aria-labelledby="participation-heading" class="w-full min-w-md border-collapse text-right tabular-nums">
+          <thead class="border-b border-border text-xs text-secondary">
+            <tr>
+              <th scope="col" class="py-2.5 text-left font-medium">Person</th>
+              <th scope="col" class="py-2.5 pl-3 font-medium">Meetings attended</th>
+              <th scope="col" class="py-2.5 pl-3 font-medium">Talk time</th>
+              <th scope="col" class="py-2.5 pl-3 font-medium">Words spoken</th>
+              <th scope="col" class="py-2.5 pl-3 font-medium">Action items done</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-border">
+            {% for person in analytics.people %}
+            <tr>
+              <th scope="row" class="py-2.5 text-left font-medium"><span class="inline-flex items-center gap-2.5">{{ people::avatar(person.name) }}<span class="wrap-anywhere">{{ person.name }}</span></span></th>
+              <td class="py-2.5 pl-3">{{ person.meetings }}</td>
+              <td class="py-2.5 pl-3 whitespace-nowrap text-secondary">{{ person.talk_time() }}</td>
+              <td class="py-2.5 pl-3 text-secondary">{{ person.words }}</td>
+              <td class="py-2.5 pl-3 whitespace-nowrap">{{ person.tasks_done }} / {{ person.tasks_total }}</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% endif %}
+  </section>
+{% else %}
+  {% include "_no_discord_server.html" %}
+{% endif %}
+{% endblock %}

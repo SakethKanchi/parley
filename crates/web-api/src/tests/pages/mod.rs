@@ -1,6 +1,7 @@
 //! Route tests for the server-rendered dashboard. One file per page; shared setup lives here.
 
 mod action_items;
+mod analytics;
 mod auth;
 mod live;
 mod meeting;

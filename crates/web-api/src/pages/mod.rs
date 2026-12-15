@@ -4,6 +4,7 @@
 //! `/login` and users who must replace a seeded password to `/password`.
 
 mod action_items;
+mod analytics;
 mod assets;
 mod auth;
 mod format;
@@ -48,6 +49,7 @@ pub(crate) fn routes() -> Router<AppState> {
         .merge(live::routes())
         .merge(action_items::routes())
         .merge(search::routes())
+        .merge(analytics::routes())
         .merge(todos::routes())
         .layer(middleware::from_fn(request::same_origin))
 }

@@ -539,8 +539,7 @@ async fn settings_rejects_replacing_and_clearing_application_id_together() {
 
 #[tokio::test]
 async fn settings_keeps_instance_settings_available_without_a_server() {
-    let mut state = state().await;
-    state.dashboard_next = true;
+    let state = state().await;
     let admin = Client::changed_admin(&state);
     let page = admin.get("/settings").await;
     assert_eq!(page.status, 200);

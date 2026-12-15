@@ -113,44 +113,6 @@ async fn start_web_server_rejects_when_every_fallback_port_is_taken() {
 }
 
 #[tokio::test]
-async fn serves_dashboard_assets_and_spa_deep_links() {
-    let state = state().await;
-    let absent = Client::new(&state);
-    fs::create_dir_all(state.dist.join("assets")).unwrap();
-    fs::write(state.dist.join("index.html"), "<title>Dashboard</title>").unwrap();
-    fs::write(state.dist.join("assets/dashboard.js"), "export {};").unwrap();
-    assert_eq!(absent.get("/meetings/1").await.status, 404);
-    let client = Client::changed_admin(&state);
-    assert_eq!(client.get("/assets/dashboard.js").await.text, "export {};");
-    assert_eq!(
-        client.get("/meetings/1").await.text,
-        "<title>Dashboard</title>"
-    );
-    let head = client.send("HEAD", "/meetings/1", None).await;
-    assert_eq!(head.status, 200);
-    assert!(head.text.is_empty());
-    assert_eq!(client.get("/api/missing").await.status, 404);
-    assert_eq!(client.get("/api-legacy/missing").await.status, 404);
-
-    let built_dist = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../web/dist");
-    if built_dist.is_dir() {
-        let mut built = state;
-        built.dist = built_dist;
-        let client = Client::new(&built);
-        let index = fs::read_to_string(built.dist.join("index.html")).unwrap();
-        assert_eq!(client.get("/").await.text, index);
-        assert_eq!(client.get("/meetings/1").await.text, index);
-        for asset in fs::read_dir(built.dist.join("assets")).unwrap() {
-            let asset = asset.unwrap();
-            let url = format!("/assets/{}", asset.file_name().to_str().unwrap());
-            let response = client.get(&url).await;
-            assert_eq!(response.status, 200);
-            assert_eq!(response.text.as_bytes(), fs::read(asset.path()).unwrap());
-        }
-    }
-}
-
-#[tokio::test]
 async fn proxy_walks_trusted_hops_and_ignores_spoofed_proto_from_untrusted_peers() {
     let state = state()
         .await

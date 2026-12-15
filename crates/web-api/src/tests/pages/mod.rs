@@ -16,10 +16,9 @@ use super::*;
 
 const FORM: (&str, &str) = ("content-type", "application/x-www-form-urlencoded");
 
-/// A state with the dashboard switched on and two named servers.
+/// A state with two named servers.
 async fn dashboard() -> AppState {
-    let mut state = state().await;
-    state.dashboard_next = true;
+    let state = state().await;
     state.store.upsert_guild("g1", Some("Avengers")).unwrap();
     state.store.upsert_guild("g2", Some("Defenders")).unwrap();
     state

@@ -1,13 +1,6 @@
 use super::*;
 
 #[tokio::test]
-async fn dashboard_pages_stay_off_without_the_flag() {
-    let state = state().await;
-    let res = Client::changed_admin(&state).get("/").await;
-    assert_eq!(res.status, 404);
-}
-
-#[tokio::test]
 async fn signed_out_dashboard_page_redirects_to_login() {
     let state = dashboard().await;
     let res = Client::new(&state).get("/").await;
@@ -94,8 +87,6 @@ async fn dashboard_shell_offers_a_mobile_navigation_control() {
 #[tokio::test]
 async fn dashboard_unknown_paths_return_the_signed_in_not_found_page() {
     let state = dashboard().await;
-    std::fs::create_dir_all(&state.dist).unwrap();
-    std::fs::write(state.dist.join("index.html"), "Legacy dashboard").unwrap();
     let page = Client::changed_admin(&state).get("/reports/missing").await;
     assert_eq!(page.status, 404);
     assert_eq!(
@@ -107,7 +98,6 @@ async fn dashboard_unknown_paths_return_the_signed_in_not_found_page() {
     assert!(page.text.contains("/reports/missing"));
     assert_eq!(page.headers[header::CACHE_CONTROL], "no-store");
     assert!(page.text.contains(r#"<nav aria-label="Primary""#));
-    assert!(!page.text.contains("Legacy dashboard"));
 }
 
 #[tokio::test]

@@ -219,8 +219,7 @@ async fn search_shows_empty_and_no_server_states() {
     assert!(res.text.contains("0 results"));
     assert!(res.text.contains("No matching transcript lines"));
 
-    let mut state = super::state().await;
-    state.dashboard_next = true;
+    let state = super::state().await;
     let res = Client::changed_admin(&state).get("/search?q=orbital").await;
     assert_eq!(res.status, 200);
     assert!(res.text.contains(">No Discord server yet</h2>"));

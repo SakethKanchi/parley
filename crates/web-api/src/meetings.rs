@@ -764,7 +764,7 @@ impl Drop for ApiMerge<'_> {
 async fn merge_recordings(state: AppState, id: i64, sources: Vec<Result<i64>>) -> Result<Vec<i64>> {
     let runtime = tokio::runtime::Handle::current();
     pipeline_task(move || {
-        let _running = state.dashboard_next.then(|| ApiMerge::begin(&state, id));
+        let _running = ApiMerge::begin(&state, id);
         let merged = merge_transcripts(&state, id, sources, false)?;
         let result = runtime.block_on(merged.regenerate(&state.store, &state.data_dir, id));
         if result.is_ok() {

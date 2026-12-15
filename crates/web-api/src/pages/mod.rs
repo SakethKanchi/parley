@@ -1,4 +1,4 @@
-//! Server-rendered dashboard pages, served when `PARLEY_DASHBOARD=next`.
+//! Server-rendered dashboard pages.
 //!
 //! Every page handler takes a [`Shell`]: the extractor sends signed-out visitors to
 //! `/login` and users who must replace a seeded password to `/password`.

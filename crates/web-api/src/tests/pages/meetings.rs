@@ -450,8 +450,7 @@ async fn malformed_htmx_channel_filter_returns_an_inline_error() {
 
 #[tokio::test]
 async fn empty_states_distinguish_no_server_no_history_and_no_channel_matches() {
-    let mut no_servers = state().await;
-    no_servers.dashboard_next = true;
+    let no_servers = state().await;
     let admin = Client::changed_admin(&no_servers);
     let reader = member(&no_servers, "reader", "password", false);
     let reader = Client::new(&no_servers).member(&no_servers, reader);

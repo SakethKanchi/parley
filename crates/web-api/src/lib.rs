@@ -16,8 +16,7 @@ use std::{
 
 use axum::{
     Json, Router,
-    extract::Request,
-    http::{Method, StatusCode},
+    http::StatusCode,
     middleware,
     response::{IntoResponse, Response},
 };
@@ -25,8 +24,6 @@ use serde_json::{Value, json};
 use store::{Store, secrets::Settings};
 use stt_client::SttEnv;
 use tokio::{net::TcpListener, task::JoinHandle};
-use tower::ServiceExt;
-use tower_http::services::{ServeDir, ServeFile};
 
 pub use control::{BotControl, Channel, LiveMeeting, SidecarControl, VoiceMember};
 
@@ -74,9 +71,6 @@ pub struct AppState {
     pub sidecar: Option<Arc<dyn SidecarControl>>,
     pub data_dir: PathBuf,
     pub env_file: PathBuf,
-    pub dist: PathBuf,
-    /// `PARLEY_DASHBOARD=next` serves the server-rendered dashboard instead of the React build.
-    pub dashboard_next: bool,
     proxy: request::TrustedProxy,
     login_limiter: Arc<Mutex<auth::LoginLimiter>>,
     auth_writes: Arc<Mutex<()>>,
@@ -110,8 +104,6 @@ impl AppState {
             sidecar: None,
             data_dir,
             env_file,
-            dist: PathBuf::from("web/dist"),
-            dashboard_next: std::env::var("PARLEY_DASHBOARD").is_ok_and(|v| v == "next"),
             proxy,
             login_limiter: Arc::default(),
             auth_writes: Arc::default(),
@@ -160,33 +152,12 @@ pub fn router(state: AppState) -> Router {
         .fallback(auth::api_missing)
         .method_not_allowed_fallback(auth::api_missing)
         .layer(middleware::from_fn(request::same_origin));
-    let mut app = Router::new().nest("/api", api);
-    if state.dashboard_next {
-        app = app.merge(pages::routes()).fallback(pages::not_found);
-    } else if state.dist.exists() {
-        let dist = state.dist.clone();
-        app = app.fallback(move |req| static_file(dist, req));
-    }
-    app.with_state(state.clone())
+    Router::new()
+        .nest("/api", api)
+        .merge(pages::routes())
+        .fallback(pages::not_found)
+        .with_state(state.clone())
         .layer(middleware::from_fn_with_state(state, request::prepare))
-}
-
-async fn static_file(dist: PathBuf, req: Request) -> Response {
-    let files = ServeDir::new(&dist);
-    // Express may serve an actual file at /api*, but that prefix never gets the SPA.
-    if !matches!(*req.method(), Method::GET | Method::HEAD) {
-        return StatusCode::NOT_FOUND.into_response();
-    }
-    if req.uri().path().starts_with("/api") {
-        files.oneshot(req).await.unwrap().into_response()
-    } else {
-        files
-            .fallback(ServeFile::new(dist.join("index.html")))
-            .oneshot(req)
-            .await
-            .unwrap()
-            .into_response()
-    }
 }
 
 pub async fn serve(

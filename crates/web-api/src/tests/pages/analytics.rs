@@ -222,8 +222,7 @@ async fn talk_time_and_words_rank_their_own_top_eight() {
 
 #[tokio::test]
 async fn analytics_distinguishes_no_server_no_meetings_and_no_speakers() {
-    let mut empty = state().await;
-    empty.dashboard_next = true;
+    let empty = state().await;
     let res = Client::changed_admin(&empty).get("/analytics").await;
     assert_eq!(res.status, 200);
     assert!(res.text.contains(">No Discord server yet</h2>"));

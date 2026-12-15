@@ -587,8 +587,7 @@ async fn action_item_writes_cannot_target_another_server_or_an_outdated_server_s
 
 #[tokio::test]
 async fn distinguishes_no_server_no_open_tasks_and_no_action_items() {
-    let mut no_server = state().await;
-    no_server.dashboard_next = true;
+    let no_server = state().await;
     let client = Client::changed_admin(&no_server);
     assert!(
         client

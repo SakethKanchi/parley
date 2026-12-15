@@ -3,6 +3,7 @@
 //! Every page handler takes a [`Shell`]: the extractor sends signed-out visitors to
 //! `/login` and users who must replace a seeded password to `/password`.
 
+mod account;
 mod action_items;
 mod analytics;
 mod assets;
@@ -52,6 +53,7 @@ pub(crate) fn routes() -> Router<AppState> {
         .merge(search::routes())
         .merge(analytics::routes())
         .merge(settings::routes())
+        .merge(account::routes())
         .merge(todos::routes())
         .layer(middleware::from_fn(request::same_origin))
 }

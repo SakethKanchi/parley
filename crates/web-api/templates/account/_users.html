@@ -1,0 +1,37 @@
+{% import "account/_feedback.html" as feedback %}
+{% import "people.html" as people %}
+<section id="users" class="mt-8 scroll-mt-16 border-t border-border pt-5">
+  <div class="flex flex-wrap items-center justify-between gap-3">
+    <h2 id="users-heading" class="text-[15px] font-semibold">Users <span class="ml-2 text-xs font-normal text-muted">Admins only</span></h2>
+    {% if !panel.adding() %}<a class="btn" href="/account?manage=add#add-user">Add user</a>{% endif %}
+  </div>
+  {% if let Some(saved) = panel.view.saved %}<div class="mt-3">{{ feedback::success(saved.message(), panel.fragment) }}</div>{% endif %}
+  {% if panel.adding() %}
+    {% include "account/_add.html" %}
+  {% else if let Some(error) = panel.general_error() %}
+    <div class="mt-3">{{ feedback::error(error.message(), "users-error", panel.fragment) }}</div>
+  {% endif %}
+  {% if let Ok(users) = panel.list %}
+    {% if users.is_empty() %}
+      <p class="mt-4 text-muted">No dashboard users yet.</p>
+    {% else %}
+    <table aria-labelledby="users-heading" class="mt-4 w-full text-left max-sm:[&_:is(th,td):not(:last-child)]:pr-2">
+      <thead class="border-b border-border text-xs whitespace-nowrap text-secondary">
+        <tr>
+          <th scope="col" class="py-2.5 pr-4 font-medium">Username</th>
+          <th scope="col" class="py-2.5 pr-4 font-medium">Email</th>
+          <th scope="col" class="py-2.5 pr-4 font-medium">Role</th>
+          <th scope="col" class="py-2.5 text-right font-medium">Actions</th>
+        </tr>
+      </thead>
+      <tbody class="max-sm:[&_th>span]:block max-sm:[&_th_[aria-hidden]]:mr-1.5 max-sm:[&_th_.text-muted]:ml-1 max-sm:[&_th_.text-muted]:whitespace-nowrap max-sm:[&_td:nth-child(2)]:min-w-0 max-sm:[&_td:nth-child(4)>div]:flex-col max-sm:[&_td:nth-child(4)>div]:items-end">
+        {% for user in users %}
+          {% include "account/_row.html" %}
+        {% endfor %}
+      </tbody>
+    </table>
+    {% endif %}
+  {% else %}
+    <div class="mt-4">{{ feedback::error("Could not load users. Reload to try again.", "users-load-error", panel.fragment && panel.error.is_none() && panel.view.saved.is_none()) }}</div>
+  {% endif %}
+</section>

@@ -29,7 +29,7 @@ Precise, reliable, unobtrusive. The tool disappears into the task.
 2. Information density over whitespace theater — compact tables and lists beat airy card grids.
 3. One consistent component vocabulary — same buttons, same form controls, same affordances everywhere.
 4. State-rich feedback — every action has a visible loading, error, and success state.
-5. Dark by default, light when needed — the dark mode is the primary experience; light mode is an equally polished alternative.
+5. Dark only for now — colors live in CSS variables, so a light theme can come later without touching templates.
 
 ## Accessibility & Inclusion
 

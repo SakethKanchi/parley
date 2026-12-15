@@ -4,7 +4,7 @@
 
 <p align="center">
   <b>Parley</b> records Discord voice meetings, transcribes each speaker on your own machine,
-  and posts structured AI notes to a thread.
+  and posts structured AI notes to a thread. It runs as one small Rust binary.
 </p>
 
 <p align="center">
@@ -24,14 +24,57 @@
   <img src="./assets/screenshots/dashboard-dark.webp" width="820" alt="Parley dashboard showing a meeting's notes: summary, topics with timestamp links, decisions, action items, and talk time per speaker" />
 </p>
 
+## Parley 3.0: rewritten in Rust
+
+Parley 2.x was a Node bot with a React dashboard. Parley 3.0 is a Rust binary that serves its own dashboard as server-rendered pages. It reads the same database, so upgrading keeps every meeting and setting.
+
+| | 2.x (Node) | 3.0 (Rust) | Change |
+|---|---:|---:|---:|
+| Docker image | 314 MB | 129 MB | 2.4× smaller |
+| Runtime to ship | Node 24 (127 MB) + app (36 MB) | one binary (41 MB) | 4× smaller |
+| Memory at idle | 94 MB | 17 MB | 5.5× less |
+| Memory after 4,000 dashboard requests | 164 MB | 63 MB | 2.6× less |
+| Start to first API response | 421 ms | 199 ms | 2.1× faster |
+| Meetings page shows content, first visit | 102 ms | 20 ms | 5× faster |
+| Same, on a throttled phone profile | 2.8 s | 0.72 s | 3.9× faster |
+| JavaScript sent to the browser | 290 KB | 43 KB | 85% less |
+
+Connected to Discord, idle memory went from 116 MB to 22 MB. Over a 30-minute recording with repeated rejoins, the Rust bot peaked at 43 MB.
+
+<details>
+<summary>How these numbers were measured</summary>
+
+- Measured on 2026-12-15 on one laptop (Intel i7-13700HX, 16 GB RAM, Linux) with Podman.
+- Images: 2.x is the last Node commit on `master` (`ba13db8`) on `node:24-bookworm-slim`; 3.0 is `0ab0aa8` on `debian:bookworm-slim`. Each was built from its own Dockerfile.
+- Each container started with the same seeded demo database and no Discord connection. Memory is the resident set size (RSS) of the main process: idle after 30 seconds (median of 3 runs), and after 4,000 requests to the meetings API from 32 concurrent clients.
+- Startup is the median of 7 runs, from `podman run` to the first `/api/auth/me` response, so it includes container start.
+- Page timing is the median of 5 cold-cache loads in headless Chromium, until the first meeting title is in the page. The phone profile adds 150 ms latency, 1.6 Mbps download and a 4× CPU slowdown.
+- The Discord-connected and recording figures come from the voice end-to-end suite (`npm run e2e:voice -- --runtime rust`) on the release binary.
+- API responses take under 1 ms at the median on both runtimes, so the gain there is memory, not response time. The first visit downloads 486 KB against 394 KB because 3.0 serves its own Inter font; the browser caches it after that.
+
+</details>
+
+Local transcription also got faster in 3.0. The faster-whisper sidecar reads Parley's WAV files directly, skips word alignment, and detects each speaker's language once instead of on every clip. On short meeting clips with the `small` model, that cut the time per clip from 2.0 s to 0.85 s on CPU and from 168 ms to 120 ms on GPU, with the same transcript text.
+
 ## Features
 
 - **Exact speaker attribution.** Discord sends one audio stream per user, so every line is tagged with the right person. No diarization guesswork.
 - **Structured notes.** TL;DR, topics, decisions, open questions, and action items per person, plus talk-time stats.
 - **Local or cloud transcription.** A faster-whisper sidecar runs offline and uses your NVIDIA GPU when present. Or use an OpenAI-compatible transcription API.
 - **Any summarizer.** Gemini (default), OpenAI-compatible APIs, OpenCode Zen, OpenRouter, or fully offline Ollama, with an optional fallback provider.
-- **Web dashboard.** Browse meetings, edit action items, search transcripts, see analytics, and configure everything in the browser.
+- **Web dashboard.** Browse meetings and transcripts, ask questions about a meeting, edit action items, search, see analytics, and configure everything in the browser. Pages work on a phone and without JavaScript.
 - **Hands-off.** Joins when 2+ people talk, leaves when the room empties, records several channels at once, and retries failed meetings with one click.
+
+<table>
+  <tr>
+    <td><img src="./assets/screenshots/meetings.webp" alt="Meetings list grouped by day with channel filters, attendees, action item counts and durations" /></td>
+    <td><img src="./assets/screenshots/search.webp" alt="Transcript search with highlighted matches grouped by meeting" /></td>
+  </tr>
+  <tr>
+    <td><img src="./assets/screenshots/action-items.webp" alt="Action items filtered by person, with links to the meeting each one came from" /></td>
+    <td><img src="./assets/screenshots/analytics.webp" alt="Analytics with meeting counts, meetings per day and talk time by person" /></td>
+  </tr>
+</table>
 
 ## Quick start (Docker)
 
@@ -64,7 +107,7 @@ If the sidecar is already running, remove it with `docker compose rm --stop --fo
 
 ## Run without Docker
 
-The prebuilt release includes the Rust bot and dashboard for x86-64 Linux. On Debian bookworm, install `ca-certificates` and `libopus0`. Clone the matching release tag and download `parley-x86_64-unknown-linux-gnu.tar.gz` from its release page. [GitHub releases](https://github.com/SakethKanchi/parley/releases)
+The prebuilt release is one binary for x86-64 Linux, with the dashboard built in. On Debian bookworm, install `ca-certificates` and `libopus0`. Clone the matching release tag and download `parley-x86_64-unknown-linux-gnu.tar.gz` from its release page. [GitHub releases](https://github.com/SakethKanchi/parley/releases)
 
 ```bash
 git clone --branch v3.0.0 https://github.com/SakethKanchi/parley.git
@@ -85,7 +128,7 @@ cd ..
 
 Run `./parley` from the repository root so it can find the sidecar. Set the same working directory in your process manager. Set `WEB_UI=0` for headless operation. Parley starts the managed sidecar when it needs to transcribe and stops it after 10 idle minutes by default.
 
-To build from source, use Rust 1.89 or newer, a C toolchain, `pkg-config`, and Opus development headers (`libopus-dev` on Debian). The dashboard is built into the binary. On low-memory hosts, set `CARGO_BUILD_JOBS=2`.
+To build from source, use Rust 1.89 or newer, a C toolchain, `pkg-config`, and Opus development headers (`libopus-dev` on Debian). On low-memory hosts, set `CARGO_BUILD_JOBS=2`.
 
 ```bash
 cargo build --release --locked -p parley
@@ -106,7 +149,7 @@ For a prebuilt install, stop Parley, fetch tags with `git fetch --tags`, and swi
 
 ### Upgrading from 2.x (Node)
 
-Parley 3.0 replaces the Node bot with a Rust binary. It reads the same SQLite database, audio, and `.env`, so your meetings and settings carry over. Back up the `parley-data` volume or your `DATA_DIR` first.
+Parley 3.0 reads the same SQLite database, audio, and `.env` as 2.x, so your meetings and settings carry over. Back up the `parley-data` volume or your `DATA_DIR` first.
 
 For Docker, run these from the same directory as before. Compose then reuses the same project and data volume.
 
@@ -192,9 +235,9 @@ npm test                                  # tooling and voice harness tests
 
 The sidecar's `requirements.txt` files are hash-locked. Edit `requirements.in`, `requirements-gpu.in`, or `requirements-dev.in`, then rerun the `uv pip compile` command in the lockfile's header.
 
-`crates/parley` assembles the runtime. `discord-bot` and `voice-capture` handle Discord and recording. `pipeline`, `stt-client`, and `summarizers` process audio and generate notes. `store` manages SQLite and FTS5, `delivery` posts notes, and `web-api` serves the JSON API and the server-rendered dashboard. `stt_sidecar/` holds the Python service, and Rust parity tests use frozen fixtures under each crate.
+`crates/parley` assembles the runtime. `discord-bot` and `voice-capture` handle Discord and recording. `pipeline`, `stt-client`, and `summarizers` process audio and generate notes. `store` manages SQLite and FTS5, `delivery` posts notes, and `web-api` serves the JSON API and the dashboard pages (Askama templates, htmx and Tailwind, embedded in the binary). `stt_sidecar/` holds the Python service, and Rust parity tests use frozen fixtures under each crate.
 
-For a local dashboard demo, build Parley, then seed the sample meetings. Run the binary from `demo/` so it loads the demo settings. Without Discord credentials the dashboard opens first-run setup; enter placeholder credentials there to reach the sample meetings.
+For a local dashboard demo, build Parley, then seed the sample meetings the screenshots use. Run the binary from `demo/` so it loads the demo settings. Without Discord credentials the dashboard opens first-run setup; enter placeholder credentials there to reach the sample meetings.
 
 ```sh
 node scripts/seed-demo-db.mjs

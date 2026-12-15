@@ -59,6 +59,7 @@ const meetings = [
       ['PixelPaladin', 'Agreed. We ship solo Friday and co-op lands as a week-1 patch.'],
     ],
     notes: {
+      title: 'Launch go/no-go: solo ships Friday',
       tldr: 'Pixelforge ships solo mode this Friday. Co-op is cut from launch and moves to a week-1 patch after a level-3 desync. The trailer goes live Wednesday.',
       topics: [
         { title: 'Launch readiness', points: ['Main build is green with the frame-pacing fix merged.', 'Save-corruption bug is resolved and verified.'] },
@@ -90,6 +91,7 @@ const meetings = [
       ['ByteBard', 'Understood. I will profile the rollback on the Steam Deck build.'],
     ],
     notes: {
+      title: 'Standup: rollback netcode lands',
       tldr: 'Netcode rollback ships today and noticeably cuts latency. Boss arena art is in and needs a lighting pass kept within the frozen scope.',
       topics: [
         { title: 'Netcode', points: ['Rollback networking lands today.', 'Latency is materially improved in testing.'] },
@@ -116,6 +118,7 @@ const meetings = [
       ['PixelPaladin', 'Agreed. Let us make the perf gate a hard CI check.'],
     ],
     notes: {
+      title: 'Sprint retro after the demo weekend',
       tldr: 'Sprint retro: the demo weekend set a wishlist record, QA caught an input-lag regression early, and the team will make the nightly perf budget a hard CI gate.',
       topics: [
         { title: 'Wins', points: ['Demo weekend set a wishlist record.', 'QA caught an input-lag regression pre-ship.'] },
@@ -142,6 +145,7 @@ const meetings = [
       ['PixelPaladin', 'Ship it after launch, it is a v1.1 polish item.'],
     ],
     notes: {
+      title: 'HUD redesign review',
       tldr: 'HUD redesign declutters the screen and moves the minimap to the corner. It is approved as a post-launch v1.1 polish item.',
       topics: [{ title: 'HUD', points: ['Minimap moves to the corner.', 'Less clutter for streamer capture.'] }],
       decisions: ['HUD redesign ships in v1.1, not at launch.'],
@@ -164,6 +168,7 @@ const meetings = [
       ['PixelPaladin', 'Great. Lock the RC and start the cert checklist.'],
     ],
     notes: {
+      title: 'Standup: release candidate locked',
       tldr: 'Release candidate crash rate is down to 0.2 percent and the audio mixer leak is patched. The team locks the RC and begins the cert checklist.',
       topics: [{ title: 'Stability', points: ['Crash rate at 0.2% on the RC.', 'Audio mixer memory leak patched.'] }],
       decisions: ['Lock the release candidate.', 'Begin the certification checklist.'],
@@ -187,6 +192,7 @@ const meetings = [
       ['RespawnRita', 'I will smoke-test the day-one patch end to end.'],
     ],
     notes: {
+      title: 'Day-one patch and the press embargo',
       tldr: 'Press embargo lifts on launch morning, so the day-one patch must clear cert by Tuesday. The patch is scoped to the co-op flag plus two crash fixes.',
       topics: [
         { title: 'PR', points: ['Embargo lifts launch morning.'] },

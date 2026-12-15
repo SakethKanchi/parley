@@ -1,0 +1,76 @@
+{% import "icons.html" as icons %}
+{% macro heading(id, title, description) %}
+<header class="mb-2">
+  <h2 id="{{ id }}-title" class="text-[15px] leading-5 font-semibold">{{ title }}</h2>
+  <p class="mt-1 text-secondary">{{ description }}</p>
+</header>
+{% endmacro %}
+{% macro jump(id, title, current) %}
+<a href="#{{ id }}"{% if id == current %} aria-current="location"{% endif %} class="rounded-control px-2.5 py-1.5 text-secondary hover:bg-hover hover:text-text aria-[current=location]:bg-hover aria-[current=location]:font-medium aria-[current=location]:text-text lg:w-full">{{ title }}</a>
+{% endmacro %}
+{% macro warning(message) %}
+<p class="flex items-start gap-2 py-2 text-text" role="alert">{{ icons::warning("size-4 shrink-0") }} <span>{{ message }}</span></p>
+{% endmacro %}
+{% macro feedback(view, section) %}
+  {% let message = view.message(section) %}
+  {% if !message.is_empty() %}
+    {% if view.feedback.error %}{{ warning(message) }}
+    {% else %}<p class="py-2 text-secondary" role="status">{{ message }}</p>{% endif %}
+  {% endif %}
+{% endmacro %}
+{% macro form(id, route, section) %}
+method="post" action="/settings/{{ route }}" id="{{ id }}"
+hx-post="/settings/{{ route }}" hx-target="#{{ section }}" hx-swap="outerHTML" hx-disable="#{{ id }} button[type=submit]"
+{% endmacro %}
+{% macro row() %}
+<div class="grid gap-x-4 gap-y-2 border-b border-border py-3 min-[1080px]:grid-cols-[minmax(0,1fr)_minmax(0,18rem)] min-[1080px]:items-start">
+  {{ caller() }}
+</div>
+{% endmacro %}
+{% macro label(id, name, hint) %}
+<div>
+  <label class="field-label mb-0.5" id="{{ id }}-label" for="{{ id }}">{{ name }}</label>
+  {% if !hint.is_empty() %}<p id="{{ id }}-hint" class="text-muted">{{ hint }}</p>{% endif %}
+</div>
+{% endmacro %}
+{% macro pending(message) %}
+<span role="status" class="hidden text-muted group-[.htmx-request]:inline">{{ message }}</span>
+{% endmacro %}
+{% macro save(label) %}
+<div class="flex flex-wrap items-center gap-3 pt-3">
+  <button type="submit" class="btn btn-primary">{{ label }}</button>
+  {{ pending("Saving…") }}
+</div>
+{% endmacro %}
+{% macro language(id, name, value, first_value, first_label) %}
+<select class="input" id="{{ id }}" name="{{ name }}" aria-describedby="{{ id }}-hint">
+  <option value="{{ first_value }}"{% if value == first_value %} selected{% endif %}>{{ first_label }}</option>
+  {% for language in summarizers::LANGUAGES %}
+  <option value="{{ language.code }}"{% if value == language.code %} selected{% endif %}>{{ language.name }}</option>
+  {% endfor %}
+</select>
+{% endmacro %}
+{% macro secret_toggle(id, label) %}
+<button class="btn aria-pressed:bg-hover" type="button" data-secret-toggle="{{ id }}" aria-controls="{{ id }}" aria-pressed="false" aria-label="{{ label }}" hidden>Show</button>
+{% endmacro %}
+{% macro key_input(id) %}
+<div class="flex items-center gap-2">
+  <input class="input" type="password" name="key" id="{{ id }}" autocomplete="new-password" spellcheck="false" required>
+  {{ secret_toggle(id, "Show API key") }}
+</div>
+{% endmacro %}
+{% macro staged_key(config, section, provider, field) %}
+  <form {{ form("staged-key", section, section) }} class="group space-y-2 border-b border-border py-3">
+    <input type="hidden" name="guild" value="{{ config.guild_id }}">
+    <input type="hidden" name="{{ field }}" value="{{ provider }}">
+    <input type="hidden" name="action" value="provider-key">
+    <label for="staged-key-value" class="field-label">Add {{ crate::pages::settings::provider_name(provider) }} API key</label>
+    <p class="text-secondary">Save a key to use this provider. Other edits are not applied.</p>
+    {{ key_input("staged-key-value") }}
+    <div class="flex flex-wrap items-center gap-2">
+      <button class="btn btn-primary" type="submit">Save key and switch provider</button>
+      <a class="btn" href="/settings#{{ section }}">Cancel</a>
+      {{ pending("Saving…") }}
+    </div>
+  </form>
+{% endmacro %}

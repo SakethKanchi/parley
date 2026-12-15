@@ -1,0 +1,71 @@
+{% import "settings/_controls.html" as controls %}
+{% macro model(id, name, select, value, provider) %}
+<model-picker class="relative block min-w-0" data-provider-select="{{ select }}">
+  <input class="input" id="{{ id }}" name="{{ name }}" list="{{ id }}-known" value="{{ value }}" placeholder="Provider default" autocomplete="off" spellcheck="false" aria-describedby="{{ id }}-hint">
+  <datalist id="{{ id }}-known">
+    {% for model in crate::pages::settings::known_models(provider) %}<option value="{{ model }}"></option>{% endfor %}
+  </datalist>
+  <ul id="{{ id }}-choices" class="absolute top-full z-10 mt-1 max-h-72 w-full overflow-auto rounded-control border border-control bg-surface p-1" role="listbox" aria-labelledby="{{ id }}-label" hidden></ul>
+  <template><li role="option" class="cursor-pointer break-all rounded-mark px-2.5 py-1.5 hover:bg-hover aria-selected:bg-hover aria-selected:text-accent"></li></template>
+  <p data-model-status role="status" class="mt-1 text-muted" hidden></p>
+  <button type="button" data-model-refresh class="mt-1 rounded-mark text-accent hover:underline" hidden>Refresh model list</button>
+</model-picker>
+{% endmacro %}
+<section id="notes" class="scroll-mt-16" aria-labelledby="notes-title">
+  {{ controls::heading("notes", "Notes", "Choose how transcripts become structured meeting notes.") }}
+  {{ controls::feedback(view, "notes") }}
+  {% if let Some(provider) = view.stage("notes") %}
+    {{ controls::staged_key(config, "notes", provider, "provider") }}
+  {% endif %}
+  {% let primary = config.summarizer_provider.as_deref().unwrap_or("gemini") %}
+  {% let fallback = config.summarizer_fallback_provider.as_deref().unwrap_or("") %}
+  <form {{ controls::form("notes-settings", "notes", "notes") }} class="group" data-notes-form>
+    <input type="hidden" name="guild" value="{{ config.guild_id }}">
+    {% call controls::row() %}
+      {{ controls::label("notes-provider", "Provider", "The primary provider for meeting notes.") }}
+      <select class="input" id="notes-provider" name="provider" aria-describedby="notes-provider-hint">
+        {% for item in view.sys.providers %}
+        {% let label = crate::pages::settings::provider_name(item.provider) %}
+        <option value="{{ item.provider }}" data-label="{{ label }}" data-default="{{ crate::pages::settings::default_model(item.provider).unwrap_or("") }}"{% if primary == item.provider %} selected{% endif %}>{{ label }}{% if !item.ok %} (not configured){% endif %}</option>
+        {% endfor %}
+      </select>
+    {% endcall %}
+    {% call controls::row() %}
+      {{ controls::label("notes-model", "Model", "Search the provider’s catalog or enter a model ID.") }}
+      {{ model("notes-model", "model", "notes-provider", config.summarizer_model.as_deref().unwrap_or(""), primary) }}
+    {% endcall %}
+    {% call controls::row() %}
+      {{ controls::label("fallback-provider", "Fallback provider", "Used only when the primary provider fails.") }}
+      <select class="input" id="fallback-provider" name="fallbackProvider" aria-describedby="fallback-provider-hint">
+        <option value="none"{% if fallback.is_empty() %} selected{% endif %}>None</option>
+        {% for item in view.sys.providers %}
+          {% let label = crate::pages::settings::provider_name(item.provider) %}
+          <option value="{{ item.provider }}" data-label="{{ label }}" data-default="{{ crate::pages::settings::default_model(item.provider).unwrap_or("") }}"{% if fallback == item.provider %} selected{% else if !item.ok %} disabled hidden{% else if primary == item.provider %} disabled{% endif %}>{{ label }}{% if !item.ok %} (not configured){% endif %}</option>
+        {% endfor %}
+      </select>
+    {% endcall %}
+    <div data-fallback-model>
+      {% call controls::row() %}
+        {{ controls::label("fallback-model", "Fallback model", "Choose a fallback provider before setting its model.") }}
+        {{ model("fallback-model", "fallbackModel", "fallback-provider", config.summarizer_fallback_model.as_deref().unwrap_or(""), fallback) }}
+      {% endcall %}
+    </div>
+    {% call controls::row() %}
+      {{ controls::label("summary-language", "Summary language", "Language for notes and action items.") }}
+      {{ controls::language("summary-language", "summary_language", config.summary_language.as_deref().unwrap_or("en"), "match", "Match transcription") }}
+    {% endcall %}
+    {{ controls::save("Save notes settings") }}
+  </form>
+  <form {{ controls::form("prompt-settings", "notes", "notes") }} class="group mt-5 space-y-2 border-t border-border pt-3">
+    <input type="hidden" name="guild" value="{{ config.guild_id }}">
+    <label class="field-label mb-0.5" for="summary-prompt">Summary prompt</label>
+    <p id="summary-prompt-hint" class="text-muted">Instructions sent before the transcript. Keep the JSON output shape for structured notes and action items.</p>
+    <textarea class="input h-32 min-h-24 resize-y py-2 leading-5" id="summary-prompt" name="summaryPrompt" maxlength="20000" aria-describedby="summary-prompt-hint">{{ config.summary_prompt.as_deref().unwrap_or(summarizers::SUMMARY_PROMPT) }}</textarea>
+    <div class="flex flex-wrap items-center gap-2">
+      <button class="btn" type="submit" name="action" value="prompt">Save prompt</button>
+      <button class="btn" type="submit" name="action" value="restore"{% if config.summary_prompt.is_none() %} disabled{% endif %}>Restore default</button>
+      <button class="btn" type="reset">Discard changes</button>
+      {{ controls::pending("Saving…") }}
+    </div>
+  </form>
+</section>

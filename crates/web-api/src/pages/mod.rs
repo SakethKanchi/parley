@@ -12,6 +12,7 @@ mod live;
 mod meeting;
 mod meetings;
 mod search;
+mod settings;
 mod todos;
 
 use std::sync::Arc;
@@ -50,6 +51,7 @@ pub(crate) fn routes() -> Router<AppState> {
         .merge(action_items::routes())
         .merge(search::routes())
         .merge(analytics::routes())
+        .merge(settings::routes())
         .merge(todos::routes())
         .layer(middleware::from_fn(request::same_origin))
 }

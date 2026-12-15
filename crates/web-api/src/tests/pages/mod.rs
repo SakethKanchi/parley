@@ -7,6 +7,7 @@ mod live;
 mod meeting;
 mod meetings;
 mod search;
+mod settings;
 mod shell;
 
 use super::*;

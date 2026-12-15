@@ -1,6 +1,7 @@
 mod auth;
 mod control;
 mod meetings;
+mod pages;
 mod request;
 mod system;
 mod todos;
@@ -74,6 +75,8 @@ pub struct AppState {
     pub data_dir: PathBuf,
     pub env_file: PathBuf,
     pub dist: PathBuf,
+    /// `PARLEY_DASHBOARD=next` serves the server-rendered dashboard instead of the React build.
+    pub dashboard_next: bool,
     proxy: request::TrustedProxy,
     login_limiter: Arc<Mutex<auth::LoginLimiter>>,
     auth_writes: Arc<Mutex<()>>,
@@ -104,6 +107,7 @@ impl AppState {
             data_dir,
             env_file,
             dist: PathBuf::from("web/dist"),
+            dashboard_next: std::env::var("PARLEY_DASHBOARD").is_ok_and(|v| v == "next"),
             proxy,
             login_limiter: Arc::default(),
             auth_writes: Arc::default(),
@@ -150,6 +154,9 @@ pub fn router(state: AppState) -> Router {
         .method_not_allowed_fallback(auth::api_missing)
         .layer(middleware::from_fn(request::same_origin));
     let mut app = Router::new().nest("/api", api);
+    if state.dashboard_next {
+        app = app.merge(pages::routes());
+    }
     if state.dist.exists() {
         let dist = state.dist.clone();
         app = app.fallback(move |req| static_file(dist, req));

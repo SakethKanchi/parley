@@ -5,6 +5,7 @@ edition.workspace = true
 publish = false
 
 [dependencies]
+askama = "0.16"
 async-trait = "0.1"
 axum = "0.8"
 chrono = "0.4"

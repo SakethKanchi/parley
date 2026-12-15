@@ -1,5 +1,6 @@
 mod api;
 mod auth;
+mod pages;
 mod parity;
 mod server;
 

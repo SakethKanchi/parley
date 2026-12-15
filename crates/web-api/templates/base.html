@@ -1,0 +1,84 @@
+{%- import "icons.html" as icons -%}
+{%- macro nav(href, label) -%}
+<a href="{{ href }}"{% if shell.path == href %} aria-current="page"{% endif %} class="flex items-center gap-2.5 rounded-control px-2.5 py-1.5 font-medium text-secondary transition-colors duration-150 hover:bg-hover hover:text-text aria-[current=page]:bg-hover aria-[current=page]:text-text [&[aria-current=page]>svg]:text-accent">
+  {{- caller() -}}
+  <span>{{ label }}</span>
+</a>
+{%- endmacro -%}
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>{% block title %}{% endblock %} · Parley</title>
+<link rel="preload" href="{{ self::asset("InterVariable.woff2") }}" as="font" type="font/woff2" crossorigin>
+<style>@font-face{font-family:Inter;src:url("{{ self::asset("InterVariable.woff2") }}") format("woff2");font-weight:100 900;font-style:normal;font-display:swap}</style>
+<link rel="stylesheet" href="{{ self::asset("app.css") }}">
+<script src="{{ self::asset("htmx.min.js") }}" defer></script>
+</head>
+<body class="min-h-dvh text-[13px] leading-[18px]">
+<a href="#main" class="sr-only rounded-control bg-accent px-3 py-1.5 text-on-accent focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50">Skip to content</a>
+<div class="mx-auto flex min-h-dvh w-full max-w-[1440px]">
+  <aside class="sticky top-0 flex h-dvh w-[232px] shrink-0 flex-col justify-between border-r border-border bg-surface px-3 py-5">
+    <div class="flex flex-col gap-5">
+      <div class="flex flex-col gap-2.5 px-2">
+        <span class="text-base leading-6 font-semibold tracking-[-0.01em]">Parley</span>
+        {%- if let Some(guild) = shell.guild() %}
+        <button type="button" popovertarget="guild-menu" class="flex w-full items-center justify-between gap-2 rounded-control border border-border bg-bg px-2 py-1.5 text-left transition-colors duration-150 [anchor-name:--guild-switcher] hover:bg-hover">
+          <span class="flex min-w-0 items-center gap-2">
+            <span aria-hidden="true" class="flex size-5 shrink-0 items-center justify-center rounded-mark border border-border bg-hover text-xs font-medium">{{ shell.initial() }}</span>
+            <span class="sr-only">Discord server: </span>
+            <span class="truncate font-medium">{{ guild.name }}</span>
+          </span>
+          {{ icons::chevrons("size-4 text-secondary") }}
+        </button>
+        <div id="guild-menu" popover class="popover-menu below rounded-control border border-border bg-surface p-1 text-text [position-anchor:--guild-switcher]">
+          {%- for g in shell.guilds %}
+          <form method="post" action="/guild">
+            <input type="hidden" name="guild" value="{{ g.id }}">
+            <input type="hidden" name="next" value="{{ shell.path }}">
+            <button class="w-full truncate rounded-mark px-2 py-1.5 text-left text-secondary hover:bg-hover hover:text-text aria-[current=true]:text-text aria-[current=true]:font-medium"{% if loop.index0 == shell.current %} aria-current="true"{% endif %}>{{ g.name }}</button>
+          </form>
+          {%- endfor %}
+        </div>
+        {%- else %}
+        <p class="text-muted">No Discord server yet</p>
+        {%- endif %}
+      </div>
+      <nav aria-label="Primary" class="flex flex-col gap-1">
+        {% call nav("/", "Meetings") %}{{ icons::meetings() }}{% endcall %}
+        {% call nav("/live", "Live") %}{{ icons::live() }}{% endcall %}
+        {% call nav("/action-items", "Action items") %}{{ icons::action_items() }}{% endcall %}
+        {% call nav("/search", "Search") %}{{ icons::search() }}{% endcall %}
+        {% call nav("/analytics", "Analytics") %}{{ icons::analytics() }}{% endcall %}
+        {%- if shell.user.is_admin %}
+        {% call nav("/settings", "Settings") %}{{ icons::settings() }}{% endcall %}
+        {%- endif %}
+      </nav>
+    </div>
+    <div class="border-t border-border pt-3">
+      <button type="button" popovertarget="user-menu" class="flex w-full items-center gap-2.5 rounded-control px-2.5 py-1.5 text-left font-medium text-secondary transition-colors duration-150 [anchor-name:--user-menu] hover:bg-hover hover:text-text">
+        {{ icons::user() }}
+        <span class="truncate">{{ shell.user.username }}</span>
+      </button>
+      <div id="user-menu" popover class="popover-menu above rounded-control border border-border bg-surface p-1 text-text [position-anchor:--user-menu]">
+        <a href="/account" class="block rounded-mark px-2 py-1.5 text-secondary hover:bg-hover hover:text-text">{% if shell.user.is_admin %}Account &amp; Users{% else %}Account{% endif %}</a>
+      </div>
+    </div>
+  </aside>
+  <div class="flex min-w-0 flex-1 flex-col">
+    <header class="sticky top-0 z-20 flex h-12 items-center justify-between border-b border-border bg-bg px-6">
+      <span class="font-medium">{% block crumb %}{% endblock %}</span>
+      <form action="/search" method="get" role="search" class="relative flex items-center">
+        {{ icons::search("pointer-events-none absolute left-2.5 size-4 text-secondary") }}
+        <input type="search" name="q" aria-label="Search transcripts" placeholder="Search transcripts…" class="h-8 w-64 rounded-control border border-border bg-surface pr-3 pl-8 placeholder:text-secondary focus:border-accent">
+      </form>
+    </header>
+    <main id="main" class="mx-auto w-full max-w-[1120px] flex-1 px-6 py-7">
+      {%- block content %}{% endblock %}
+    </main>
+  </div>
+</div>
+</body>
+</html>

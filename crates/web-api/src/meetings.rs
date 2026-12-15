@@ -41,13 +41,20 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/guilds/{guild}/meetings/{id}/ask", post(ask))
 }
 
-async fn guilds(State(state): State<AppState>) -> Reply {
+#[derive(serde::Serialize)]
+pub(crate) struct Guild {
+    pub id: String,
+    pub name: String,
+}
+
+/// Every server with stored data or a live bot connection, named from the bot cache first.
+pub(crate) async fn guild_list(state: &AppState) -> Result<Vec<Guild>> {
     let cached = state.bot.as_ref().map_or_else(Vec::new, |bot| bot.guilds());
     state
         .db(move |db| {
             let names = db.get_guild_names()?;
             let mut seen = HashSet::new();
-            let guilds: Vec<_> = db
+            Ok(db
                 .list_guilds()?
                 .into_iter()
                 .map(|g| g.guild_id)
@@ -60,13 +67,17 @@ async fn guilds(State(state): State<AppState>) -> Reply {
                         .map(|g| g.name.as_str())
                         .filter(|n| !n.is_empty())
                         .or_else(|| names.get(&id).map(String::as_str).filter(|n| !n.is_empty()))
-                        .unwrap_or(&id);
-                    json!({"id":id,"name":name})
+                        .unwrap_or(&id)
+                        .to_owned();
+                    Guild { id, name }
                 })
-                .collect();
-            Ok(Json(json!(guilds)))
+                .collect())
         })
         .await
+}
+
+async fn guilds(State(state): State<AppState>) -> Reply {
+    Ok(Json(json!(guild_list(&state).await?)))
 }
 
 async fn recent(State(state): State<AppState>, Path(guild): Path<String>) -> Reply {

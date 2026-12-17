@@ -193,6 +193,12 @@ struct Related {
     todos: Vec<Todo>,
 }
 
+impl Related {
+    fn done_count(&self) -> usize {
+        self.todos.iter().filter(|todo| todo.done != 0).count()
+    }
+}
+
 async fn related(state: &AppState, meeting: &Meeting, pick: bool) -> Result<Related> {
     let Some(guild) = meeting.guild_id.clone() else {
         return Ok(Related::default());
@@ -828,7 +834,7 @@ struct Document<'a> {
     topics: Vec<Topic<'a>>,
     decisions: Vec<&'a str>,
     questions: Vec<&'a str>,
-    talk: Vec<Talk<'a>>,
+    stems: Stems<'a>,
 }
 
 struct Topic<'a> {
@@ -842,15 +848,145 @@ struct Point<'a> {
     related: bool,
 }
 
-struct Talk<'a> {
+/// One lane per speaker on a shared time ruler: who spoke when, and for how long overall.
+#[derive(Default)]
+struct Stems<'a> {
+    ticks: Vec<Tick>,
+    lanes: Vec<Lane<'a>>,
+}
+
+struct Tick {
+    left: f64,
+    label: String,
+}
+
+struct Lane<'a> {
     name: &'a str,
     ms: i64,
     pct: f64,
+    blocks: Vec<Block>,
 }
 
-impl Talk<'_> {
+/// A run of one speaker's lines; `left` and `width` are percent of the meeting's length.
+struct Block {
+    line: i64,
+    start: i64,
+    end: i64,
+    left: f64,
+    width: f64,
+    time: String,
+}
+
+impl Lane<'_> {
     fn duration(&self) -> String {
         duration(self.ms)
+    }
+}
+
+fn percent(part: i64, whole: i64) -> f64 {
+    (part as f64 * 10_000.0 / whole as f64).round() / 100.0
+}
+
+impl<'a> Stems<'a> {
+    /// `talk` is the summary's talk time (name, ms, percent); speakers it misses get theirs from the lines.
+    fn new(detail: &'a MeetingDetail, talk: Vec<(&'a str, i64, f64)>) -> Self {
+        let mut lines: Vec<_> = detail
+            .utterances
+            .iter()
+            .filter_map(|line| {
+                let start = line.content.start_ms?.max(0);
+                Some((line, start, line.content.end_ms.unwrap_or(start).max(start)))
+            })
+            .collect();
+        lines.sort_by_key(|(_, start, _)| *start);
+        let meeting = &detail.meeting;
+        let length = meeting
+            .ended_at
+            .as_deref()
+            .zip(meeting.started_at.as_deref())
+            .and_then(|(end, start)| {
+                Some((parse_utc(end)? - parse_utc(start)?).num_milliseconds())
+            });
+        let span = lines
+            .iter()
+            .map(|(_, _, end)| *end)
+            .chain(length)
+            .max()
+            .unwrap_or_default();
+        if lines.is_empty() || span <= 0 {
+            return Self::default();
+        }
+
+        let spoken: i64 = lines.iter().map(|(_, start, end)| end - start).sum();
+        let mut lanes: Vec<Lane> = talk
+            .into_iter()
+            .map(|(name, ms, pct)| Lane {
+                name,
+                ms,
+                pct,
+                blocks: Vec::new(),
+            })
+            .collect();
+        // Runs closer than this merge into one block, so a long meeting stays a few hundred elements.
+        let gap = (span / 300).max(1_000);
+        for (line, start, end) in lines {
+            let name = speaker_name(line);
+            let lane = match lanes.iter().position(|lane| lane.name == name) {
+                Some(index) => &mut lanes[index],
+                None => {
+                    lanes.push(Lane {
+                        name,
+                        ms: 0,
+                        pct: -1.0,
+                        blocks: Vec::new(),
+                    });
+                    lanes.last_mut().unwrap()
+                }
+            };
+            if lane.pct < 0.0 {
+                lane.ms += end - start;
+            }
+            match lane.blocks.last_mut() {
+                Some(block) if start - block.end <= gap => block.end = block.end.max(end),
+                _ => lane.blocks.push(Block {
+                    line: line.id,
+                    start,
+                    end,
+                    left: 0.0,
+                    width: 0.0,
+                    time: super::offset(start),
+                }),
+            }
+        }
+        for lane in &mut lanes {
+            if lane.pct < 0.0 {
+                lane.pct = if spoken > 0 {
+                    (lane.ms as f64 * 100.0 / spoken as f64).round()
+                } else {
+                    0.0
+                };
+            }
+            for block in &mut lane.blocks {
+                block.left = percent(block.start, span);
+                block.width = percent(block.end, span) - block.left;
+            }
+        }
+
+        const STEPS: [i64; 12] = [
+            5_000, 10_000, 15_000, 30_000, 60_000, 120_000, 300_000, 600_000, 900_000, 1_800_000,
+            3_600_000, 7_200_000,
+        ];
+        let step = STEPS
+            .into_iter()
+            .find(|step| span / step <= 7)
+            .unwrap_or(span.max(1));
+        let ticks = (0..=span / step)
+            .map(|index| Tick {
+                left: percent(index * step, span),
+                label: super::offset(index * step),
+            })
+            .collect();
+        Self { ticks, lanes }
     }
 }
 
@@ -860,24 +996,25 @@ fn items(value: &Value) -> impl Iterator<Item = &Value> {
 
 impl<'a> Document<'a> {
     fn new(detail: &'a MeetingDetail, notes_tab: bool) -> Self {
-        let Some(summary) = &detail.summary else {
-            return Self::default();
-        };
-        let talk = items(&summary.talktime)
+        let talk = detail
+            .summary
+            .iter()
+            .flat_map(|summary| items(&summary.talktime))
             .filter_map(|row| {
-                Some(Talk {
-                    name: row["displayName"].as_str()?,
-                    ms: row["ms"].as_i64()?,
-                    pct: row["pct"].as_f64()?.clamp(0.0, 100.0),
-                })
+                Some((
+                    row["displayName"].as_str()?,
+                    row["ms"].as_i64()?,
+                    row["pct"].as_f64()?.clamp(0.0, 100.0),
+                ))
             })
             .collect();
-        if !notes_tab {
+        let stems = Stems::new(detail, talk);
+        let Some(summary) = detail.summary.as_ref().filter(|_| notes_tab) else {
             return Self {
-                talk,
+                stems,
                 ..Self::default()
             };
-        }
+        };
         let normalized = detail
             .utterances
             .iter()
@@ -902,7 +1039,7 @@ impl<'a> Document<'a> {
             questions: items(&summary.notes["openQuestions"])
                 .filter_map(Value::as_str)
                 .collect(),
-            talk,
+            stems,
         }
     }
 

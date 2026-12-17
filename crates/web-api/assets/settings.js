@@ -186,18 +186,6 @@ function syncForms(root) {
   for (const button of root.querySelectorAll('[data-secret-toggle]')) button.hidden = false;
 }
 
-const sectionLinks = Array.from(document.querySelectorAll('[data-settings-nav] a'));
-const initialSection = sectionLinks.find(link => link.hasAttribute('aria-current'));
-function syncSectionNav() {
-  const current = sectionLinks.find(link => link.hash === location.hash) ?? initialSection;
-  for (const link of sectionLinks) {
-    if (link === current) link.setAttribute('aria-current', 'location');
-    else link.removeAttribute('aria-current');
-  }
-}
-
-syncSectionNav();
-window.addEventListener('hashchange', syncSectionNav);
 syncForms(document);
 document.addEventListener('htmx:after:swap', () => syncForms(document));
 document.addEventListener('change', event => {

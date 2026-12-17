@@ -95,7 +95,7 @@ struct Feedback {
 }
 
 struct View {
-    only: Option<Section>,
+    section: Section,
     sys: SystemStatus,
     cfg: Option<GuildConfig>,
     config_error: bool,
@@ -107,18 +107,18 @@ impl View {
     async fn load(
         state: &AppState,
         shell: &Shell,
-        only: Option<Section>,
+        section: Section,
         feedback: Feedback,
     ) -> Result<Self> {
         let mut cfg = None;
         let mut config_error = false;
         let mut channels = Vec::new();
-        if only.is_none_or(Section::guild_scoped)
+        if section.guild_scoped()
             && let Some(guild) = shell.guild()
         {
             match system::read_guild_config(state, guild.id.clone()).await {
                 Ok(config) => {
-                    if only.is_none_or(|section| section == Section::Delivery) {
+                    if section == Section::Delivery {
                         channels = system::guild_text_channels(state, &guild.id);
                     }
                     cfg = Some(config);
@@ -127,7 +127,7 @@ impl View {
             }
         }
         Ok(Self {
-            only,
+            section,
             sys: system::system_status(state)?,
             cfg,
             config_error,
@@ -137,15 +137,7 @@ impl View {
     }
 
     fn show(&self, slug: &str) -> bool {
-        self.only.is_none_or(|section| section.slug() == slug)
-    }
-
-    fn current_section(&self) -> &'static str {
-        self.feedback
-            .section
-            .filter(|section| !section.guild_scoped() || self.cfg.is_some())
-            .unwrap_or(Section::Connection)
-            .slug()
+        self.section.slug() == slug
     }
 
     fn message(&self, slug: &str) -> &str {
@@ -307,7 +299,12 @@ async fn page(
         .as_str()
         .and_then(saved_feedback)
         .unwrap_or_default();
-    let view = View::load(&state, &shell, None, feedback).await?;
+    let section = query(raw.as_deref(), "section")
+        .as_str()
+        .and_then(|slug| Section::from_path(slug).filter(|section| section.slug() == slug))
+        .or(feedback.section)
+        .unwrap_or(Section::Connection);
+    let view = View::load(&state, &shell, section, feedback).await?;
     let status = if view.config_error {
         StatusCode::INTERNAL_SERVER_ERROR
     } else {
@@ -331,9 +328,9 @@ async fn refresh(
         return Ok(StatusCode::NOT_FOUND.into_response());
     };
     if !is_htmx(&headers) {
-        return Ok(Redirect::to(&format!("/settings#{}", section.slug())).into_response());
+        return Ok(Redirect::to(&format!("/settings?section={}", section.slug())).into_response());
     }
-    let view = View::load(&state, &shell, Some(section), Feedback::default()).await?;
+    let view = View::load(&state, &shell, section, Feedback::default()).await?;
     Ok(private(render(Fragment { view })?))
 }
 
@@ -384,7 +381,7 @@ async fn save(
         Ok((saved, _)) if !fragment => {
             let slug = section.slug();
             return Ok(private(
-                Redirect::to(&format!("/settings?saved={saved}#{slug}")).into_response(),
+                Redirect::to(&format!("/settings?section={slug}&saved={saved}")).into_response(),
             ));
         }
         Ok((_, message)) => {
@@ -398,7 +395,7 @@ async fn save(
             error.status
         }
     };
-    let view = View::load(&state, &shell, fragment.then_some(section), feedback).await?;
+    let view = View::load(&state, &shell, section, feedback).await?;
     let response = if fragment {
         render(Fragment { view })?
     } else {

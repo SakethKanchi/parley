@@ -5,7 +5,7 @@
   {% if total == 0 %}
   <p class="text-secondary">No transcript is available for this meeting.</p>
   {% else %}
-  <form method="get" action="/meetings/{{ id }}/transcript" hx-get="/meetings/{{ id }}/transcript" hx-target="#transcript" hx-swap="outerHTML" hx-replace-url="true" hx-sync="this:replace" class="group space-y-2 border-b border-border pb-3">
+  <form method="get" action="/meetings/{{ id }}/transcript" hx-get="/meetings/{{ id }}/transcript" hx-target="#transcript" hx-swap="outerHTML" hx-replace-url="true" hx-sync="this:replace" class="group space-y-3 border-b border-border pb-4">
     <div class="flex flex-wrap items-center gap-x-3 gap-y-2">
       <label for="transcript-query" class="sr-only">Filter transcript</label>
       <input id="transcript-query" name="q" type="search" class="input min-w-0 flex-1" placeholder="Filter transcript…" value="{{ q }}">
@@ -22,11 +22,12 @@
   {% if lines.is_empty() %}
   <p class="py-4 text-secondary">No transcript lines match these filters.</p>
   {% else %}
-  <ol class="mt-2 divide-y divide-border text-[14px] leading-[21px]">
+  <ol class="mt-2 divide-y divide-border text-[15px] leading-6">
     {% for line in lines %}
-    <li id="line-{{ line.id }}" class="grid scroll-mt-16 grid-cols-[3.5rem_minmax(0,1fr)] gap-2 py-2.5 target:bg-hover target:outline-1 target:outline-accent sm:gap-3">
-      <a href="#line-{{ line.id }}" class="self-start text-right text-xs leading-[21px] whitespace-nowrap text-muted tabular-nums underline decoration-dotted underline-offset-2 hover:text-accent"><span class="sr-only">Link to transcript line{% if line.content.start_ms.is_some() %} at {% endif %}</span>{% if line.content.start_ms.is_some() %}{{ self::line_time(line) }}{% else %}<span aria-hidden="true">—</span>{% endif %}</a>
-      <p class="wrap-break-word"><span class="mr-2 font-medium">{{ self::speaker_name(line) }}</span><span class="text-secondary">{{ line.content.text.as_deref().unwrap_or_default() }}</span></p>
+    {% let name = self::speaker_name(line) %}
+    <li id="line-{{ line.id }}" class="grid scroll-mt-20 grid-cols-[3.75rem_minmax(0,1fr)] gap-2 rounded-control px-1 py-3 target:bg-hover target:outline-1 target:outline-accent sm:gap-4">
+      <a href="#line-{{ line.id }}" class="timecode self-start text-right text-[13px] leading-6 whitespace-nowrap"><span class="sr-only">Link to transcript line{% if line.content.start_ms.is_some() %} at {% endif %}</span>{% if line.content.start_ms.is_some() %}{{ self::line_time(line) }}{% else %}<span aria-hidden="true">—</span>{% endif %}</a>
+      <p class="wrap-break-word"><span class="mr-2 inline-flex items-center gap-1.5 align-baseline font-label text-[16px] font-semibold">{{ people::dot(name) }}{{ name }}</span><span class="text-secondary">{{ line.content.text.as_deref().unwrap_or_default() }}</span></p>
     </li>
     {% endfor %}
   </ol>

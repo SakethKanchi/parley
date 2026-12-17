@@ -1,12 +1,13 @@
 {% import "icons.html" as icons %}
 {% macro heading(id, title, description) %}
-<header class="mb-2">
-  <h2 id="{{ id }}-title" class="text-[15px] leading-5 font-semibold">{{ title }}</h2>
-  <p class="mt-1 text-secondary">{{ description }}</p>
+{#- The active tab already shows the title, so the heading is for screen readers only. -#}
+<header class="border-b border-border pb-4">
+  <h2 id="{{ id }}-title" class="sr-only">{{ title }}</h2>
+  <p class="text-secondary">{{ description }}</p>
 </header>
 {% endmacro %}
-{% macro jump(id, title, current) %}
-<a href="#{{ id }}"{% if id == current %} aria-current="location"{% endif %} class="rounded-control px-2.5 py-1.5 text-secondary hover:bg-hover hover:text-text aria-[current=location]:bg-hover aria-[current=location]:font-medium aria-[current=location]:text-text lg:w-full">{{ title }}</a>
+{% macro tab(id, title, view) %}
+<a href="/settings?section={{ id }}"{% if view.show(id) %} aria-current="page"{% endif %} class="-mb-px border-b-2 border-transparent pb-2.5 font-label text-[17px] leading-6 font-semibold text-muted hover:text-text aria-[current=page]:border-accent aria-[current=page]:text-text">{{ title }}</a>
 {% endmacro %}
 {% macro warning(message) %}
 <p class="flex items-start gap-2 py-2 text-text" role="alert">{{ icons::warning("size-4 shrink-0") }} <span>{{ message }}</span></p>
@@ -23,7 +24,7 @@ method="post" action="/settings/{{ route }}" id="{{ id }}"
 hx-post="/settings/{{ route }}" hx-target="#{{ section }}" hx-swap="outerHTML" hx-disable="#{{ id }} button[type=submit]"
 {% endmacro %}
 {% macro row() %}
-<div class="grid gap-x-4 gap-y-2 border-b border-border py-3 min-[1080px]:grid-cols-[minmax(0,1fr)_minmax(0,18rem)] min-[1080px]:items-start">
+<div class="grid gap-x-6 gap-y-2 border-b border-border py-4 min-[1080px]:grid-cols-[minmax(0,1fr)_minmax(0,20rem)] min-[1080px]:items-start">
   {{ caller() }}
 </div>
 {% endmacro %}
@@ -37,7 +38,7 @@ hx-post="/settings/{{ route }}" hx-target="#{{ section }}" hx-swap="outerHTML" h
 <span role="status" class="hidden text-muted group-[.htmx-request]:inline">{{ message }}</span>
 {% endmacro %}
 {% macro save(label) %}
-<div class="flex flex-wrap items-center gap-3 pt-3">
+<div class="flex flex-wrap items-center gap-3 pt-4">
   <button type="submit" class="btn btn-primary">{{ label }}</button>
   {{ pending("Saving…") }}
 </div>
@@ -69,7 +70,7 @@ hx-post="/settings/{{ route }}" hx-target="#{{ section }}" hx-swap="outerHTML" h
     {{ key_input("staged-key-value") }}
     <div class="flex flex-wrap items-center gap-2">
       <button class="btn btn-primary" type="submit">Save key and switch provider</button>
-      <a class="btn" href="/settings#{{ section }}">Cancel</a>
+      <a class="btn" href="/settings?section={{ section }}">Cancel</a>
       {{ pending("Saving…") }}
     </div>
   </form>

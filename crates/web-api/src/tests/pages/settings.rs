@@ -188,7 +188,7 @@ async fn settings_saves_each_guild_section_and_keeps_other_servers_unchanged() {
     assert_eq!(response.status, 303);
     assert_eq!(
         response.headers[header::LOCATION],
-        "/settings?saved=recording#recording"
+        "/settings?section=recording&saved=recording"
     );
 
     let config = get_guild_config(&state.store, "g1").unwrap();
@@ -244,7 +244,7 @@ async fn settings_preserves_a_configured_channel_when_the_bot_cannot_list_it() {
     )
     .unwrap();
     let admin = Client::changed_admin(&state);
-    let page = admin.get("/settings").await;
+    let page = admin.get("/settings?section=delivery").await;
     assert!(page.text.contains("Current channel (not listed)"));
     assert!(
         page.text
@@ -398,16 +398,14 @@ async fn settings_reports_service_action_success_after_a_plain_form_post() {
             let location = post.headers[header::LOCATION].to_str().unwrap();
             assert_eq!(
                 location,
-                format!("/settings?saved={service}-{action}#{section}")
+                format!("/settings?section={section}&saved={service}-{action}")
             );
-            let (url, _) = location.split_once('#').unwrap();
-            let page = admin.get(url).await;
+            let page = admin.get(location).await;
             assert_eq!(page.status, 200);
             assert!(page.text.contains(&format!("{name} {action} requested.")));
-            assert!(
-                page.text
-                    .contains(&format!("href=\"#{section}\" aria-current=\"location\""))
-            );
+            assert!(page.text.contains(&format!(
+                "href=\"/settings?section={section}\" aria-current=\"page\""
+            )));
         }
     }
 }
@@ -544,9 +542,12 @@ async fn settings_keeps_instance_settings_available_without_a_server() {
     let page = admin.get("/settings").await;
     assert_eq!(page.status, 200);
     assert!(page.text.contains(">No Discord server yet</h2>"));
-    assert!(page.text.contains("href=\"/settings#connection\""));
+    assert!(page.text.contains("href=\"/settings?section=connection\""));
     assert!(page.text.contains("Connection") && page.text.contains("API keys"));
-    assert!(!page.text.contains("action=\"/settings/recording\""));
+    assert!(!page.text.contains("href=\"/settings?section=recording\""));
+    let recording = admin.get("/settings?section=recording").await;
+    assert!(recording.text.contains("No Discord server selected"));
+    assert!(!recording.text.contains("action=\"/settings/recording\""));
     for section in ["notes", "transcription", "delivery", "recording"] {
         let response = submit(&admin, section, "guild=g1").await;
         assert_eq!(response.status, 400);
@@ -568,7 +569,7 @@ async fn settings_displays_config_load_failure_instead_of_a_loading_state() {
         })
         .unwrap();
     let admin = Client::changed_admin(&state);
-    let response = admin.get("/settings").await;
+    let response = admin.get("/settings?section=notes").await;
     assert_eq!(response.status, 500);
     assert!(
         response

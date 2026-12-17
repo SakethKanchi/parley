@@ -1,9 +1,8 @@
 {% extends "base.html" %}
 {% import "settings/_controls.html" as controls %}
 {% block title %}Settings{% endblock %}
-{% block crumb %}Settings{% endblock %}
 {% block content %}
-<h1 class="text-[22px] leading-7 font-semibold tracking-[-0.02em]">Settings</h1>
+<h1 class="page-title">Settings</h1>
 {{ controls::warning("Administrator access required to manage settings.") }}
 <a href="/" class="text-accent hover:underline">Back to meetings</a>
 {% endblock %}

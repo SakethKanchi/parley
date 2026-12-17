@@ -1,4 +1,4 @@
-<figure id="meeting-timeline" class="mt-2 -mx-1 overflow-x-auto p-1 tabular-nums" aria-labelledby="meeting-timeline-caption" tabindex="0">
+<figure id="meeting-timeline" class="panel mt-3 overflow-x-auto px-4 pt-1 pb-3 tabular-nums" aria-labelledby="meeting-timeline-caption" tabindex="0">
   <figcaption id="meeting-timeline-caption" class="sr-only">Meetings started on each of the last 30 days in your time zone.</figcaption>
   <div class="min-w-[20rem]" aria-hidden="true">
     <div class="grid grid-cols-[repeat(30,minmax(0,1fr))] pt-8">
@@ -6,7 +6,7 @@
       {% let label %}{{ day.label }} · {{ day.count }} meeting{% if day.count != 1 %}s{% endif %}{% endlet %}
       <div class="group relative">
         <svg class="block h-36 w-full rounded-mark">
-          <rect x="8%" width="84%" y="{{ 100.0 - day.height }}%" height="{{ day.height }}%" rx="2" class="{% if day.count == 0 %}fill-control{% else %}fill-muted{% endif %} group-[&:hover]:fill-text"/>
+          <rect x="10%" width="80%" y="{{ 100.0 - day.height }}%" height="{{ day.height }}%" rx="2" class="{% if day.count == 0 %}fill-border{% else %}fill-accent/80{% endif %} group-[&:hover]:fill-text"/>
         </svg>
         <div class="invisible absolute bottom-full z-1 flex h-8 items-end pb-1 group-[&:hover]:visible group-[&:hover]:z-2 {% if loop.index0 < 6 %}left-0{% else if loop.index0 >= 24 %}right-0{% else %}left-1/2 -translate-x-1/2{% endif %}">
           <span class="rounded-mark border border-border bg-surface px-2 py-0.5 text-xs whitespace-nowrap text-text">{{ label }}</span>

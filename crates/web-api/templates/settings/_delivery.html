@@ -1,5 +1,5 @@
 {% import "settings/_controls.html" as controls %}
-<section id="delivery" class="scroll-mt-16" aria-labelledby="delivery-title">
+<section id="delivery" aria-labelledby="delivery-title">
   {{ controls::heading("delivery", "Delivery", "Choose where Parley posts completed notes in Discord.") }}
   {{ controls::feedback(view, "delivery") }}
   <form {{ controls::form("delivery-settings", "delivery", "delivery") }} class="group">

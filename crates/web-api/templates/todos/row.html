@@ -1,6 +1,6 @@
 {% import "todos/assignee.html" as assignees %}
 {% macro row(todo, can_edit, next) %}
-<li id="todo-{{ todo.id }}">
+<li id="todo-{{ todo.id }}" class="py-2.5 first:pt-0 last:pb-0">
   {% if can_edit %}
   <form class="group" method="post" action="/todos/{{ todo.id }}/done" hx-post="/todos/{{ todo.id }}/done" hx-trigger="change, submit" hx-target="closest li" hx-swap="outerHTML" hx-disable="find input[type=checkbox]">
     <input type="hidden" name="next" value="{{ next }}">
@@ -22,5 +22,5 @@
 {% endmacro %}
 
 {% macro description(todo) %}
-<span class="min-w-0 wrap-break-word{% if todo.done != 0 %} text-muted line-through{% endif %}">{{ todo.task }}{% if !todo.assignees.is_empty() %} <span{% if todo.done == 0 %} class="text-secondary"{% endif %}>— {% for owner in todo.assignees %}{% if !loop.first %}, {% endif %}{{ assignees::label(owner, false) }}{% endfor %}</span>{% endif %}</span>
+<span class="min-w-0 wrap-break-word"><span class="{% if todo.done != 0 %}text-muted line-through decoration-control{% endif %}">{{ todo.task }}</span>{% if !todo.assignees.is_empty() %} <span class="mt-0.5 flex flex-wrap gap-x-3 text-[13px] text-muted"><span class="sr-only">Owner: </span>{% for owner in todo.assignees %}{{ assignees::label(owner) }}{% endfor %}</span>{% endif %}</span>
 {% endmacro %}

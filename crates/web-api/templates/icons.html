@@ -35,6 +35,23 @@
 {%- call svg(class) -%}<path d="m7 15 5 5 5-5"/><path d="m7 9 5-5 5 5"/>{%- endcall -%}
 {%- endmacro -%}
 
+{#- Parley's mark: three speaker tracks of different lengths. -#}
+{%- macro logo(class = "size-5") -%}
+<svg aria-hidden="true" viewBox="0 0 20 20" class="{{ class }} shrink-0"><rect x="1" y="3" width="11" height="3" rx="1.5" fill="var(--color-accent)"/><rect x="5" y="8.5" width="14" height="3" rx="1.5" fill="var(--color-person-2)"/><rect x="1" y="14" width="8" height="3" rx="1.5" fill="var(--color-person-1)"/></svg>
+{%- endmacro -%}
+
+{%- macro wordmark() -%}
+<span class="flex items-center gap-2.5 font-label text-[22px] leading-7 font-semibold">{{ logo() }}Parley</span>
+{%- endmacro -%}
+
+{%- macro check(class = "size-4") -%}
+{%- call svg(class) -%}<path d="M20 6 9 17l-5-5"/>{%- endcall -%}
+{%- endmacro -%}
+
+{%- macro question(class = "size-4") -%}
+{%- call svg(class) -%}<circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><path d="M12 17h.01"/>{%- endcall -%}
+{%- endmacro -%}
+
 {%- macro warning(class = "size-4") -%}
 {%- call svg(class) -%}<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/>{%- endcall -%}
 {%- endmacro -%}

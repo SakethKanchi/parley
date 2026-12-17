@@ -2,7 +2,8 @@
 # Builds the files web-api embeds for the server-rendered dashboard.
 #
 #   scripts/dashboard-assets.sh         download the latest Tailwind CLI, htmx 4,
-#                                       its SSE extension and Inter, then build app.css
+#                                       its SSE extension and Barlow, then build app.css
+#                                       (needs pyftsubset from fonttools with brotli)
 #   scripts/dashboard-assets.sh css     build app.css only (CI uses this to catch a stale file)
 #   scripts/dashboard-assets.sh watch   rebuild app.css whenever a template changes
 #
@@ -36,12 +37,17 @@ if [[ $mode == all ]]; then
   fetch https://cdn.jsdelivr.net/npm/htmx.org@4/dist/htmx.min.js "$assets/htmx.min.js"
   fetch https://cdn.jsdelivr.net/npm/htmx.org@4/dist/ext/hx-sse.min.js "$assets/hx-sse.min.js"
 
-  inter=$(mktemp -d)
-  trap 'rm -rf "$inter"' EXIT
-  zip_url=$(curl -fsSL https://api.github.com/repos/rsms/inter/releases/latest \
-    | grep -o 'https://[^"]*/Inter-[^"/]*\.zip' | head -n 1)
-  fetch "$zip_url" "$inter/inter.zip"
-  unzip -p "$inter/inter.zip" web/InterVariable.woff2 > "$assets/InterVariable.woff2"
+  command -v pyftsubset > /dev/null || { echo "pyftsubset not found: pip install 'fonttools[woff]'" >&2; exit 1; }
+  fonts=$(mktemp -d)
+  trap 'rm -rf "$fonts"' EXIT
+  # Barlow has no releases; google/fonts main carries its current build.
+  # Latin, Latin Extended and common punctuation cover Discord display names without the full 100 KB files.
+  for font in barlow/Barlow-Regular barlow/Barlow-Medium barlow/Barlow-SemiBold barlowcondensed/BarlowCondensed-SemiBold; do
+    name=$(basename "$font")
+    fetch "https://github.com/google/fonts/raw/main/ofl/$font.ttf" "$fonts/$name.ttf"
+    pyftsubset "$fonts/$name.ttf" --flavor=woff2 --layout-features+=tnum,pnum --output-file="$assets/$name.woff2" \
+      --unicodes='U+0000-024F,U+0300-036F,U+1E00-1EFF,U+2000-206F,U+20A0-20CF,U+2100-214F,U+2190-21FF,U+2212,U+FEFF,U+FFFD'
+  done
 fi
 
 case "$mode" in

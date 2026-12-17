@@ -1,5 +1,5 @@
 {% import "settings/_controls.html" as controls %}
-<section id="recording" class="scroll-mt-16" aria-labelledby="recording-title">
+<section id="recording" aria-labelledby="recording-title">
   {{ controls::heading("recording", "Recording", "Choose when Parley joins voice channels.") }}
   {{ controls::feedback(view, "recording") }}
   <form {{ controls::form("recording-settings", "recording", "recording") }} class="group">

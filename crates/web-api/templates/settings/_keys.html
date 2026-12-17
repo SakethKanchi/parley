@@ -1,5 +1,5 @@
 {% import "settings/_controls.html" as controls %}
-<section id="keys" class="scroll-mt-16" aria-labelledby="keys-title"{% if !view.show("keys") %} hx-swap-oob="true"{% endif %}>
+<section id="keys" aria-labelledby="keys-title"{% if !view.show("keys") %} hx-swap-oob="true"{% endif %}>
   {{ controls::heading("keys", "API keys", "Keys are stored in the Parley environment and never shown here.") }}
   {{ controls::feedback(view, "keys") }}
   {% for (provider, _) in store::secrets::PROVIDER_SECRETS %}
@@ -10,7 +10,7 @@
     {% let input_id = "key-value-" ~ provider %}
     <div class="border-b border-border py-3" data-provider-key="{{ provider }}" data-present="{{ present }}">
       <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
-        <p class="mr-auto font-medium">{{ name }} <span class="ml-2 font-normal text-muted">{% if present %}Key set{% else %}No key{% endif %}</span></p>
+        <p class="mr-auto flex items-center gap-3 font-medium">{{ name }} <span class="inline-flex items-center gap-1.5 text-[13px] font-normal {% if present %}text-secondary{% else %}text-muted{% endif %}"><span aria-hidden="true" class="size-2 rounded-full {% if present %}bg-accent{% else %}border border-control{% endif %}"></span>{% if present %}Key set{% else %}No key{% endif %}</span></p>
         <details class="group min-w-0 open:w-full" name="key-editor">
           <summary class="w-fit cursor-pointer rounded-mark px-2 py-1 font-medium hover:bg-hover">
             <span class="group-open:hidden">{% if present %}Replace <span class="sr-only">{{ name }} API key</span>{% else %}Add key <span class="sr-only">for {{ name }}</span>{% endif %}</span>

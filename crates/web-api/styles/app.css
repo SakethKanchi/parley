@@ -1,54 +1,63 @@
-/* Tailwind input for the dashboard. Tokens follow docs/redesign/stitch-design-md.md.
+/* Tailwind input for the dashboard: the "Track Sheet" world, a studio track sheet for meetings.
+   Each speaker is a track; their colour marks only their lane, dot or avatar, never text.
    Build with scripts/dashboard-assets.sh; the output is crates/web-api/assets/app.css. */
 @import "tailwindcss" source("../templates");
 
 @theme {
-  --font-sans: Inter, ui-sans-serif, system-ui, sans-serif;
+  --font-sans: Barlow, ui-sans-serif, system-ui, sans-serif;
+  /* Scribble-strip labels: section heads, lane names, column heads, tabs. Sentence case only. */
+  --font-label: "Barlow Condensed", Barlow, ui-sans-serif, system-ui, sans-serif;
 
   /* Only design-system colors exist, so a stray palette class fails to build into CSS. */
   --color-*: initial;
-  --color-bg: #161719;
-  --color-surface: #1d1e21;
-  --color-hover: #26282c;
-  --color-border: #2e3035;
-  --color-control: #737981;
-  --color-text: #eceef0;
-  --color-secondary: #9ba1a6;
-  --color-muted: #8b9096;
-  --color-accent: #6e9ef8;
-  --color-on-accent: #161719;
-  --color-avatar-text: #0c0d0f;
+  --color-bg: #161412;
+  --color-rail: #110f0e;
+  --color-surface: #1e1b18;
+  --color-hover: #282420;
+  --color-border: #36312b;
+  --color-control: #746b60;
+  --color-text: #efe9df;
+  --color-secondary: #b3aa9c;
+  --color-muted: #958c7f;
+  --color-accent: #f0a640;
+  --color-on-accent: #161412;
+  --color-avatar-text: #161412;
   --color-live: #e5484d;
 
   --radius-*: initial;
-  --radius-mark: 4px;
+  --radius-mark: 3px;
   --radius-control: 6px;
+  --radius-panel: 8px;
   --radius-full: 9999px;
 }
 
 @layer base {
   :root {
     color-scheme: dark;
-    /* Identity colors for people: only on their dot or avatar, never on text. */
-    --color-person-1: #b8925a;
-    --color-person-2: #6e8b74;
-    --color-person-3: #b56565;
-    --color-person-4: #6b8e9b;
-    --color-person-5: #9a7db5;
-    --color-person-6: #8a8f5c;
+    /* Grease-pencil track colours for people: only on their lane, dot or avatar, never on text. */
+    --color-person-1: #d9776b;
+    --color-person-2: #7fa7a0;
+    --color-person-3: #a58fd0;
+    --color-person-4: #d2b25c;
+    --color-person-5: #8fb46a;
+    --color-person-6: #6f9fd8;
+    /* Overlapping avatars ring themselves in the colour behind them. */
+    --avatar-ring: var(--color-bg);
   }
 
   html {
     background: var(--color-bg);
     color: var(--color-text);
     scroll-padding-block-start: 3.5rem;
+    scrollbar-color: var(--color-control) transparent;
   }
 
   body {
     font-family: var(--font-sans);
-    font-size-adjust: from-font;
+    font-variant-numeric: tabular-nums;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
+    caret-color: var(--color-accent);
   }
 
   :focus-visible {
@@ -57,7 +66,7 @@
   }
 
   ::selection {
-    background: color-mix(in srgb, var(--color-accent) 35%, transparent);
+    background: color-mix(in srgb, var(--color-accent) 32%, transparent);
   }
 
   input[type="checkbox"],
@@ -74,17 +83,23 @@
     justify-content: center;
     gap: 0.375rem;
     block-size: 2rem;
-    padding-inline: 0.75rem;
+    padding-inline: 0.875rem;
     border: 1px solid var(--color-control);
     border-radius: var(--radius-control);
+    background: var(--color-surface);
     font-weight: 500;
     white-space: nowrap;
+    cursor: pointer;
     @media (prefers-reduced-motion: no-preference) {
-      transition: background-color 150ms;
+      transition: background-color 150ms, border-color 150ms;
     }
   }
   .btn:hover {
+    border-color: var(--color-secondary);
     background: var(--color-hover);
+  }
+  .btn:active {
+    background: var(--color-border);
   }
   .btn:disabled {
     opacity: 0.5;
@@ -94,33 +109,121 @@
     border-color: var(--color-accent);
     background: var(--color-accent);
     color: var(--color-on-accent);
+    font-weight: 600;
   }
   .btn-primary:hover {
+    border-color: color-mix(in srgb, var(--color-accent) 85%, white);
     background: color-mix(in srgb, var(--color-accent) 85%, white);
   }
+  .btn-primary:active {
+    background: color-mix(in srgb, var(--color-accent) 85%, black);
+  }
+  .btn-danger {
+    border-color: color-mix(in srgb, var(--color-live) 55%, var(--color-control));
+  }
   .btn-danger:hover {
-    background: color-mix(in srgb, var(--color-live) 12%, var(--color-hover));
+    border-color: var(--color-live);
+    background: color-mix(in srgb, var(--color-live) 14%, var(--color-surface));
   }
 
   .input {
     inline-size: 100%;
-    block-size: 2rem;
-    padding-inline: 0.625rem;
+    block-size: 2.25rem;
+    padding-inline: 0.75rem;
     border: 1px solid var(--color-control);
     border-radius: var(--radius-control);
-    background: var(--color-surface);
+    background: var(--color-rail);
   }
   .input::placeholder {
     color: var(--color-muted);
   }
+  .input:hover {
+    border-color: var(--color-secondary);
+  }
   .input:focus {
     border-color: var(--color-accent);
+  }
+  select.input {
+    appearance: none;
+    padding-inline-end: 2rem;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23b3aa9c' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+    background-position: right 0.625rem center;
+    background-repeat: no-repeat;
+    background-size: 1rem;
+    cursor: pointer;
+  }
+  select.input option {
+    background: var(--color-surface);
+    color: var(--color-text);
   }
 
   .field-label {
     display: block;
     margin-block-end: 0.375rem;
     font-weight: 500;
+  }
+
+  /* Titles are set like tape-box labels: condensed, tight, sentence case. */
+  .page-title {
+    font-family: var(--font-label);
+    font-size: 1.875rem;
+    line-height: 2.25rem;
+    font-weight: 600;
+    letter-spacing: -0.005em;
+    text-wrap: balance;
+  }
+  .section-title {
+    font-family: var(--font-label);
+    font-size: 1.125rem;
+    line-height: 1.5rem;
+    font-weight: 600;
+    letter-spacing: 0.005em;
+  }
+
+  /* A panel is the one raised surface; never put a panel inside a panel. */
+  .panel {
+    --avatar-ring: var(--color-surface);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-panel);
+    background: var(--color-surface);
+  }
+
+  /* Timestamps read like a tape counter and jump to the transcript line. */
+  .timecode {
+    font-variant-numeric: tabular-nums;
+    color: var(--color-muted);
+    text-decoration: underline dotted var(--color-control);
+    text-underline-offset: 3px;
+  }
+  .timecode:hover {
+    color: var(--color-accent);
+    text-decoration-color: var(--color-accent);
+  }
+
+  input[type="checkbox"]:not([role="switch"]) {
+    appearance: none;
+    display: inline-grid;
+    place-content: center;
+    inline-size: 1rem;
+    block-size: 1rem;
+    flex-shrink: 0;
+    border: 1px solid var(--color-control);
+    border-radius: var(--radius-mark);
+    background: var(--color-rail);
+    cursor: pointer;
+  }
+  input[type="checkbox"]:not([role="switch"]):hover {
+    border-color: var(--color-secondary);
+  }
+  input[type="checkbox"]:not([role="switch"]):checked {
+    border-color: var(--color-accent);
+    background: var(--color-accent)
+      url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23161412' stroke-width='3.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E")
+      center / 0.75rem no-repeat;
+  }
+  input[type="checkbox"]:not([role="switch"]):disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
   }
 }
 

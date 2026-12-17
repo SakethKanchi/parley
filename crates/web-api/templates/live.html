@@ -4,9 +4,8 @@
 {% import "people.html" as people %}
 
 {% block title %}Live{% endblock %}
-{% block crumb %}Live{% endblock %}
 {% block content %}
-<h1 class="text-[22px] leading-7 font-semibold tracking-[-0.02em]">Live</h1>
+<h1 class="page-title">Live</h1>
 {% if shell.guild().is_some() %}
 <p class="mt-1.5 text-secondary">Start a recording with <span class="font-medium text-text">/join</span> in Discord or join a voice channel with auto-join enabled.</p>
 <div id="live-stop-feedback" class="empty:hidden" aria-live="polite">{%- if let Some(message) = error -%}{{ controls::error(message) }}{%- endif -%}</div>

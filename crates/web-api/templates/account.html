@@ -1,11 +1,10 @@
 {% extends "base.html" %}
 
 {% block title %}Account{% if shell.user.is_admin %} &amp; Users{% endif %}{% endblock %}
-{% block crumb %}Account{% if shell.user.is_admin %} &amp; Users{% endif %}{% endblock %}
 
 {% block content %}
 <div class="max-w-4xl">
-  <h1 class="mb-7 text-[22px] leading-7 font-semibold tracking-[-0.02em]">Account{% if shell.user.is_admin %} &amp; Users{% endif %}</h1>
+  <h1 class="mb-7 page-title">Account{% if shell.user.is_admin %} &amp; Users{% endif %}</h1>
   {% include "account/_password.html" %}
   {% if let Some(panel) = users %}
     {% include "account/_users.html" %}

@@ -200,7 +200,21 @@ async fn notes_sections_and_navigation_follow_the_meetings_server() {
     ] {
         assert!(body.text.contains(content), "missing {content}");
     }
-    assert_eq!(body.text.matches("/transcript#line-").count(), 2);
+    let notes = body.text.split_once(">Summary</h2>").unwrap().1;
+    assert_eq!(notes.matches("/transcript#line-").count(), 2);
+    // One lane per speaker; Bob is missing from the summary's talk time, so his lane comes from his lines.
+    let stems = body
+        .text
+        .split_once("aria-labelledby=\"stems-heading\"")
+        .unwrap()
+        .1
+        .split_once("</section>")
+        .unwrap()
+        .0;
+    for content in ["Alice", "11m · 39%", "Bob", "Bob at 04:18"] {
+        assert!(stems.contains(content), "stems missing {content}");
+    }
+    assert_eq!(stems.matches("/transcript#line-").count(), 2);
     assert!(body.text.contains("An unrelated claim."));
     assert!(body.text.contains("name=\"next\" value=\"/\""));
     for line in lines {

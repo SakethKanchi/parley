@@ -2,13 +2,12 @@
 {% import "icons.html" as icons %}
 {% import "people.html" as people %}
 {% block title %}Search{% endblock %}
-{% block crumb %}Search{% endblock %}
 {% block content %}
-<h1 id="search-title" class="text-[22px] leading-7 font-semibold tracking-[-0.02em]">Search</h1>
+<h1 id="search-title" class="page-title">Search</h1>
 {% if shell.guild().is_none() %}
 {% include "_no_discord_server.html" %}
 {% else %}
-<div class="mt-5 grid gap-8 lg:grid-cols-[minmax(0,1fr)_15rem]">
+<div class="mt-6 grid gap-10 lg:grid-cols-[minmax(0,1fr)_15rem]">
   <div class="min-w-0">
     <search aria-labelledby="search-title">
       <form action="/search" method="get" class="flex items-center gap-2">
@@ -16,7 +15,7 @@
           {{ icons::search("pointer-events-none absolute left-3 size-4 text-muted") }}
           <label for="transcript-query" class="sr-only">Search this server’s transcripts</label>
           <input type="search" id="transcript-query" name="q" value="{{ query }}" placeholder="Search words or phrases…"
-            class="input h-12 pl-9 text-[15px]" enterkeyhint="search" spellcheck="false"
+            class="input h-12 pl-10 text-[16px]" enterkeyhint="search" spellcheck="false"
             {% if invalid %}aria-invalid="true" aria-describedby="search-error"{% endif %}>
         </div>
         <button class="btn btn-primary h-12" type="submit">Search</button>
@@ -34,31 +33,27 @@
       {% if groups.is_empty() %}
         <p class="mt-4 text-secondary">No matching transcript lines. Try one distinctive word or a shorter phrase.</p>
       {% else %}
-        <div class="mt-5 space-y-7">
+        <div class="mt-4 space-y-5">
           {% for group in groups %}
-            <section>
-              <header class="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 border-b border-border pb-2">
-                <h2 class="text-[15px] leading-5 font-semibold tabular-nums [overflow-wrap:anywhere]">{{ group.title }}</h2>
+            <section class="panel overflow-hidden">
+              <header class="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 border-b border-border px-4 py-3">
+                <h2 class="section-title [overflow-wrap:anywhere]">{{ group.title }}</h2>
                 <p class="text-muted tabular-nums [overflow-wrap:anywhere]">
                   {% if let Some(channel) = group.channel %}#{{ channel }}{% if !group.date.is_empty() %} · {% endif %}{% endif %}{{ group.date }}
                 </p>
               </header>
-              <ul role="list">
+              <ul role="list" class="divide-y divide-border">
                 {% for line in group.lines %}
-                  <li class="border-b border-border">
-                    <a href="/meetings/{{ group.id }}/transcript#line-{{ line.id }}" class="block px-2 py-3 hover:bg-surface">
-                      <span class="flex items-baseline justify-between gap-4">
-                        <span class="inline-flex min-w-0 items-center gap-2 font-medium [overflow-wrap:anywhere]">
-                          {{ people::dot(line.speaker) }} <span>{{ line.speaker }}</span>
-                        </span>
-                        {% if let Some(time) = line.timestamp %}
-                          <span class="shrink-0 text-muted tabular-nums underline decoration-dotted underline-offset-3"><span class="sr-only">Transcript at </span>{{ time }}</span>
-                        {% endif %}
-                      </span>
-                      <span class="mt-1 block pl-4 text-secondary [overflow-wrap:anywhere]">
+                  <li>
+                    <a href="/meetings/{{ group.id }}/transcript#line-{{ line.id }}" class="group/line grid grid-cols-[3.75rem_minmax(0,1fr)] gap-3 px-4 py-3 hover:bg-hover">
+                      <span class="text-right text-[13px] leading-6 text-muted tabular-nums group-hover/line:text-accent">{% if let Some(time) = line.timestamp %}<span class="sr-only">Transcript at </span>{{ time }}{% endif %}</span>
+                      <span class="min-w-0 leading-6 [overflow-wrap:anywhere]">
+                        <span class="mr-2 inline-flex items-center gap-1.5 align-baseline font-label text-[16px] font-semibold">{{ people::dot(line.speaker) }}{{ line.speaker }}</span>
+                        <span class="text-secondary">
                         {%- for (marked, text) in line.parts() -%}
-                          {%- if marked -%}<mark class="rounded-mark bg-hover text-text underline decoration-secondary underline-offset-2">{{ text }}</mark>{%- else -%}{{ text }}{%- endif -%}
+                          {%- if marked -%}<mark class="rounded-mark bg-accent/25 px-0.5 text-text">{{ text }}</mark>{%- else -%}{{ text }}{%- endif -%}
                         {%- endfor -%}
+                        </span>
                       </span>
                     </a>
                   </li>
@@ -70,8 +65,8 @@
       {% endif %}
     {% endif %}
   </div>
-  <aside aria-labelledby="search-tips" class="self-start border-t border-border pt-4 lg:border-t-0 lg:border-l lg:pt-0 lg:pl-5">
-    <h2 id="search-tips" class="text-[15px] leading-5 font-semibold">Search tips</h2>
+  <aside aria-labelledby="search-tips" class="panel self-start px-4 py-4">
+    <h2 id="search-tips" class="section-title">Search tips</h2>
     <p class="mt-2 text-secondary">Start with one distinctive word. Add more words in the order they were spoken to narrow the results.</p>
   </aside>
 </div>

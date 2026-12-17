@@ -1,6 +1,6 @@
 {% if view.manage == self::Manage::Merge %}
-<section aria-labelledby="manage-heading" class="mt-5 border-b border-border pb-5">
-  <h2 id="manage-heading" class="text-[15px] font-semibold">Merge into this meeting</h2>
+<section aria-labelledby="manage-heading" class="panel mt-6 px-5 py-5">
+  <h2 id="manage-heading" class="section-title">Merge into this meeting</h2>
   {% if related.sources.is_empty() %}
   <p class="mt-2 text-secondary">There are no other finished meetings in this server to merge.</p>
   <a href="{{ path }}" class="btn mt-3">Cancel</a>
@@ -29,8 +29,8 @@
   {% endif %}
 </section>
 {% else if view.manage == self::Manage::Delete %}
-<section aria-labelledby="manage-heading" class="mt-5 border-b border-border pb-5">
-  <h2 id="manage-heading" class="text-[15px] font-semibold">Delete this meeting?</h2>
+<section aria-labelledby="manage-heading" class="panel mt-6 border-live/50 px-5 py-5">
+  <h2 id="manage-heading" class="section-title">Delete this meeting?</h2>
   <p class="mt-2 text-secondary">Delete the meeting, transcript, notes, action items and saved audio. This cannot be undone.</p>
   <form class="group mt-3 flex items-center gap-2" method="post" action="/meetings/{{ id }}/delete" hx-post="/meetings/{{ id }}/delete" hx-target="#meeting-feedback" hx-disable="find button">
     <input type="hidden" name="tab" value="{{ tab }}">

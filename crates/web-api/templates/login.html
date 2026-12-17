@@ -2,10 +2,11 @@
 {%- import "icons.html" as icons -%}
 {% block title %}Sign in{% endblock %}
 {% block content %}
-<div class="w-full max-w-[340px]">
-  <h1 class="text-[22px] leading-7 font-semibold tracking-[-0.02em]">Parley</h1>
-  <p class="mt-1 text-secondary">Meeting notes for your Discord server.</p>
-  <form method="post" action="/login" class="mt-8 flex flex-col gap-4">
+<div class="w-full max-w-[380px]">
+  <div class="panel px-7 pt-7 pb-8">
+  <h1 class="flex items-center gap-3 page-title">{{ icons::logo("size-7") }}Parley</h1>
+  <p class="mt-1.5 text-secondary">Meeting notes for your Discord server.</p>
+  <form method="post" action="/login" class="mt-7 flex flex-col gap-4">
     <input type="hidden" name="next" value="{{ next }}">
     <div>
       <label for="username" class="field-label">Username</label>
@@ -15,13 +16,14 @@
       <label for="password" class="field-label">Password</label>
       <input id="password" name="password" type="password" class="input" autocomplete="current-password" required{% if !username.is_empty() %} autofocus{% endif %}{% if error.is_some() %} aria-invalid="true" aria-describedby="form-error"{% endif %}>
     </div>
-    <button class="btn btn-primary w-full">Sign in</button>
+    <button class="btn btn-primary mt-1 h-10 w-full">Sign in</button>
     {%- if let Some(error) = error %}
     <p id="form-error" role="alert" class="flex items-start gap-2">{{ icons::warning("mt-px size-4 text-secondary") }}<span>{{ error }}</span></p>
     {%- endif %}
   </form>
+  </div>
   {%- if first_run %}
-  <p class="mt-8 text-muted">First time here? Sign in as admin with the default password from the README. You will choose a new password next.</p>
+  <p class="mt-5 px-1 text-secondary">First time here? Sign in as admin with the default password from the README. You will choose a new password next.</p>
   {%- endif %}
 </div>
 {% endblock %}

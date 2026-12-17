@@ -1,6 +1,6 @@
-<tr id="user-{{ user.id }}" class="scroll-mt-16 border-b border-border">
+<tr id="user-{{ user.id }}" class="scroll-mt-16 border-b border-border last:border-b-0">
   <th scope="row" class="py-3 pr-4 text-left font-medium">
-    <span class="flex items-center gap-2">{{ people::dot(user.username) }}<span class="break-all">{{ user.username }}</span>{% if user.id == panel.viewer %}<span class="text-xs font-normal text-muted">(you)</span>{% endif %}</span>
+    <span class="flex items-center gap-2.5">{{ people::avatar(user.username) }}<span class="break-all">{{ user.username }}</span>{% if user.id == panel.viewer %}<span class="text-xs font-normal text-muted">(you)</span>{% endif %}</span>
   </th>
   <td class="min-w-24 py-3 pr-4 break-all text-secondary">{% if let Some(email) = user.email %}{{ email }}{% else %}<span class="text-muted">None</span>{% endif %}</td>
   <td class="py-3 pr-4 whitespace-nowrap">{% if user.is_admin %}Admin{% else %}<span class="text-secondary">Member</span>{% endif %}</td>

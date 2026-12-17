@@ -1,8 +1,8 @@
-<li class="relative -mx-2.5 flex flex-col gap-x-4 gap-y-1.5 rounded-control border-b border-border px-2.5 py-3 hover:bg-hover @xl:flex-row @xl:items-center">
+<li class="relative flex flex-col gap-x-5 gap-y-1.5 px-4 py-3.5 first:rounded-t-panel last:rounded-b-panel hover:bg-hover @xl:flex-row @xl:items-center">
   <div class="min-w-0 flex-1">
     <div class="flex flex-wrap items-center gap-x-2 gap-y-0.5">
       <div class="flex min-w-0 max-w-full flex-wrap items-center gap-x-2 gap-y-1 @xl:flex-nowrap">
-        <a href="/meetings/{{ row.id }}" class="min-w-0 text-sm leading-5 font-medium after:absolute after:inset-0 after:rounded-control focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-accent @xl:truncate">{{ row.title }}</a>
+        <a href="/meetings/{{ row.id }}" class="min-w-0 text-[15px] leading-5 font-semibold after:absolute after:inset-0 after:rounded-control focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-accent @xl:truncate">{{ row.title }}</a>
         {% if let Some(channel) = row.channel_name %}
           {{ marks::channel(channel) }}
         {% endif %}
@@ -23,15 +23,15 @@
       {% endif %}
     </div>
     {% if let Some(summary) = row.summary %}
-      <p class="mt-0.5 line-clamp-2 text-muted @xl:line-clamp-1">{{ summary }}</p>
+      <p class="mt-1 line-clamp-2 text-secondary @xl:line-clamp-1">{{ summary }}</p>
     {% else if row.status.is_empty() %}
-      <p class="mt-0.5 text-muted">No summary yet</p>
+      <p class="mt-1 text-muted">No summary yet</p>
     {% endif %}
   </div>
-  <div class="flex flex-wrap items-center justify-end gap-x-3 gap-y-1 text-right text-xs font-medium text-muted tabular-nums @xl:flex-nowrap @xl:gap-x-5">
+  <div class="flex flex-wrap items-center justify-end gap-x-3 gap-y-1 text-right text-[13px] text-muted tabular-nums @xl:flex-nowrap @xl:gap-x-5">
     {{ marks::attendees(row.attendees(), row.attendees().take(4)) }}
-    <span class="w-9 whitespace-nowrap" title="Open / total action items"><span class="sr-only">Open / total action items: </span>{% if row.failed %}—{% else %}{{ row.open_actions }}/{{ row.total_actions }}{% endif %}</span>
+    <span class="inline-flex w-12 items-center justify-end gap-1 whitespace-nowrap" title="Open / total action items">{{ icons::action_items("size-3.5") }}<span class="sr-only">Open / total action items: </span>{% if row.failed %}—{% else %}{{ row.open_actions }}/{{ row.total_actions }}{% endif %}</span>
     <span class="w-12 whitespace-nowrap"><span class="sr-only">Duration: </span>{% if let Some(duration) = row.duration %}{{ duration }}{% else %}—{% endif %}</span>
-    <span class="w-20"><span class="sr-only">Started: </span>{% if row.time.is_empty() %}—{% else %}{{ row.time }}{% endif %}</span>
+    <span class="w-24 font-medium text-secondary"><span class="sr-only">Started: </span>{% if row.time.is_empty() %}—{% else %}{{ row.time }}{% endif %}</span>
   </div>
 </li>

@@ -1,5 +1,5 @@
 {% import "settings/_controls.html" as controls %}
-<section id="connection" class="scroll-mt-16" aria-labelledby="connection-title">
+<section id="connection" aria-labelledby="connection-title">
   {{ controls::heading("connection", "Connection", "Discord bot credentials and connection status.") }}
   {{ controls::feedback(view, "connection") }}
   {% let status = view.bot_state() %}

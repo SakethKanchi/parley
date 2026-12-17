@@ -1,9 +1,9 @@
 {% import "account/_feedback.html" as feedback %}
 {% import "people.html" as people %}
-<section id="users" class="mt-8 scroll-mt-16 border-t border-border pt-5">
+<section id="users" class="panel mt-6 scroll-mt-20 px-6 pt-5 pb-4">
   <div class="flex flex-wrap items-center justify-between gap-3">
-    <h2 id="users-heading" class="text-[15px] font-semibold">Users <span class="ml-2 text-xs font-normal text-muted">Admins only</span></h2>
-    {% if !panel.adding() %}<a class="btn" href="/account?manage=add#add-user">Add user</a>{% endif %}
+    <h2 id="users-heading" class="section-title">Users <span class="ml-2 font-sans text-xs font-normal text-muted">Admins only</span></h2>
+    {% if !panel.adding() %}<a class="btn btn-primary" href="/account?manage=add#add-user">Add user</a>{% endif %}
   </div>
   {% if let Some(saved) = panel.view.saved %}<div class="mt-3">{{ feedback::success(saved.message(), panel.fragment) }}</div>{% endif %}
   {% if panel.adding() %}
@@ -16,12 +16,12 @@
       <p class="mt-4 text-muted">No dashboard users yet.</p>
     {% else %}
     <table aria-labelledby="users-heading" class="mt-4 w-full text-left max-sm:[&_:is(th,td):not(:last-child)]:pr-2">
-      <thead class="border-b border-border text-xs whitespace-nowrap text-secondary">
+      <thead class="border-b border-border font-label text-[14px] whitespace-nowrap text-muted">
         <tr>
-          <th scope="col" class="py-2.5 pr-4 font-medium">Username</th>
-          <th scope="col" class="py-2.5 pr-4 font-medium">Email</th>
-          <th scope="col" class="py-2.5 pr-4 font-medium">Role</th>
-          <th scope="col" class="py-2.5 text-right font-medium">Actions</th>
+          <th scope="col" class="py-2.5 pr-4 font-semibold">Username</th>
+          <th scope="col" class="py-2.5 pr-4 font-semibold">Email</th>
+          <th scope="col" class="py-2.5 pr-4 font-semibold">Role</th>
+          <th scope="col" class="py-2.5 text-right font-semibold">Actions</th>
         </tr>
       </thead>
       <tbody class="max-sm:[&_th>span]:block max-sm:[&_th_[aria-hidden]]:mr-1.5 max-sm:[&_th_.text-muted]:ml-1 max-sm:[&_th_.text-muted]:whitespace-nowrap max-sm:[&_td:nth-child(2)]:min-w-0 max-sm:[&_td:nth-child(4)>div]:flex-col max-sm:[&_td:nth-child(4)>div]:items-end">

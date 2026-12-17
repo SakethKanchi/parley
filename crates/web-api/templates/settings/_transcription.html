@@ -1,5 +1,5 @@
 {% import "settings/_controls.html" as controls %}
-<section id="transcription" class="scroll-mt-16" aria-labelledby="transcription-title">
+<section id="transcription" aria-labelledby="transcription-title">
   {{ controls::heading("transcription", "Transcription", "Choose how Parley turns spoken audio into text.") }}
   {{ controls::feedback(view, "transcription") }}
   {% if let Some(provider) = view.stage("transcription") %}

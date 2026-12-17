@@ -3,25 +3,25 @@
 {% import "action_items/_forms.html" as forms %}
 {% import "todos/assignee.html" as assignee %}
 {% if items.rows.is_empty() %}
-<div class="border-t border-border py-8 text-secondary">
+<div class="panel px-6 py-10 text-center text-secondary">
   {% if !show_completed %}
-  <h2 class="font-semibold text-text">No open tasks in this view</h2>
-  <p class="mt-1 text-muted">Turn on Show completed to see finished action items.</p>
+  <h2 class="section-title text-text">No open tasks in this view</h2>
+  <p class="mt-1">Turn on Show completed to see finished action items.</p>
   {% else if panel.query.person.is_some() %}
-  <h2 class="font-semibold text-text">No action items for this assignee</h2>
-  <p class="mt-1 text-muted">Choose Everyone to see other action items.</p>
+  <h2 class="section-title text-text">No action items for this assignee</h2>
+  <p class="mt-1">Choose Everyone to see other action items.</p>
   {% else %}
-  <h2 class="font-semibold text-text">No action items yet</h2>
-  <p class="mt-1 text-muted">Action items appear here once meetings are summarized.</p>
+  <h2 class="section-title text-text">No action items yet</h2>
+  <p class="mt-1">Action items appear here once meetings are summarized.</p>
   {% endif %}
 </div>
 {% else %}
-<ul aria-label="Action items" role="list" class="border-t border-border">
+<ul aria-label="Action items" role="list" class="panel divide-y divide-border overflow-hidden">
   {% for todo in items.rows %}
   {% let done = todo.done != 0 %}
   {% let editing = shell.user.is_admin && panel.query.edit.as_ref() == Some(todo.id) %}
   {% let reassigning = shell.user.is_admin && panel.query.reassign.as_ref() == Some(todo.id) %}
-  <li id="action-item-{{ todo.id }}" class="grid min-h-12 grid-cols-[auto_minmax(0,1fr)] items-center gap-x-2 gap-y-1 border-b border-border px-1 py-2 lg:grid-cols-[24px_minmax(0,3fr)_minmax(0,1.25fr)_minmax(0,1.5fr)_auto] lg:gap-x-3{% if merging %} has-checked:bg-surface{% endif %}">
+  <li id="action-item-{{ todo.id }}" class="grid min-h-13 grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 gap-y-1 px-3 py-2.5 hover:bg-hover/60 lg:grid-cols-[24px_minmax(0,3fr)_minmax(0,1.25fr)_minmax(0,1.5fr)_auto] lg:gap-x-4{% if merging %} has-checked:bg-hover{% endif %}">
     {% if merging %}
     <label class="grid min-h-6 min-w-6 cursor-pointer place-items-center">
       <input id="merge-item-{{ todo.id }}" type="checkbox" name="ids" value="{{ todo.id }}"{% if panel.feedback.selected.contains(&todo.id) %} checked{% endif %}{% if loop.first %} autofocus{% endif %} aria-label="Select {{ todo.task }}" class="size-4 cursor-pointer">
@@ -50,7 +50,7 @@
       </div>
     </form>
     {% else %}
-    <span class="min-w-0 wrap-break-word{% if done %} text-muted line-through{% endif %}">{{ todo.task }}</span>
+    <span class="min-w-0 font-medium wrap-break-word{% if done %} font-normal text-muted line-through decoration-control{% endif %}">{{ todo.task }}</span>
     {% endif %}
 
     <div class="col-start-2 flex min-w-0 flex-wrap gap-x-2 gap-y-1 text-secondary lg:col-start-auto">
@@ -63,15 +63,15 @@
       {% let named = crate::pages::format::named_meeting_title(todo.meeting_title.as_str()) %}
       {% let title = crate::pages::format::meeting_title(todo.meeting_title.as_str(), todo.meeting_started_at.as_deref().unwrap_or_default(), shell.clock) %}
       {% let date = shell.clock.date(todo.created_at.as_str()) %}
-      <a href="/meetings/{{ id }}" class="inline-block max-w-full truncate align-middle underline decoration-dotted underline-offset-2 hover:text-accent" title="{{ title }}{% if named.is_some() && !date.is_empty() %} · {{ date }}{% endif %}">{{ title }}{% if named.is_some() && !date.is_empty() %} · {{ date }}{% endif %}</a>
+      <a href="/meetings/{{ id }}" class="inline-flex max-w-full items-center gap-1.5 align-middle text-[13px] hover:text-accent" title="{{ title }}{% if named.is_some() && !date.is_empty() %} · {{ date }}{% endif %}">{{ icons::meetings("size-3.5 shrink-0") }}<span class="truncate">{{ title }}{% if named.is_some() && !date.is_empty() %} · {{ date }}{% endif %}</span></a>
       {% else %}<span>{{ shell.clock.date(todo.created_at.as_str()) }}</span>{% endif %}
     </div>
     {% if shell.user.is_admin && !merging %}
     <div class="col-start-2 flex gap-0.5 text-muted lg:col-start-auto">
-      <a {{ forms::navigate(panel.edit_url(todo.id)) }} class="btn w-8 border-transparent px-0 hover:text-text" title="Edit text" aria-label="Edit text: {{ todo.task }}">{{ item_icons::edit() }}</a>
-      <a {{ forms::navigate(panel.reassign_url(todo.id)) }} class="btn w-8 border-transparent px-0 hover:text-text" title="Reassign" aria-label="Reassign: {{ todo.task }}">{{ item_icons::reassign() }}</a>
+      <a {{ forms::navigate(panel.edit_url(todo.id)) }} class="btn w-8 border-transparent bg-transparent px-0 hover:bg-hover hover:text-text" title="Edit text" aria-label="Edit text: {{ todo.task }}">{{ item_icons::edit() }}</a>
+      <a {{ forms::navigate(panel.reassign_url(todo.id)) }} class="btn w-8 border-transparent bg-transparent px-0 hover:bg-hover hover:text-text" title="Reassign" aria-label="Reassign: {{ todo.task }}">{{ item_icons::reassign() }}</a>
       <form {{ forms::post(panel.write_url("/todos/{}/delete"|format(todo.id), guild.id.as_str())) }}>
-        <button type="submit" class="btn w-8 border-transparent px-0 hover:text-text" title="Delete" aria-label="Delete: {{ todo.task }}">{{ item_icons::delete() }}</button>
+        <button type="submit" class="btn btn-danger w-8 border-transparent bg-transparent px-0 hover:bg-hover hover:text-text" title="Delete" aria-label="Delete: {{ todo.task }}">{{ item_icons::delete() }}</button>
       </form>
     </div>
     {% if reassigning %}

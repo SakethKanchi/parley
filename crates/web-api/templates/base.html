@@ -1,7 +1,8 @@
 {%- import "icons.html" as icons -%}
 {%- import "live/_controls.html" as live -%}
+{%- import "people.html" as people -%}
 {%- macro nav(href, label) -%}
-<a href="{{ href }}"{% if shell.is_current(href) %} aria-current="page"{% endif %} class="flex items-center gap-2.5 rounded-control px-2.5 py-1.5 font-medium text-secondary hover:bg-hover hover:text-text aria-[current=page]:bg-hover aria-[current=page]:text-text aria-[current=page]:underline aria-[current=page]:underline-offset-4 [&[aria-current=page]>svg]:text-accent">
+<a href="{{ href }}"{% if shell.is_current(href) %} aria-current="page"{% endif %} class="flex min-h-9 items-center gap-3 rounded-control border border-transparent px-2.5 font-medium text-secondary hover:bg-hover hover:text-text aria-[current=page]:border-border aria-[current=page]:bg-surface aria-[current=page]:text-text [&[aria-current=page]>svg]:text-accent">
   {{- caller() -}}
   <span>{{ label }}</span>
   {% if href == "/live" %}<span id="sidebar-live-dot" class="ml-auto" aria-live="polite">{{ live::dot(shell.recording) }}</span>{% endif %}
@@ -14,30 +15,30 @@
 {% if shell.guild().is_some() %}<script src="{{ crate::pages::asset("hx-sse.min.js") }}" defer></script>{% endif %}
 <title>{% block title %}{% endblock %} · Parley</title>
 </head>
-<body class="min-h-dvh text-[13px] leading-[18px]">
+<body class="min-h-dvh text-[14px] leading-5">
 {% if let Some(guild) = shell.guild() %}
 <div hidden hx-sse:connect="/live/stream?guild={{ guild.id }}" hx-sse:close="signed-out" hx-swap="none"></div>
 {% endif %}
 <a href="#main" class="sr-only rounded-control bg-accent px-3 py-1.5 text-on-accent focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50">Skip to content</a>
-<div class="dashboard-layout mx-auto grid min-h-dvh w-full max-w-[1440px] grid-rows-[auto_1fr]">
-  <header class="sticky top-0 z-20 flex min-h-12 items-center justify-between gap-3 border-b border-border bg-bg px-4 py-1.5 sm:px-6">
+<div class="dashboard-layout grid min-h-dvh w-full grid-rows-[auto_1fr]">
+  <header class="sticky top-0 z-20 flex min-h-13 items-center justify-between gap-3 border-b border-border bg-bg px-4 py-2 sm:px-8">
     <button id="dashboard-menu-button" type="button" popovertarget="dashboard-menu" aria-controls="dashboard-menu" class="btn">
       {% call icons::svg("size-4") %}<path d="M4 6h16M4 12h16M4 18h16"/>{% endcall %} Menu
     </button>
-    <div class="dashboard-crumb min-w-0 py-1 font-medium">{% block crumb %}{% endblock %}</div>
-    <form action="/search" method="get" role="search" aria-label="Global transcript search" class="relative flex min-w-0 flex-1 items-center md:max-w-64">
-      {{ icons::search("pointer-events-none absolute left-2.5 size-4 text-secondary") }}
-      <input type="search" name="q" aria-label="Search transcripts" placeholder="Search transcripts…" enterkeyhint="search" class="input pr-3 pl-8">
+    <div class="dashboard-crumb min-w-0 py-1 font-medium text-text">{% block crumb %}{% endblock %}</div>
+    <form action="/search" method="get" role="search" aria-label="Global transcript search" class="relative flex min-w-0 flex-1 items-center md:max-w-72">
+      {{ icons::search("pointer-events-none absolute left-3 size-4 text-muted") }}
+      <input type="search" name="q" aria-label="Search transcripts" placeholder="Search transcripts…" enterkeyhint="search" class="input pr-3 pl-9">
     </form>
   </header>
-  <aside id="dashboard-menu" popover="auto" aria-label="Workspace" class="dashboard-menu bg-surface px-3 py-4 text-text">
-    <div class="flex flex-col gap-5">
-      <div class="flex flex-col gap-2.5 px-2">
-        <span class="text-base leading-6 font-semibold tracking-[-0.01em]">Parley</span>
+  <aside id="dashboard-menu" popover="auto" aria-label="Workspace" class="dashboard-menu bg-rail px-3 py-4 text-text">
+    <div class="flex flex-col gap-6">
+      <div class="flex flex-col gap-3">
+        <span class="px-2.5">{{ icons::wordmark() }}</span>
         {%- if let Some(guild) = shell.guild() %}
-        <button type="button" popovertarget="guild-menu" aria-controls="guild-menu" class="flex w-full items-center justify-between gap-2 rounded-control border border-control bg-bg px-2 py-1.5 text-left [anchor-name:--guild-switcher] hover:bg-hover">
-          <span class="flex min-w-0 items-center gap-2">
-            <span aria-hidden="true" class="flex size-5 shrink-0 items-center justify-center rounded-mark border border-border bg-hover text-xs font-medium">{{ shell.initial() }}</span>
+        <button type="button" popovertarget="guild-menu" aria-controls="guild-menu" class="flex min-h-10 w-full items-center justify-between gap-2 rounded-control border border-border bg-surface px-2.5 text-left [anchor-name:--guild-switcher] hover:border-control hover:bg-hover">
+          <span class="flex min-w-0 items-center gap-2.5">
+            <span aria-hidden="true" class="flex size-6 shrink-0 items-center justify-center rounded-mark bg-accent font-label text-sm font-semibold text-on-accent">{{ shell.initial() }}</span>
             <span class="sr-only">Discord server: </span>
             <span class="truncate font-medium">{{ guild.name }}</span>
           </span>
@@ -53,10 +54,10 @@
           {%- endfor %}
         </div>
         {%- else %}
-        <p class="text-muted">No Discord server yet</p>
+        <p class="px-2.5 text-muted">No Discord server yet</p>
         {%- endif %}
       </div>
-      <nav aria-label="Primary" class="flex flex-col gap-1">
+      <nav aria-label="Primary" class="flex flex-col gap-0.5">
         {% call nav("/", "Meetings") %}{{ icons::meetings() }}{% endcall %}
         {% call nav("/live", "Live") %}{{ icons::live() }}{% endcall %}
         {% call nav("/action-items", "Action items") %}{{ icons::action_items() }}{% endcall %}
@@ -68,9 +69,14 @@
       </nav>
     </div>
     <div class="mt-4 border-t border-border pt-3">
-      <button type="button" popovertarget="user-menu" aria-controls="user-menu" class="flex w-full items-center gap-2.5 rounded-control px-2.5 py-1.5 text-left font-medium text-secondary [anchor-name:--user-menu] hover:bg-hover hover:text-text">
-        {{ icons::user() }}
-        <span class="sr-only">Account menu: </span><span class="truncate">{{ shell.user.username }}</span>
+      <button type="button" popovertarget="user-menu" aria-controls="user-menu" class="flex min-h-11 w-full items-center gap-2.5 rounded-control px-2 text-left [anchor-name:--user-menu] hover:bg-hover">
+        {{ people::avatar(shell.user.username, "size-7 text-[11px]") }}
+        <span class="sr-only">Account menu: </span>
+        <span class="flex min-w-0 flex-col leading-tight">
+          <span class="truncate font-medium text-text">{{ shell.user.username }}</span>
+          <span class="text-xs text-muted">{% if shell.user.is_admin %}Admin{% else %}Member{% endif %}</span>
+        </span>
+        {{ icons::chevrons("ml-auto size-4 text-muted") }}
       </button>
       <div id="user-menu" popover="auto" class="popover-menu above rounded-control border border-control bg-surface p-1 text-text [position-anchor:--user-menu]">
         <a href="/account"{% if shell.is_current("/account") %} aria-current="page"{% endif %} class="block rounded-mark px-2 py-1.5 text-secondary hover:bg-hover hover:text-text">{% if shell.user.is_admin %}Account &amp; Users{% else %}Account{% endif %}</a>
@@ -80,7 +86,7 @@
       </div>
     </div>
   </aside>
-  <main id="main" tabindex="-1" class="mx-auto w-full min-w-0 max-w-[1120px] px-4 py-6 [overflow-wrap:anywhere] sm:px-6 sm:py-7">
+  <main id="main" tabindex="-1" class="mx-auto w-full min-w-0 max-w-[1536px] px-4 py-6 [overflow-wrap:anywhere] sm:px-8 sm:py-8">
     {%- block content %}{% endblock %}
   </main>
 </div>

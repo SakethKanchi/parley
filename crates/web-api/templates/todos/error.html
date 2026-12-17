@@ -7,7 +7,7 @@
 {% if error.status.as_u16() == 404 %}
   {{ not_found::content("Action item not found", "/action-items", "Back to Action items") }}
 {% else %}
-  <h1 class="text-[22px] leading-7 font-semibold tracking-[-0.02em]">Action item unavailable</h1>
+  <h1 class="page-title">Action item unavailable</h1>
   <p class="mt-2 flex items-start gap-2" role="alert">{{ icons::warning("size-4 shrink-0") }} {{ error.message() }}</p>
   <a href="/action-items" class="btn mt-4">Back to Action items</a>
 {% endif %}

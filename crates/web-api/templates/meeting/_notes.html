@@ -1,23 +1,24 @@
-<div class="max-w-[680px] min-w-0 space-y-7 text-[14px] leading-[22px] wrap-break-word">
+{% import "icons.html" as icons %}
+<div class="max-w-[700px] min-w-0 space-y-8 text-[15px] leading-6 wrap-break-word">
   {% if document.is_empty() %}
   <p class="text-secondary">No notes are available for this meeting.</p>
   {% endif %}
   {% if !document.summary.is_empty() %}
   <section>
-    <h2 class="mb-2 text-[15px] font-semibold">Summary</h2>
-    <p class="whitespace-pre-line">{{ document.summary }}</p>
+    <h2 class="mb-2 section-title">Summary</h2>
+    <p class="whitespace-pre-line text-[16px] leading-[26px]">{{ document.summary }}</p>
   </section>
   {% endif %}
   {% if !document.topics.is_empty() %}
   <section class="space-y-5">
-    <h2 class="text-[15px] font-semibold">Topics</h2>
+    <h2 class="section-title">Topics</h2>
     {% for topic in document.topics %}
     <div>
-      <h3 class="mb-2 font-medium">{{ topic.title }}</h3>
-      <ul class="list-disc space-y-2 pl-4 text-secondary marker:text-muted">
+      <h3 class="mb-1.5 font-semibold">{{ topic.title }}</h3>
+      <ul class="list-disc space-y-1.5 pl-5 text-secondary marker:text-control">
         {% for point in topic.points %}
-        <li>{{ point.text }}{% if let Some(line) = point.line %}
-          <a href="/meetings/{{ id }}/transcript#line-{{ line.id }}" class="ml-1.5 whitespace-nowrap text-xs text-muted tabular-nums underline decoration-dotted underline-offset-2 hover:text-accent"><span class="sr-only">{% if point.related %}Related transcript at {% else %}Transcript at {% endif %}</span>{{ self::line_time(line) }}</a>{% endif %}
+        <li class="pl-0.5">{{ point.text }}{% if let Some(line) = point.line %}
+          <a href="/meetings/{{ id }}/transcript#line-{{ line.id }}" class="timecode ml-1.5 text-[13px] whitespace-nowrap"><span class="sr-only">{% if point.related %}Related transcript at {% else %}Transcript at {% endif %}</span>{{ self::line_time(line) }}</a>{% endif %}
         </li>
         {% endfor %}
       </ul>
@@ -27,17 +28,17 @@
   {% endif %}
   {% if !document.decisions.is_empty() %}
   <section>
-    <h2 class="mb-2 text-[15px] font-semibold">Decisions</h2>
-    <ul class="list-disc space-y-2 pl-4 text-secondary marker:text-muted">
-      {% for decision in document.decisions %}<li>{{ decision }}</li>{% endfor %}
+    <h2 class="mb-2 section-title">Decisions</h2>
+    <ul class="space-y-1.5">
+      {% for decision in document.decisions %}<li class="flex gap-2.5">{{ icons::check("mt-1 size-4 text-accent") }}<span>{{ decision }}</span></li>{% endfor %}
     </ul>
   </section>
   {% endif %}
   {% if !document.questions.is_empty() %}
   <section>
-    <h2 class="mb-2 text-[15px] font-semibold">Open questions</h2>
-    <ul class="list-disc space-y-2 pl-4 text-secondary marker:text-muted">
-      {% for question in document.questions %}<li>{{ question }}</li>{% endfor %}
+    <h2 class="mb-2 section-title">Open questions</h2>
+    <ul class="space-y-1.5 text-secondary">
+      {% for question in document.questions %}<li class="flex gap-2.5">{{ icons::question("mt-1 size-4 text-muted") }}<span>{{ question }}</span></li>{% endfor %}
     </ul>
   </section>
   {% endif %}

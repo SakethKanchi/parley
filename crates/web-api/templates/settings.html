@@ -1,44 +1,39 @@
 {% extends "base.html" %}
 {% import "settings/_controls.html" as controls %}
 {% block title %}Settings{% endblock %}
-{% block crumb %}Settings{% endblock %}
 {% block content %}
 <div class="max-w-[960px]">
-  <header class="mb-7">
-    <h1 class="text-[22px] leading-7 font-semibold tracking-[-0.02em]">Settings</h1>
+  <header>
+    <h1 class="page-title">Settings</h1>
     {% if shell.guild().is_none() %}
       {% include "_no_discord_server.html" %}
     {% else %}
       <p class="mt-1 text-secondary">Manage the Discord connection and configure how Parley records and posts notes.</p>
     {% endif %}
   </header>
-  <div class="grid gap-6 lg:grid-cols-[9rem_minmax(0,1fr)] lg:gap-10">
-    <nav data-settings-nav aria-label="Settings sections" class="flex flex-wrap items-start gap-1 self-start lg:sticky lg:top-20 lg:flex-col">
-      {% let current = view.current_section() %}
-      {{ controls::jump("connection", "Connection", current) }}
-      {% if view.cfg.is_some() %}
-      {{ controls::jump("notes", "Notes", current) }}
-      {{ controls::jump("transcription", "Transcription", current) }}
-      {% endif %}
-      {{ controls::jump("keys", "API keys", current) }}
-      {% if view.cfg.is_some() %}
-      {{ controls::jump("delivery", "Delivery", current) }}
-      {{ controls::jump("recording", "Recording", current) }}
-      {% endif %}
-    </nav>
-    <div class="min-w-0 space-y-8">
-      {% if view.config_error %}
-        {{ controls::warning(crate::pages::settings::CONFIG_ERROR) }}
-      {% endif %}
-      {% include "settings/_sections.html" %}
-      <p class="border-t border-border pt-4 text-secondary">
-        <span class="font-medium text-text">Discord slash commands:</span>
-        {% for command in setup::COMMAND_CATALOG %}
-          <span class="whitespace-nowrap" title="{{ command.summary }}">/{{ command.name }}{% if command.admin %} (admins){% endif %}</span>{% if !loop.last %}<span aria-hidden="true"> · </span>{% endif %}
-        {% endfor %}
-      </p>
-    </div>
+  <nav aria-label="Settings sections" class="mt-6 flex flex-wrap items-end gap-x-7 gap-y-2 border-b border-border">
+    {{ controls::tab("connection", "Connection", view) }}
+    {% if shell.guild().is_some() %}
+    {{ controls::tab("notes", "Notes", view) }}
+    {{ controls::tab("transcription", "Transcription", view) }}
+    {% endif %}
+    {{ controls::tab("keys", "API keys", view) }}
+    {% if shell.guild().is_some() %}
+    {{ controls::tab("delivery", "Delivery", view) }}
+    {{ controls::tab("recording", "Recording", view) }}
+    {% endif %}
+  </nav>
+  <div class="mt-6">
+    {% include "settings/_sections.html" %}
   </div>
+  {% if view.show("connection") %}
+  <p class="mt-8 flex flex-wrap items-center gap-x-1.5 gap-y-2 text-secondary">
+    <span class="mr-1 font-medium text-text">Discord slash commands:</span>
+    {% for command in setup::COMMAND_CATALOG %}
+      <span class="rounded-mark bg-hover px-1.5 py-0.5 whitespace-nowrap" title="{{ command.summary }}">/{{ command.name }}{% if command.admin %} <span class="text-muted">(admins)</span>{% endif %}</span>
+    {% endfor %}
+  </p>
+  {% endif %}
 </div>
 <script type="module" src="{{ crate::pages::asset("settings.js") }}"></script>
 {% endblock %}

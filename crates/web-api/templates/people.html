@@ -2,12 +2,12 @@
 
 {#- A 24 px circle in the person's color with dark initials and a ring in the page color. -#}
 {%- macro avatar(name, class = "size-6 text-[10px]") -%}
-<span aria-hidden="true" title="{{ name }}" class="{{ class }} relative inline-flex shrink-0 items-center justify-center rounded-full font-semibold text-avatar-text ring-2 ring-bg" style="background:{{ crate::pages::person_color(name) }}">{{ crate::pages::initials(name) }}</span>
+<span aria-hidden="true" title="{{ name }}" class="{{ class }} relative inline-flex shrink-0 items-center justify-center rounded-full font-semibold text-avatar-text ring-2 ring-(--avatar-ring)" style="background:{{ crate::pages::person_color(name) }}">{{ crate::pages::initials(name) }}</span>
 {%- endmacro -%}
 
 {#- Overlapping avatars, earlier people on top; `names` is any iterator of &str-like values. -#}
 {%- macro avatars(names) -%}
-<span class="flex items-center -space-x-1.5">
+<span class="flex items-center -space-x-1">
   {%- for name in names -%}
   <span class="relative inline-flex" style="z-index:{{ 50 - loop.index0 }}">{{ avatar(name) }}</span>
   {%- endfor -%}

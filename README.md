@@ -143,6 +143,8 @@ For Docker or source installs on a branch tracking `origin/master`, run the upda
 scripts/update.sh
 ```
 
+The dashboard checks GitHub for a new release once a day and shows "Update available" in the sidebar to admins. Change the schedule or turn it off in Settings → Updates.
+
 The updater fast-forwards a clean checkout. It recreates running containers and rebuilds stopped images. On the host it builds Parley when Cargo is installed, then refreshes the sidecar virtual environment if present. Stop the old process before starting `target/release/parley`.
 
 For a prebuilt install, stop Parley, fetch tags with `git fetch --tags`, and switch to the new release tag with `git switch --detach <release-tag>`. Extract that release's archive over the checkout, refresh the sidecar virtual environment if you use local transcription, and start `./parley` again. Keep the same data directory and `.env`.
@@ -215,6 +217,7 @@ Secrets go in `.env` only (or the dashboard, which writes to `.env`). `/setup` n
 | `STT_IDLE_UNLOAD_SECONDS` | Free the whisper model after this many idle seconds; without Docker the bot stops the whole sidecar (default 600, `0` keeps it running) |
 | `DATA_DIR` | Where the SQLite db and audio live (default `/data` if present, else the working directory) |
 | `WEB_UI`, `WEB_UI_PORT`, `WEB_UI_HOST` | Dashboard on/off, port, and bind address |
+| `UPDATE_CHECK` | How often the dashboard checks GitHub for a new release: `daily` (default), `weekly`, `monthly`, or `off`. Settings → Updates changes it |
 
 **Whisper model size:** `tiny` and `base` run anywhere, `small` suits a 4-core CPU, and `medium` or `large-v3` want a GPU. Docker runs on CPU unless you set the sidecar's `GPU` build arg to `"true"` and enable the `deploy` block in `docker-compose.yml` (needs the NVIDIA Container Toolkit).
 
@@ -222,6 +225,7 @@ Secrets go in `.env` only (or the dashboard, which writes to `.env`). `/setup` n
 
 - The bot shows `[REC]` in its nickname while recording. You are responsible for getting consent from everyone recorded; the law varies by place.
 - With the local sidecar, audio never leaves your machine. Only transcript text goes to your summarizer, and with Ollama nothing leaves at all. A cloud transcription provider receives the audio.
+- The dashboard asks GitHub's API for Parley's latest release on the `UPDATE_CHECK` schedule. The request carries nothing about your server; set `UPDATE_CHECK=off` to stop it.
 - The dashboard binds to `127.0.0.1` and requires a login. Admin-only actions cover keys, credentials, and deleting meetings. Keys and the bot token are never sent to the browser. To reach it remotely, use an SSH tunnel or a reverse proxy with TLS; never expose port 3000 directly.
 
 ## Development

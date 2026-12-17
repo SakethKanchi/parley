@@ -41,6 +41,7 @@ async fn settings_require_admin_for_page_and_all_actions() {
         "recording",
         "bot",
         "sidecar",
+        "updates",
     ] {
         assert_eq!(
             submit(&viewer, path, "action=start").await.status,
@@ -48,6 +49,94 @@ async fn settings_require_admin_for_page_and_all_actions() {
             "{path}"
         );
     }
+}
+
+/// Serves GitHub's latest-release answer: `/latest` has a release, `/none` has none yet.
+async fn release_feed() -> String {
+    let app = axum::Router::new()
+        .route(
+            "/latest",
+            axum::routing::get(|| async { axum::Json(json!({"tag_name": "v99.0.0"})) }),
+        )
+        .route(
+            "/none",
+            axum::routing::get(|| async { axum::http::StatusCode::NOT_FOUND }),
+        );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    tokio::spawn(async move { axum::serve(listener, app).await });
+    format!("http://{address}")
+}
+
+#[tokio::test]
+async fn settings_saves_update_schedule_and_shows_a_newer_release_to_admins() {
+    use crate::updates::{Frequency, Updates};
+    let mut state = dashboard().await;
+    let feed = release_feed().await;
+    state.updates = Arc::new(Updates::with_source(
+        Frequency::Daily,
+        format!("{feed}/latest"),
+    ));
+    let admin = Client::changed_admin(&state);
+    let id = member(&state, "viewer", &PASSWORD, false);
+    let viewer = Client::new(&state).member(&state, id);
+
+    let saved = submit(&admin, "updates", "frequency=monthly").await;
+    assert_eq!(saved.status, 200);
+    assert!(saved.text.contains("value=\"monthly\" selected"));
+    assert_eq!(state.updates.frequency(), Frequency::Monthly);
+    assert!(
+        fs::read_to_string(&state.env_file)
+            .unwrap()
+            .lines()
+            .any(|line| line == "UPDATE_CHECK=monthly")
+    );
+    assert_eq!(
+        submit(&admin, "updates", "frequency=hourly").await.status,
+        400
+    );
+
+    assert!(!admin.get("/").await.text.contains("Update available"));
+    let checked = submit(&admin, "updates", "action=check").await;
+    assert_eq!(checked.status, 200);
+    assert!(checked.text.contains("Parley 99.0.0 is available"));
+    assert!(
+        checked
+            .text
+            .contains("https://github.com/SakethKanchi/parley/releases/tag/v99.0.0")
+    );
+    assert!(admin.get("/").await.text.contains("Update available"));
+    assert!(!viewer.get("/").await.text.contains("Update available"));
+}
+
+#[tokio::test]
+async fn settings_reports_when_no_release_exists_or_github_is_unreachable() {
+    use crate::updates::{Frequency, Updates};
+    let mut state = dashboard().await;
+    let feed = release_feed().await;
+    state.updates = Arc::new(Updates::with_source(
+        Frequency::Daily,
+        format!("{feed}/none"),
+    ));
+    let admin = Client::changed_admin(&state);
+    let none = submit(&admin, "updates", "action=check").await;
+    assert_eq!(none.status, 200);
+    assert!(none.text.contains("no release published yet"));
+    assert!(!admin.get("/").await.text.contains("Update available"));
+
+    let mut state = dashboard().await;
+    let closed = std::net::TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap();
+    state.updates = Arc::new(Updates::with_source(
+        Frequency::Daily,
+        format!("http://{closed}/latest"),
+    ));
+    let admin = Client::changed_admin(&state);
+    let failed = submit(&admin, "updates", "action=check").await;
+    assert_eq!(failed.status, 502);
+    assert!(failed.text.contains("Could not reach GitHub"));
 }
 
 #[tokio::test]

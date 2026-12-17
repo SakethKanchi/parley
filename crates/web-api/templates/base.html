@@ -69,6 +69,15 @@
       </nav>
     </div>
     <div class="mt-4 border-t border-border pt-3">
+      {%- if let Some(update) = shell.update %}
+      <a href="/settings?section=updates" class="mb-2 flex items-center gap-2.5 rounded-control border border-accent/40 bg-accent/10 px-2.5 py-2 hover:bg-accent/15">
+        {{ icons::update("size-[18px] text-accent") }}
+        <span class="flex min-w-0 flex-col leading-tight">
+          <span class="font-medium text-text">Update available</span>
+          <span class="text-xs text-secondary">Parley {{ update.version }}</span>
+        </span>
+      </a>
+      {%- endif %}
       <button type="button" popovertarget="user-menu" aria-controls="user-menu" class="flex min-h-11 w-full items-center gap-2.5 rounded-control px-2 text-left [anchor-name:--user-menu] hover:bg-hover">
         {{ people::avatar(shell.user.username, "size-7 text-[11px]") }}
         <span class="sr-only">Account menu: </span>

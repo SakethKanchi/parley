@@ -19,6 +19,10 @@
 {%- call svg(class) -%}<path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/>{%- endcall -%}
 {%- endmacro -%}
 
+{%- macro update(class = "size-[18px]") -%}
+{%- call svg(class) -%}<circle cx="12" cy="12" r="10"/><path d="m16 12-4-4-4 4"/><path d="M12 16V8"/>{%- endcall -%}
+{%- endmacro -%}
+
 {%- macro analytics(class = "size-[18px]") -%}
 {%- call svg(class) -%}<path d="M3 3v16a2 2 0 0 0 2 2h16"/><path d="M18 17V9"/><path d="M13 17V5"/><path d="M8 17v-3"/>{%- endcall -%}
 {%- endmacro -%}

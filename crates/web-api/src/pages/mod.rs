@@ -70,6 +70,8 @@ pub(crate) struct Shell {
     pub path: String,
     /// Formats dates in the viewer's time zone.
     pub clock: Clock,
+    /// A newer Parley release, shown to admins because only they can update.
+    pub update: Option<crate::updates::Release>,
 }
 
 impl Shell {
@@ -149,6 +151,7 @@ impl FromRequestParts<AppState> for Shell {
             .get(current)
             .is_some_and(|guild| is_recording(state, &guild.id));
         Ok(Self {
+            update: user.is_admin.then(|| state.updates.available()).flatten(),
             user,
             guilds,
             current,

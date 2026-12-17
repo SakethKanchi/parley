@@ -23,6 +23,7 @@ use crate::{
     AppState, Channel, Error, Result,
     request::query,
     system::{self, SystemStatus},
+    updates::{self, Frequency},
 };
 
 pub(super) fn routes() -> Router<AppState> {
@@ -40,6 +41,7 @@ enum Section {
     Keys,
     Delivery,
     Recording,
+    Updates,
 }
 
 impl Section {
@@ -51,6 +53,7 @@ impl Section {
             "keys" => Self::Keys,
             "delivery" => Self::Delivery,
             "recording" => Self::Recording,
+            "updates" => Self::Updates,
             _ => return None,
         })
     }
@@ -63,6 +66,7 @@ impl Section {
             Self::Keys => "keys",
             Self::Delivery => "delivery",
             Self::Recording => "recording",
+            Self::Updates => "updates",
         }
     }
 
@@ -74,11 +78,12 @@ impl Section {
             Self::Keys => "API key settings saved.",
             Self::Delivery => "Delivery settings saved.",
             Self::Recording => "Recording settings saved.",
+            Self::Updates => "Update settings saved.",
         }
     }
 
     fn guild_scoped(self) -> bool {
-        !matches!(self, Self::Connection | Self::Keys)
+        !matches!(self, Self::Connection | Self::Keys | Self::Updates)
     }
 }
 
@@ -96,6 +101,11 @@ struct Feedback {
 
 struct View {
     section: Section,
+    update_frequency: Frequency,
+    update_status: updates::Status,
+    /// When the last check finished, in the viewer's time zone.
+    update_checked: Option<String>,
+    update_available: Option<updates::Release>,
     sys: SystemStatus,
     cfg: Option<GuildConfig>,
     config_error: bool,
@@ -113,6 +123,7 @@ impl View {
         let mut cfg = None;
         let mut config_error = false;
         let mut channels = Vec::new();
+        let update_status = state.updates.status();
         if section.guild_scoped()
             && let Some(guild) = shell.guild()
         {
@@ -128,6 +139,13 @@ impl View {
         }
         Ok(Self {
             section,
+            update_frequency: state.updates.frequency(),
+            update_checked: update_status
+                .checked_at
+                .as_deref()
+                .map(|iso| shell.clock.date_time(iso)),
+            update_status,
+            update_available: state.updates.available(),
             sys: system::system_status(state)?,
             cfg,
             config_error,
@@ -493,6 +511,17 @@ async fn apply(
             };
             return Ok((section.slug(), message));
         }
+        "updates" => {
+            if let Some(notice) = service_feedback(path, &action) {
+                updates::check(state).await?;
+                return Ok(notice);
+            }
+            let frequency = form
+                .get("frequency")
+                .and_then(|value| Frequency::parse(value))
+                .ok_or_else(|| Error::bad("Choose how often to check for updates."))?;
+            system::save_update_check(state.clone(), frequency).await?;
+        }
         _ => {
             let guild = shell.guild().ok_or_else(|| Error::bad(NO_SERVER))?;
             if form.get("guild") != Some(&guild.id) {
@@ -566,6 +595,7 @@ fn service_feedback(path: &str, action: &str) -> Option<(&'static str, &'static 
         ("sidecar", "start") => ("sidecar-start", "Sidecar start requested."),
         ("sidecar", "restart") => ("sidecar-restart", "Sidecar restart requested."),
         ("sidecar", "stop") => ("sidecar-stop", "Sidecar stop requested."),
+        ("updates", "check") => ("updates-check", "Checked GitHub for a new release."),
         _ => return None,
     })
 }

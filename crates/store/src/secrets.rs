@@ -198,6 +198,11 @@ fn persist_env(path: &Path, values: &[(&str, &str)]) -> Result<()> {
     Ok(())
 }
 
+/// Saves how often the dashboard checks for a new release. The caller validates `frequency`.
+pub fn set_update_check(env_path: &Path, frequency: &str) -> Result<()> {
+    persist_env(env_path, &[("UPDATE_CHECK", frequency)])
+}
+
 pub fn set_provider_key(
     env: &mut Settings,
     env_path: &Path,

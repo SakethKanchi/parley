@@ -1,0 +1,40 @@
+{% import "settings/_controls.html" as controls %}
+<section id="updates" aria-labelledby="updates-title">
+  {{ controls::heading("updates", "Updates", "Parley asks GitHub for its latest release. Nothing about your server is sent.") }}
+  {{ controls::feedback(view, "updates") }}
+  {% if let Some(release) = view.update_available %}
+  <div class="mt-4 rounded-control border border-accent/40 bg-accent/10 px-4 py-3">
+    <p class="font-medium">Parley {{ release.version }} is available</p>
+    <p class="mt-1 text-secondary">From your Parley checkout, run <code class="rounded-mark bg-hover px-1.5 py-0.5 text-text">scripts/update.sh</code>. It updates Docker and source installs. For a prebuilt install, download the archive from the release page.</p>
+    <p class="mt-2"><a href="{{ release.url() }}" class="font-medium text-accent underline underline-offset-4">Release notes for {{ release.version }}</a></p>
+  </div>
+  {% endif %}
+  <div class="flex flex-wrap items-start justify-between gap-3 border-b border-border py-3">
+    <div>
+      <p class="font-medium">Installed version</p>
+      <p class="mt-0.5 text-secondary tabular-nums" role="status">
+        {{ crate::updates::VERSION }}
+        {%- if view.update_status.failed %} · could not reach GitHub
+        {%- else if let Some(latest) = view.update_status.latest %}{% if view.update_available.is_none() %} · up to date{% else %} · latest is {{ latest.version }}{% endif %}
+        {%- else if view.update_status.checked_at.is_some() %} · no release published yet
+        {%- endif %}
+      </p>
+      <p class="mt-0.5 text-muted">{% if let Some(checked) = view.update_checked %}Last checked {{ checked }}{% else %}Not checked since Parley started{% endif %}</p>
+    </div>
+    <form {{ controls::form("update-check", "updates", "updates") }} class="group flex flex-wrap items-center gap-2">
+      <button type="submit" name="action" value="check" class="btn">Check now</button>
+      {{ controls::pending("Checking…") }}
+    </form>
+  </div>
+  <form {{ controls::form("update-settings", "updates", "updates") }} class="group">
+    {% call controls::row() %}
+      {{ controls::label("update-frequency", "Check for updates", "Turn this off to stop all requests to GitHub.") }}
+      <select class="input" id="update-frequency" name="frequency" aria-describedby="update-frequency-hint">
+        {% for frequency in crate::updates::Frequency::ALL %}
+        <option value="{{ frequency.slug() }}"{% if frequency == view.update_frequency %} selected{% endif %}>{{ frequency.label() }}</option>
+        {% endfor %}
+      </select>
+    {% endcall %}
+    {{ controls::save("Save update settings") }}
+  </form>
+</section>

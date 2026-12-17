@@ -5,6 +5,7 @@ mod pages;
 mod request;
 mod system;
 mod todos;
+pub mod updates;
 
 use std::{
     io,
@@ -79,6 +80,7 @@ pub struct AppState {
     retry_failures: Arc<Mutex<std::collections::HashMap<i64, &'static str>>>,
     api_merges: Arc<Mutex<std::collections::HashMap<i64, usize>>>,
     clock: Arc<dyn Fn() -> u64 + Send + Sync>,
+    pub updates: Arc<updates::Updates>,
 }
 
 impl AppState {
@@ -116,6 +118,12 @@ impl AppState {
                     .unwrap_or_default()
                     .as_millis() as u64
             }),
+            updates: Arc::new(updates::Updates::new(
+                std::env::var("UPDATE_CHECK")
+                    .ok()
+                    .and_then(|value| updates::Frequency::parse(&value))
+                    .unwrap_or(updates::Frequency::Daily),
+            )),
         })
     }
 

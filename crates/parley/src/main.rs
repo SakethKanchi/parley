@@ -141,6 +141,7 @@ async fn run(config: BootEnv, root: PathBuf) -> Result<()> {
         state.env_file = config.env_file;
         state.bot = Some(bot.clone());
         state.sidecar = Some(Arc::new(Sidecar(sidecar.clone())));
+        tokio::spawn(web_api::updates::run(state.clone()));
         let (address, server) = web_api::serve(state, host, port)
             .await
             .with_context(|| format!("[web] failed to bind {host}:{port}"))?;

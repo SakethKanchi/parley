@@ -15,7 +15,7 @@ use store::{
     config::{GuildConfig, any_guild_uses_sidecar, get_guild_config, set_guild_config},
     secrets::{
         CONNECTION_SETTINGS, ConnectionStatus, SecretStatus, connection_status, is_secret_provider,
-        secret_status, set_connection, set_provider_key,
+        secret_status, set_connection, set_provider_key, set_update_check,
     },
 };
 use summarizers::{
@@ -25,6 +25,7 @@ use summarizers::{
 
 use crate::{
     AppState, Channel, Error, Reply, Result, auth::require_admin, pipeline_task, request::query,
+    updates::Frequency,
 };
 
 pub(crate) fn routes() -> Router<AppState> {
@@ -236,6 +237,17 @@ pub(crate) async fn save_provider_key(
             secrets,
             providers: available_providers(&env.summarizers),
         })
+    })
+    .await
+}
+
+pub(crate) async fn save_update_check(state: AppState, frequency: Frequency) -> Result<()> {
+    pipeline_task(move || {
+        // Holding the env lock serializes every write to the .env file.
+        let _env = state.env.write().map_err(|_| Error::internal())?;
+        set_update_check(&state.env_file, frequency.slug()).map_err(settings_error)?;
+        state.updates.set_frequency(frequency);
+        Ok(())
     })
     .await
 }

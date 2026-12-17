@@ -3,5 +3,7 @@ members = ["crates/*"]
 resolver = "3"
 
 [workspace.package]
+# The release version. Tag releases `v<version>`; the dashboard compares it with GitHub's latest release.
+version = "3.0.0"
 edition = "2024"
 rust-version = "1.89"

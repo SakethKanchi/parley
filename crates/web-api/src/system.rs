@@ -15,7 +15,8 @@ use store::{
     config::{GuildConfig, any_guild_uses_sidecar, get_guild_config, set_guild_config},
     secrets::{
         CONNECTION_SETTINGS, ConnectionStatus, SecretStatus, connection_status, is_secret_provider,
-        secret_status, set_connection, set_provider_key, set_update_check,
+        secret_status, set_command_webhook_secret, set_connection, set_provider_key,
+        set_update_check,
     },
 };
 use summarizers::{
@@ -237,6 +238,15 @@ pub(crate) async fn save_provider_key(
             secrets,
             providers: available_providers(&env.summarizers),
         })
+    })
+    .await
+}
+
+pub(crate) async fn save_command_webhook_secret(state: AppState, secret: String) -> Result<()> {
+    pipeline_task(move || {
+        let mut env = state.env.write().map_err(|_| Error::internal())?;
+        set_command_webhook_secret(&mut env.settings, &state.env_file, &secret)
+            .map_err(settings_error)
     })
     .await
 }

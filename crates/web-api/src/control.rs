@@ -43,6 +43,8 @@ pub trait BotControl: Send + Sync {
     fn guilds(&self) -> Vec<Channel>;
     fn text_channels(&self, guild_id: &str) -> Vec<Channel>;
     fn voice_members(&self, guild_id: &str, channel_id: &str) -> Vec<VoiceMember>;
+    /// Re-registers a server's slash commands, built-in and custom. A stopped bot registers them on start.
+    async fn deploy_commands(&self, guild_id: &str) -> std::result::Result<(), String>;
     async fn deliver(
         &self,
         meeting: &Meeting,

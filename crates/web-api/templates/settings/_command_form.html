@@ -1,0 +1,56 @@
+{% import "settings/_controls.html" as controls %}
+{#- `id` 0 means a new command. -#}
+{% macro command_form(guild, prefix, id, spec) %}
+<form {{ controls::form(prefix, "commands", "commands") }} class="group" data-command-form>
+  <input type="hidden" name="guild" value="{{ guild }}">
+  {% if id == 0 %}<input type="hidden" name="action" value="create">
+  {% else %}<input type="hidden" name="action" value="update"><input type="hidden" name="id" value="{{ id }}">{% endif %}
+  {% call controls::row() %}
+    {{ controls::label(prefix ~ "-name", "Name", "Members type /name. Lowercase letters, digits, - and _.") }}
+    <input class="input" id="{{ prefix }}-name" name="name" value="{{ spec.name }}" required maxlength="32" pattern="[a-z0-9_\-]+" autocomplete="off" spellcheck="false" aria-describedby="{{ prefix }}-name-hint">
+  {% endcall %}
+  {% call controls::row() %}
+    {{ controls::label(prefix ~ "-description", "Description", "Shown in Discord's command picker.") }}
+    <input class="input" id="{{ prefix }}-description" name="description" value="{{ spec.description }}" required maxlength="100" aria-describedby="{{ prefix }}-description-hint">
+  {% endcall %}
+  {% call controls::row() %}
+    {{ controls::label(prefix ~ "-kind", "Who answers", "Your AI provider follows a prompt, or Parley calls your own webhook.") }}
+    <select class="input" id="{{ prefix }}-kind" name="kind" aria-describedby="{{ prefix }}-kind-hint">
+      <option value="prompt"{% if spec.kind.slug() == "prompt" %} selected{% endif %}>AI prompt</option>
+      <option value="webhook"{% if spec.kind.slug() == "webhook" %} selected{% endif %}>Webhook</option>
+    </select>
+  {% endcall %}
+  <div data-kind-field="prompt" class="grid gap-2 border-b border-border py-4">
+    <label class="field-label" for="{{ prefix }}-prompt">Prompt</label>
+    <p id="{{ prefix }}-prompt-hint" class="text-muted">What the AI should do. Parley adds the member's input and the data you choose below.</p>
+    <textarea class="input min-h-28" id="{{ prefix }}-prompt" name="prompt" maxlength="4000" aria-describedby="{{ prefix }}-prompt-hint">{% if let Some(prompt) = spec.prompt %}{{ prompt }}{% endif %}</textarea>
+  </div>
+  <div data-kind-field="webhook">
+  {% call controls::row() %}
+    {{ controls::label(prefix ~ "-url", "Webhook URL", "https://, or http:// for this machine. Parley signs every request.") }}
+    <input class="input" id="{{ prefix }}-url" name="webhookUrl" value="{% if let Some(url) = spec.webhook_url %}{{ url }}{% endif %}" inputmode="url" autocomplete="off" spellcheck="false" aria-describedby="{{ prefix }}-url-hint">
+  {% endcall %}
+  </div>
+  {% call controls::row() %}
+    {{ controls::label(prefix ~ "-context", "Data it can read", "Sent to the AI provider or your webhook with each use.") }}
+    <select class="input" id="{{ prefix }}-context" name="context" aria-describedby="{{ prefix }}-context-hint">
+      {% for context in store::commands::CommandContext::ALL %}
+      <option value="{{ context.slug() }}"{% if context.slug() == spec.context.slug() %} selected{% endif %}>{{ crate::pages::settings::context_label(context) }}</option>
+      {% endfor %}
+    </select>
+  {% endcall %}
+  {% call controls::row() %}
+    {{ controls::label(prefix ~ "-input", "Text input", "Optional. Describe the text members can add, for example \"Your question\".") }}
+    <input class="input" id="{{ prefix }}-input" name="inputDescription" value="{% if let Some(label) = spec.input_description %}{{ label }}{% endif %}" maxlength="100" aria-describedby="{{ prefix }}-input-hint">
+  {% endcall %}
+  <label class="flex cursor-pointer items-start justify-between gap-3 border-b border-border py-3">
+    <span><span class="block font-medium">Admins only</span><span class="mt-0.5 block text-muted">Only members with Manage Server can run it.</span></span>
+    <input type="checkbox" name="adminOnly" class="mt-0.5 size-4 shrink-0"{% if spec.admin_only %} checked{% endif %}>
+  </label>
+  <label class="flex cursor-pointer items-start justify-between gap-3 border-b border-border py-3">
+    <span><span class="block font-medium">Private reply</span><span class="mt-0.5 block text-muted">Only the member who ran it sees the answer.</span></span>
+    <input type="checkbox" name="privateReply" class="mt-0.5 size-4 shrink-0"{% if spec.private_reply %} checked{% endif %}>
+  </label>
+  {% if id == 0 %}{{ controls::save("Add command") }}{% else %}{{ controls::save("Save command") }}{% endif %}
+</form>
+{% endmacro %}

@@ -1,5 +1,6 @@
 use std::{
     collections::HashSet,
+    num::NonZeroU64,
     path::PathBuf,
     sync::{Arc, Mutex},
 };
@@ -30,6 +31,7 @@ pub(crate) const INTENTS: GatewayIntents =
 pub struct BotConfig {
     pub summarizers: Env,
     pub stt_url: Option<String>,
+    pub command_webhook_secret: String,
 }
 
 pub(crate) type ReadConfig = Arc<dyn Fn() -> BotConfig + Send + Sync>;
@@ -288,6 +290,20 @@ impl BotController {
         Ok(json!({"ok": false, "error": "No active recording in that channel."}))
     }
 
+    /// Redeploy the guild's commands. If the bot is stopped, it will deploy them on startup.
+    pub async fn deploy_commands(&self, guild_id: &str) -> Result<(), String> {
+        let guild = guild_id
+            .parse::<NonZeroU64>()
+            .map(GuildId::from)
+            .map_err(|_| "Invalid Discord guild ID.".to_owned())?;
+        if let Some(bot) = self.bot() {
+            bot.redeploy_guild(guild)
+                .await
+                .map_err(|error| error.to_string())?;
+        }
+        Ok(())
+    }
+
     pub fn cache(&self) -> Option<Arc<Cache>> {
         self.bot().map(|bot| bot.cache_handle())
     }
@@ -369,6 +385,18 @@ mod tests {
             bot.stop_meeting("1", "2").await.unwrap_err().to_string(),
             "Bot is not running."
         );
+    }
+
+    #[tokio::test]
+    async fn stopped_command_deployment_validates_guild_and_needs_no_connection() {
+        let bot = BotController::new(
+            Arc::new(Store::open(":memory:").unwrap()),
+            PathBuf::new(),
+            BotConfig::default,
+        );
+        assert_eq!(bot.deploy_commands("10").await, Ok(()));
+        assert!(bot.deploy_commands("0").await.is_err());
+        assert!(bot.deploy_commands("invalid").await.is_err());
     }
 
     #[test]

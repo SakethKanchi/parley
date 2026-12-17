@@ -1106,6 +1106,12 @@
   "schema": [
     {
       "type": "index",
+      "name": "custom_commands_name",
+      "tbl_name": "custom_commands",
+      "sql": "CREATE UNIQUE INDEX custom_commands_name ON custom_commands(guild_id, name)"
+    },
+    {
+      "type": "index",
       "name": "meetings_guild",
       "tbl_name": "meetings",
       "sql": "CREATE INDEX meetings_guild ON meetings(guild_id)"
@@ -1181,6 +1187,12 @@
       "name": "attendees",
       "tbl_name": "attendees",
       "sql": "CREATE TABLE attendees (\n  meeting_id INTEGER, user_id TEXT, display_name TEXT,\n  UNIQUE(meeting_id, user_id)\n)"
+    },
+    {
+      "type": "table",
+      "name": "custom_commands",
+      "tbl_name": "custom_commands",
+      "sql": "CREATE TABLE custom_commands (\n  id INTEGER PRIMARY KEY AUTOINCREMENT,\n  guild_id TEXT NOT NULL,\n  name TEXT NOT NULL,\n  description TEXT NOT NULL,\n  kind TEXT NOT NULL,\n  prompt TEXT,\n  webhook_url TEXT,\n  context TEXT NOT NULL,\n  input_description TEXT,\n  admin_only INTEGER NOT NULL DEFAULT 0,\n  private_reply INTEGER NOT NULL DEFAULT 0,\n  updated_at TEXT NOT NULL\n)"
     },
     {
       "type": "table",
@@ -1288,6 +1300,12 @@
   "legacySchema": [
     {
       "type": "index",
+      "name": "custom_commands_name",
+      "tbl_name": "custom_commands",
+      "sql": "CREATE UNIQUE INDEX custom_commands_name ON custom_commands(guild_id, name)"
+    },
+    {
+      "type": "index",
       "name": "meetings_guild",
       "tbl_name": "meetings",
       "sql": "CREATE INDEX meetings_guild ON meetings(guild_id)"
@@ -1363,6 +1381,12 @@
       "name": "attendees",
       "tbl_name": "attendees",
       "sql": "CREATE TABLE attendees (\n      meeting_id INTEGER, user_id TEXT, display_name TEXT,\n      UNIQUE(meeting_id, user_id)\n    )"
+    },
+    {
+      "type": "table",
+      "name": "custom_commands",
+      "tbl_name": "custom_commands",
+      "sql": "CREATE TABLE custom_commands (\n  id INTEGER PRIMARY KEY AUTOINCREMENT,\n  guild_id TEXT NOT NULL,\n  name TEXT NOT NULL,\n  description TEXT NOT NULL,\n  kind TEXT NOT NULL,\n  prompt TEXT,\n  webhook_url TEXT,\n  context TEXT NOT NULL,\n  input_description TEXT,\n  admin_only INTEGER NOT NULL DEFAULT 0,\n  private_reply INTEGER NOT NULL DEFAULT 0,\n  updated_at TEXT NOT NULL\n)"
     },
     {
       "type": "table",
@@ -1470,6 +1494,12 @@
   "interruptedSchema": [
     {
       "type": "index",
+      "name": "custom_commands_name",
+      "tbl_name": "custom_commands",
+      "sql": "CREATE UNIQUE INDEX custom_commands_name ON custom_commands(guild_id, name)"
+    },
+    {
+      "type": "index",
       "name": "meetings_guild",
       "tbl_name": "meetings",
       "sql": "CREATE INDEX meetings_guild ON meetings(guild_id)"
@@ -1545,6 +1575,12 @@
       "name": "attendees",
       "tbl_name": "attendees",
       "sql": "CREATE TABLE attendees (\n      meeting_id INTEGER, user_id TEXT, display_name TEXT,\n      UNIQUE(meeting_id, user_id)\n    )"
+    },
+    {
+      "type": "table",
+      "name": "custom_commands",
+      "tbl_name": "custom_commands",
+      "sql": "CREATE TABLE custom_commands (\n  id INTEGER PRIMARY KEY AUTOINCREMENT,\n  guild_id TEXT NOT NULL,\n  name TEXT NOT NULL,\n  description TEXT NOT NULL,\n  kind TEXT NOT NULL,\n  prompt TEXT,\n  webhook_url TEXT,\n  context TEXT NOT NULL,\n  input_description TEXT,\n  admin_only INTEGER NOT NULL DEFAULT 0,\n  private_reply INTEGER NOT NULL DEFAULT 0,\n  updated_at TEXT NOT NULL\n)"
     },
     {
       "type": "table",

@@ -65,3 +65,18 @@ CREATE INDEX IF NOT EXISTS utterances_meeting ON utterances(meeting_id);
 CREATE INDEX IF NOT EXISTS todos_meeting ON todos(meeting_id);
 CREATE INDEX IF NOT EXISTS todos_guild ON todos(guild_id);
 CREATE INDEX IF NOT EXISTS meetings_guild ON meetings(guild_id);
+CREATE TABLE IF NOT EXISTS custom_commands (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  guild_id TEXT NOT NULL,
+  name TEXT NOT NULL,
+  description TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  prompt TEXT,
+  webhook_url TEXT,
+  context TEXT NOT NULL,
+  input_description TEXT,
+  admin_only INTEGER NOT NULL DEFAULT 0,
+  private_reply INTEGER NOT NULL DEFAULT 0,
+  updated_at TEXT NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS custom_commands_name ON custom_commands(guild_id, name);

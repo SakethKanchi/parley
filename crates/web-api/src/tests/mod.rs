@@ -267,6 +267,7 @@ struct FakeBot {
     sessions: Mutex<Vec<LiveMeeting>>,
     guilds: Vec<Channel>,
     members: Vec<VoiceMember>,
+    deployed: Mutex<Vec<String>>,
 }
 
 #[async_trait::async_trait]
@@ -304,6 +305,10 @@ impl BotControl for FakeBot {
     }
     fn voice_members(&self, _: &str, _: &str) -> Vec<VoiceMember> {
         self.members.clone()
+    }
+    async fn deploy_commands(&self, guild: &str) -> Result<(), String> {
+        self.deployed.lock().unwrap().push(guild.into());
+        Ok(())
     }
     async fn deliver(
         &self,

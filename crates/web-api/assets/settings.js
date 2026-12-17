@@ -184,12 +184,17 @@ function syncForms(root) {
     form.querySelector('[data-fallback-model]').hidden = fallback.value === 'none';
   }
   for (const button of root.querySelectorAll('[data-secret-toggle]')) button.hidden = false;
+  // Each custom command form shows only the field its "Who answers" choice uses.
+  for (const form of root.querySelectorAll('[data-command-form]')) {
+    const kind = form.elements.kind.value;
+    for (const field of form.querySelectorAll('[data-kind-field]')) field.hidden = field.dataset.kindField !== kind;
+  }
 }
 
 syncForms(document);
 document.addEventListener('htmx:after:swap', () => syncForms(document));
 document.addEventListener('change', event => {
-  if (event.target.matches('#notes-provider, #fallback-provider, #stt-provider')) syncForms(document);
+  if (event.target.matches('#notes-provider, #fallback-provider, #stt-provider, [data-command-form] [name=kind]')) syncForms(document);
 });
 document.addEventListener('click', event => {
   const toggle = event.target.closest('[data-secret-toggle]');

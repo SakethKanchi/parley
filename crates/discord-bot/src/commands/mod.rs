@@ -1,11 +1,12 @@
 mod autocomplete;
+mod custom;
 mod definitions;
 pub(crate) mod replies;
 
 use anyhow::{Context as _, Result};
 use serde_json::{Map, Value};
 use serenity::all::{
-    ChannelType, CommandDataOptionValue, CommandInteraction, CommandType,
+    ChannelType, CommandDataOptionValue, CommandInteraction, CommandType, CreateAllowedMentions,
     CreateInteractionResponse, CreateInteractionResponseFollowup, CreateInteractionResponseMessage,
     CreateThread, EditInteractionResponse, GuildId, Http, Interaction,
 };
@@ -19,7 +20,7 @@ use crate::{
     meetings::{MeetingManager, MeetingSession},
 };
 
-pub(crate) use definitions::commands_json;
+pub(crate) use definitions::guild_commands_json;
 
 pub(crate) async fn handle(bot: &Bot, http: &Http, interaction: Interaction) {
     match interaction {
@@ -37,10 +38,13 @@ pub(crate) async fn handle(bot: &Bot, http: &Http, interaction: Interaction) {
                 interaction: &interaction,
                 http,
                 acknowledged: false,
+                custom_private: None,
             };
             if let Err(error) = execute(bot, &interaction, &mut reply).await {
                 tracing::error!(%error, "interaction error");
-                let message = if let Some(error) = error.downcast_ref::<serenity::Error>() {
+                let message = if reply.custom_private.is_some() {
+                    "The custom command could not run.".to_owned()
+                } else if let Some(error) = error.downcast_ref::<serenity::Error>() {
                     discord_error(error)
                 } else {
                     error.to_string()
@@ -74,13 +78,21 @@ struct Reply<'a> {
     interaction: &'a CommandInteraction,
     http: &'a Http,
     acknowledged: bool,
+    custom_private: Option<bool>,
 }
 
 impl Reply<'_> {
+    fn ephemeral(&self) -> bool {
+        self.custom_private.unwrap_or(true)
+    }
+
     async fn send(&mut self, text: impl Into<String>) -> serenity::Result<()> {
-        let builder = CreateInteractionResponseMessage::new()
+        let mut builder = CreateInteractionResponseMessage::new()
             .content(text)
-            .ephemeral(true);
+            .ephemeral(self.ephemeral());
+        if self.custom_private.is_some() {
+            builder = builder.allowed_mentions(CreateAllowedMentions::new());
+        }
         self.interaction
             .create_response(self.http, CreateInteractionResponse::Message(builder))
             .await?;
@@ -95,7 +107,10 @@ impl Reply<'_> {
     }
 
     async fn defer(&mut self) -> serenity::Result<()> {
-        let builder = CreateInteractionResponseMessage::new().ephemeral(true);
+        let mut builder = CreateInteractionResponseMessage::new().ephemeral(self.ephemeral());
+        if self.custom_private.is_some() {
+            builder = builder.allowed_mentions(CreateAllowedMentions::new());
+        }
         self.interaction
             .create_response(self.http, CreateInteractionResponse::Defer(builder))
             .await?;
@@ -103,9 +118,17 @@ impl Reply<'_> {
         Ok(())
     }
 
+    async fn edit(&self, text: impl Into<String>) -> serenity::Result<()> {
+        let mut builder = EditInteractionResponse::new().content(text);
+        if self.custom_private.is_some() {
+            builder = builder.allowed_mentions(CreateAllowedMentions::new());
+        }
+        self.interaction.edit_response(self.http, builder).await?;
+        Ok(())
+    }
+
     async fn edit_once(&self, text: impl Into<String>) {
-        let builder = EditInteractionResponse::new().content(text);
-        if let Err(error) = self.interaction.edit_response(self.http, builder).await {
+        if let Err(error) = self.edit(text).await {
             tracing::error!(%error, "interaction edit failed");
         }
     }
@@ -113,12 +136,19 @@ impl Reply<'_> {
     async fn parts(&mut self, parts: Vec<String>) -> serenity::Result<()> {
         let mut parts = parts.into_iter();
         if let Some(first) = parts.next() {
-            self.send(first).await?;
+            if self.acknowledged {
+                self.edit(first).await?;
+            } else {
+                self.send(first).await?;
+            }
         }
         for part in parts {
-            let builder = CreateInteractionResponseFollowup::new()
+            let mut builder = CreateInteractionResponseFollowup::new()
                 .content(part)
-                .ephemeral(true);
+                .ephemeral(self.ephemeral());
+            if self.custom_private.is_some() {
+                builder = builder.allowed_mentions(CreateAllowedMentions::new());
+            }
             self.interaction.create_followup(self.http, builder).await?;
         }
         Ok(())
@@ -292,7 +322,15 @@ async fn execute(bot: &Bot, interaction: &CommandInteraction, reply: &mut Reply<
             };
             reply.once(text).await;
         }
-        _ => {}
+        name => {
+            match store.find_custom_command(&guild_id, name)? {
+                Some(command) => {
+                    custom::execute(bot, guild, &guild_id, selected, &command.spec, reply).await?;
+                }
+                // Deleted while Discord still lists it; acknowledge so Discord shows no error.
+                None => reply.once("This command no longer exists.").await,
+            }
+        }
     }
     Ok(())
 }

@@ -11,8 +11,10 @@ use axum::{
     routing::get,
 };
 use serde_json::{Map, Value};
+use setup::commands::{MAX_CUSTOM_COMMANDS, validate_custom_command};
 use setup::javascript::js_trim;
 use store::{
+    commands::{CommandContext, CommandKind, CommandSpec, CustomCommand},
     config::GuildConfig,
     secrets::{CONNECTION_SETTINGS, PROVIDER_SECRETS},
 };
@@ -20,7 +22,7 @@ use summarizers::{CURATED_MODELS, Catalog, DEFAULT_MODELS};
 
 use super::{Shell, is_htmx, render};
 use crate::{
-    AppState, Channel, Error, Result,
+    AppState, Channel, Error, Result, pipeline_task,
     request::query,
     system::{self, SystemStatus},
     updates::{self, Frequency},
@@ -41,6 +43,7 @@ enum Section {
     Keys,
     Delivery,
     Recording,
+    Commands,
     Updates,
 }
 
@@ -53,6 +56,7 @@ impl Section {
             "keys" => Self::Keys,
             "delivery" => Self::Delivery,
             "recording" => Self::Recording,
+            "commands" => Self::Commands,
             "updates" => Self::Updates,
             _ => return None,
         })
@@ -66,6 +70,7 @@ impl Section {
             Self::Keys => "keys",
             Self::Delivery => "delivery",
             Self::Recording => "recording",
+            Self::Commands => "commands",
             Self::Updates => "updates",
         }
     }
@@ -78,6 +83,7 @@ impl Section {
             Self::Keys => "API key settings saved.",
             Self::Delivery => "Delivery settings saved.",
             Self::Recording => "Recording settings saved.",
+            Self::Commands => "Commands saved.",
             Self::Updates => "Update settings saved.",
         }
     }
@@ -97,6 +103,10 @@ struct Feedback {
     error: bool,
     staged_provider: Option<&'static str>,
     keys_updated: bool,
+    /// The admin's last "Describe a command" text, kept so they can refine it.
+    draft_request: String,
+    /// A command the AI built from `draft_request`, shown for review and not yet saved.
+    draft: Option<CommandSpec>,
 }
 
 struct View {
@@ -106,6 +116,8 @@ struct View {
     /// When the last check finished, in the viewer's time zone.
     update_checked: Option<String>,
     update_available: Option<updates::Release>,
+    commands: Vec<CustomCommand>,
+    webhook_secret_set: bool,
     sys: SystemStatus,
     cfg: Option<GuildConfig>,
     config_error: bool,
@@ -124,6 +136,13 @@ impl View {
         let mut config_error = false;
         let mut channels = Vec::new();
         let update_status = state.updates.status();
+        let mut commands = Vec::new();
+        if section == Section::Commands
+            && let Some(guild) = shell.guild()
+        {
+            let (store, guild) = (state.store.clone(), guild.id.clone());
+            commands = pipeline_task(move || Ok(store.list_custom_commands(&guild)?)).await?;
+        }
         if section.guild_scoped()
             && let Some(guild) = shell.guild()
         {
@@ -146,6 +165,14 @@ impl View {
                 .map(|iso| shell.clock.date_time(iso)),
             update_status,
             update_available: state.updates.available(),
+            commands,
+            webhook_secret_set: !state
+                .env
+                .read()
+                .map_err(|_| Error::internal())?
+                .settings
+                .command_webhook_secret()
+                .is_empty(),
             sys: system::system_status(state)?,
             cfg,
             config_error,
@@ -156,6 +183,21 @@ impl View {
 
     fn show(&self, slug: &str) -> bool {
         self.section.slug() == slug
+    }
+
+    /// The starting values of the "Add command" form.
+    fn blank_command(&self) -> CommandSpec {
+        CommandSpec {
+            name: String::new(),
+            description: String::new(),
+            kind: CommandKind::Prompt,
+            prompt: None,
+            webhook_url: None,
+            context: CommandContext::Meeting,
+            input_description: None,
+            admin_only: false,
+            private_reply: false,
+        }
     }
 
     fn message(&self, slug: &str) -> &str {
@@ -396,7 +438,8 @@ async fn save(
     };
     let fragment = is_htmx(&headers);
     let status = match result {
-        Ok((saved, _)) if !fragment => {
+        // A draft is only shown, never saved, so there is nothing to redirect to.
+        Ok((saved, _)) if !fragment && feedback.draft.is_none() => {
             let slug = section.slug();
             return Ok(private(
                 Redirect::to(&format!("/settings?section={slug}&saved={saved}")).into_response(),
@@ -511,6 +554,95 @@ async fn apply(
             };
             return Ok((section.slug(), message));
         }
+        "commands" => {
+            let guild = shell.guild().ok_or_else(|| Error::bad(NO_SERVER))?;
+            if form.get("guild") != Some(&guild.id) {
+                return Err(Error::bad(
+                    "The selected server changed. Reload Settings before saving.",
+                ));
+            }
+            let guild = guild.id.clone();
+            let message = match action.as_str() {
+                "draft" => {
+                    let request = js_trim(form.get("request").map_or("", String::as_str));
+                    feedback.draft_request = request.to_owned();
+                    if request.is_empty() {
+                        return Err(Error::bad("Describe what the command should do."));
+                    }
+                    if request.chars().count() > 1000 {
+                        return Err(Error::bad("Keep the description to 1000 characters."));
+                    }
+                    feedback.draft = Some(draft_command(state, &guild, request).await?);
+                    return Ok((section.slug(), ""));
+                }
+                "secret" | "remove-secret" => {
+                    let secret = if action == "secret" {
+                        form.remove("key")
+                            .filter(|key| !js_trim(key).is_empty())
+                            .ok_or_else(|| Error::bad("Enter a signing secret."))?
+                    } else {
+                        String::new()
+                    };
+                    system::save_command_webhook_secret(state.clone(), secret).await?;
+                    return Ok((
+                        section.slug(),
+                        if action == "secret" {
+                            "Signing secret saved."
+                        } else {
+                            "Signing secret removed."
+                        },
+                    ));
+                }
+                "create" | "update" => {
+                    let id = (action == "update")
+                        .then(|| command_id(&form))
+                        .transpose()?;
+                    let mut spec = command_spec(&mut form)?;
+                    validate_custom_command(&mut spec).map_err(Error::bad)?;
+                    let (store, guild) = (state.store.clone(), guild.clone());
+                    pipeline_task(move || {
+                        match id {
+                            Some(id) => store.update_custom_command(&guild, id, &spec),
+                            None if store.list_custom_commands(&guild)?.len()
+                                >= MAX_CUSTOM_COMMANDS =>
+                            {
+                                return Err(Error::bad(format!(
+                                    "A server can have at most {MAX_CUSTOM_COMMANDS} custom commands."
+                                )));
+                            }
+                            None => store.create_custom_command(&guild, &spec).map(drop),
+                        }
+                        .map_err(command_error)
+                    })
+                    .await?;
+                    if id.is_some() {
+                        "Command saved."
+                    } else {
+                        "Command added."
+                    }
+                }
+                "delete" => {
+                    let id = command_id(&form)?;
+                    let (store, guild) = (state.store.clone(), guild.clone());
+                    pipeline_task(move || {
+                        store
+                            .delete_custom_command(&guild, id)
+                            .map_err(command_error)
+                    })
+                    .await?;
+                    "Command deleted."
+                }
+                _ => return Err(Error::bad("Choose a command action.")),
+            };
+            if let Some(bot) = &state.bot {
+                bot.deploy_commands(&guild).await.map_err(|_| {
+                    Error::upstream(
+                        "Saved, but Discord did not take the new command list. Reconnect the bot in Connection to retry.",
+                    )
+                })?;
+            }
+            return Ok((section.slug(), message));
+        }
         "updates" => {
             if let Some(notice) = service_feedback(path, &action) {
                 updates::check(state).await?;
@@ -579,6 +711,141 @@ async fn apply(
         }
     }
     Ok((section.slug(), section.saved()))
+}
+
+const DRAFT_PROMPT: &str = r#"You design one Discord slash command for Parley, a bot that records meetings and writes notes. When a member runs the command, Parley sends your "instructions" to an AI together with the member's optional text input and the data the command reads, then posts the AI's reply in Discord.
+
+Turn the admin's description into ONLY a JSON object, with no prose and no markdown fences:
+{"name": "blockers", "description": "List blockers from the latest meeting", "context": "meeting", "inputDescription": null, "adminOnly": false, "privateReply": false, "instructions": "..."}
+
+Rules:
+- name: 1 to 32 lowercase letters, digits, hyphens or underscores. Use the name the admin gives, if any. Never use: {taken}.
+- description: under 100 characters; what members see in Discord's command picker.
+- context: "meeting" for one meeting's notes and transcript (the latest unless the member picks one), "action_items" for the server's open action items, or "none" if the command needs neither.
+- inputDescription: a short label for one optional text input the member can type, or null when the command needs no input.
+- adminOnly: true only when the description limits the command to admins or moderators.
+- privateReply: true when only the member who ran it should see the reply.
+- instructions: tell the AI exactly what to produce from the data, in under 1500 characters, and keep its replies short enough for Discord.
+
+Admin's description:
+"#;
+
+/// Asks the server's notes provider to turn a plain-language description into a prompt command.
+async fn draft_command(state: &AppState, guild: &str, request: &str) -> Result<CommandSpec> {
+    #[derive(serde::Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Draft {
+        name: String,
+        description: String,
+        context: String,
+        input_description: Option<String>,
+        #[serde(default)]
+        admin_only: bool,
+        #[serde(default)]
+        private_reply: bool,
+        instructions: String,
+    }
+    let config = system::read_guild_config(state, guild.to_owned())
+        .await
+        .map_err(|_| Error::failed(CONFIG_ERROR))?;
+    let (store, id) = (state.store.clone(), guild.to_owned());
+    let existing = pipeline_task(move || Ok(store.list_custom_commands(&id)?)).await?;
+    let taken = setup::COMMAND_CATALOG
+        .iter()
+        .map(|command| command.name)
+        .chain(existing.iter().map(|command| command.spec.name.as_str()))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let prompt = format!("{}{request}", DRAFT_PROMPT.replace("{taken}", &taken));
+    let cfg = summarizers::Config {
+        summarizer_provider: config.summarizer_provider.unwrap_or_default(),
+        summarizer_model: config.summarizer_model,
+        summarizer_fallback_provider: config.summarizer_fallback_provider,
+        summarizer_fallback_model: config.summarizer_fallback_model,
+    };
+    let env = state
+        .env
+        .read()
+        .map_err(|_| Error::internal())?
+        .summarizers
+        .clone();
+    let answer = summarizers::get_summarizer(&cfg, &env)
+        .map_err(|error| Error::upstream(error.message))?
+        .ask(&prompt)
+        .await
+        .map_err(|error| Error::upstream(error.message))?;
+    const UNUSABLE: &str =
+        "The AI's answer was not a usable command. Try describing it differently.";
+    // Models sometimes wrap the object in prose or code fences.
+    let json = answer
+        .find('{')
+        .zip(answer.rfind('}'))
+        .and_then(|(start, end)| answer.get(start..=end))
+        .ok_or_else(|| Error::upstream(UNUSABLE))?;
+    let draft: Draft = serde_json::from_str(json).map_err(|_| Error::upstream(UNUSABLE))?;
+    let mut spec = CommandSpec {
+        name: draft.name,
+        description: draft.description,
+        kind: CommandKind::Prompt,
+        prompt: Some(draft.instructions),
+        webhook_url: None,
+        context: CommandContext::parse(&draft.context).unwrap_or(CommandContext::None),
+        input_description: draft.input_description,
+        admin_only: draft.admin_only,
+        private_reply: draft.private_reply,
+    };
+    validate_custom_command(&mut spec).map_err(|_| Error::upstream(UNUSABLE))?;
+    if existing
+        .iter()
+        .any(|command| command.spec.name == spec.name)
+    {
+        return Err(Error::upstream(
+            "The AI picked a name you already use. Name the command in your description.",
+        ));
+    }
+    Ok(spec)
+}
+
+fn command_id(form: &Fields) -> Result<i64> {
+    form.get("id")
+        .and_then(|id| id.parse().ok())
+        .ok_or_else(|| Error::bad("Reload Settings and try again."))
+}
+
+fn command_spec(form: &mut Fields) -> Result<CommandSpec> {
+    let mut text = |key: &str| form.remove(key).unwrap_or_default();
+    let kind =
+        CommandKind::parse(&text("kind")).ok_or_else(|| Error::bad("Choose who answers."))?;
+    let context = CommandContext::parse(&text("context"))
+        .ok_or_else(|| Error::bad("Choose what the command can read."))?;
+    Ok(CommandSpec {
+        name: text("name"),
+        description: text("description"),
+        kind,
+        prompt: Some(text("prompt")),
+        webhook_url: Some(text("webhookUrl")),
+        context,
+        input_description: Some(text("inputDescription")),
+        admin_only: text("adminOnly") == "on",
+        private_reply: text("privateReply") == "on",
+    })
+}
+
+fn command_error(error: store::Error) -> Error {
+    match error {
+        store::Error::Duplicate(message) | store::Error::Invalid(message) => Error::bad(message),
+        store::Error::NotFound(message) => Error::new(StatusCode::NOT_FOUND, message),
+        error => error.into(),
+    }
+}
+
+// Templates pass loop values and borrowed fields alike.
+fn context_label(context: impl std::borrow::Borrow<CommandContext>) -> &'static str {
+    match context.borrow() {
+        CommandContext::None => "Nothing",
+        CommandContext::Meeting => "A meeting's notes and transcript",
+        CommandContext::ActionItems => "Open action items",
+    }
 }
 
 fn take_key(form: &mut Fields) -> Result<String> {

@@ -130,7 +130,7 @@ pub(crate) fn settings(vars: &Vars) -> web_api::Env {
     if let Some(url) = value(vars, "OLLAMA_URL") {
         providers.ollama_url = url.into();
     }
-    web_api::Env::new(
+    let mut env = web_api::Env::new(
         providers,
         value(vars, "DISCORD_TOKEN").unwrap_or_default().to_owned(),
         value(vars, "DISCORD_CLIENT_ID")
@@ -139,7 +139,13 @@ pub(crate) fn settings(vars: &Vars) -> web_api::Env {
         value(vars, "STT_URL")
             .unwrap_or("http://127.0.0.1:8000")
             .to_owned(),
-    )
+    );
+    env.settings.load_command_webhook_secret(
+        value(vars, store::secrets::COMMAND_WEBHOOK_SECRET)
+            .unwrap_or_default()
+            .to_owned(),
+    );
+    env
 }
 
 #[cfg(test)]

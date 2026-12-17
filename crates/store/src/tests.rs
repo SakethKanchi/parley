@@ -1066,3 +1066,45 @@ fn settings_show_presence_and_validate_before_writing() {
         "http://127.0.0.1:8000"
     );
 }
+
+#[test]
+fn custom_commands_stay_scoped_to_their_server() {
+    use crate::commands::{CommandContext, CommandKind, CommandSpec};
+    let store = Store::open(":memory:").unwrap();
+    let spec = CommandSpec {
+        name: "digest".into(),
+        description: "Summarize".into(),
+        kind: CommandKind::Prompt,
+        prompt: Some("List blockers".into()),
+        webhook_url: None,
+        context: CommandContext::Meeting,
+        input_description: None,
+        admin_only: false,
+        private_reply: false,
+    };
+    let id = store.create_custom_command("g1", &spec).unwrap();
+    assert!(matches!(
+        store.create_custom_command("g1", &spec),
+        Err(Error::Duplicate(_))
+    ));
+    store.create_custom_command("g2", &spec).unwrap();
+
+    assert!(store.get_custom_command("g2", id).unwrap().is_none());
+    assert!(matches!(
+        store.update_custom_command("g2", id, &spec),
+        Err(Error::NotFound(_))
+    ));
+    assert!(matches!(
+        store.delete_custom_command("g2", id),
+        Err(Error::NotFound(_))
+    ));
+    assert_eq!(
+        store
+            .find_custom_command("g1", "digest")
+            .unwrap()
+            .unwrap()
+            .id,
+        id
+    );
+    assert_eq!(store.list_custom_commands("g2").unwrap().len(), 1);
+}

@@ -1,4 +1,5 @@
 mod catalog;
+pub mod commands;
 pub mod javascript;
 
 use serde::Serialize;

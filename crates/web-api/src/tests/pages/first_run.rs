@@ -56,6 +56,9 @@ impl BotControl for SetupBot {
     fn voice_members(&self, _: &str, _: &str) -> Vec<VoiceMember> {
         Vec::new()
     }
+    async fn deploy_commands(&self, _: &str) -> Result<(), String> {
+        Ok(())
+    }
     async fn deliver(
         &self,
         _: &store::Meeting,

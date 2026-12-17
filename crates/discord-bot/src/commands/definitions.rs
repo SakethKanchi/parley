@@ -1,6 +1,7 @@
 use serde_json::{Value, json};
 use serenity::all::{ChannelType, CommandOptionType as Kind, CommandType, Permissions};
 use setup::WHISPER_MODELS;
+use store::commands::{CommandContext, CustomCommand};
 use stt_client::STT_PROVIDERS;
 use summarizers::{LANGUAGES, SUPPORTED_PROVIDERS};
 
@@ -28,15 +29,38 @@ fn autocomplete(name: &str, description: &str) -> Value {
     opt
 }
 
-pub(crate) fn commands_json() -> Vec<Value> {
-    let meeting = || {
-        vec![option(
-            Kind::Integer,
-            "meeting",
-            "Meeting id (default: most recent)",
-            false,
-        )]
-    };
+fn meeting_option() -> Value {
+    option(
+        Kind::Integer,
+        "meeting",
+        "Meeting id (default: most recent)",
+        false,
+    )
+}
+
+pub(crate) fn guild_commands_json(custom: &[CustomCommand]) -> Vec<Value> {
+    let mut commands = commands_json();
+    commands.extend(custom.iter().map(|custom| {
+        let spec = &custom.spec;
+        let mut options = Vec::new();
+        if spec.context == CommandContext::Meeting {
+            options.push(meeting_option());
+        }
+        if let Some(description) = &spec.input_description {
+            options.push(option(Kind::String, "input", description, false));
+        }
+        let mut definition = command(&spec.name, &spec.description, options);
+        if spec.admin_only {
+            definition["default_member_permissions"] =
+                Permissions::MANAGE_GUILD.bits().to_string().into();
+        }
+        definition
+    }));
+    commands
+}
+
+fn commands_json() -> Vec<Value> {
+    let meeting = || vec![meeting_option()];
     let providers = || SUPPORTED_PROVIDERS.iter().map(|p| choice(p, p));
     let languages = || LANGUAGES.iter().map(|l| choice(l.name, l.code));
     let mut models = Vec::new();

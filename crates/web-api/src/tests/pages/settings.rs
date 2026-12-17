@@ -42,6 +42,7 @@ async fn settings_require_admin_for_page_and_all_actions() {
         "bot",
         "sidecar",
         "updates",
+        "commands",
     ] {
         assert_eq!(
             submit(&viewer, path, "action=start").await.status,
@@ -49,6 +50,166 @@ async fn settings_require_admin_for_page_and_all_actions() {
             "{path}"
         );
     }
+}
+
+#[tokio::test]
+async fn settings_manages_custom_commands_and_redeploys_them() {
+    let mut state = dashboard().await;
+    let bot = Arc::new(FakeBot::default());
+    state.bot = Some(bot.clone());
+    let admin = Client::changed_admin(&state);
+    let create = "guild=g1&action=create&name=Standup-Digest&description=Summarize+the+standup&kind=prompt&prompt=List+blockers&webhookUrl=&context=meeting&inputDescription=Focus&privateReply=on";
+
+    let added = submit(&admin, "commands", create).await;
+    assert_eq!(added.status, 200);
+    assert!(added.text.contains("Command added."));
+    assert!(added.text.contains("/standup-digest"));
+    let saved = state.store.list_custom_commands("g1").unwrap();
+    assert_eq!(saved.len(), 1);
+    let command = &saved[0];
+    assert_eq!(command.spec.prompt.as_deref(), Some("List blockers"));
+    assert_eq!(command.spec.input_description.as_deref(), Some("Focus"));
+    assert!(command.spec.private_reply && !command.spec.admin_only);
+    assert_eq!(*bot.deployed.lock().unwrap(), ["g1"]);
+
+    let duplicate = submit(&admin, "commands", create).await;
+    assert_eq!(duplicate.status, 400);
+    assert!(duplicate.text.contains("already exists"));
+    for body in [
+        "guild=g1&action=create&name=join&description=x&kind=prompt&prompt=x&context=none",
+        "guild=g1&action=create&name=hook&description=x&kind=webhook&webhookUrl=http%3A%2F%2Fexample.com&context=none",
+        "guild=g2&action=create&name=other&description=x&kind=prompt&prompt=x&context=none",
+    ] {
+        assert_eq!(submit(&admin, "commands", body).await.status, 400, "{body}");
+    }
+
+    let id = command.id;
+    let updated = submit(
+        &admin,
+        "commands",
+        &format!("guild=g1&action=update&id={id}&name=standup-digest&description=New+text&kind=webhook&prompt=ignored&webhookUrl=https%3A%2F%2Fagent.example.com%2Fhook&context=action_items&adminOnly=on"),
+    )
+    .await;
+    assert_eq!(updated.status, 200);
+    let command = state.store.get_custom_command("g1", id).unwrap().unwrap();
+    assert_eq!(command.spec.description, "New text");
+    assert_eq!(command.spec.prompt, None);
+    assert!(command.spec.admin_only);
+
+    let deleted = submit(
+        &admin,
+        "commands",
+        &format!("guild=g1&action=delete&id={id}"),
+    )
+    .await;
+    assert_eq!(deleted.status, 200);
+    assert!(state.store.list_custom_commands("g1").unwrap().is_empty());
+    assert_eq!(bot.deployed.lock().unwrap().len(), 3);
+    assert_eq!(
+        submit(
+            &admin,
+            "commands",
+            &format!("guild=g1&action=delete&id={id}")
+        )
+        .await
+        .status,
+        404
+    );
+}
+
+#[tokio::test]
+async fn settings_builds_a_command_from_a_description_without_saving_it() {
+    let mut state = dashboard().await;
+    let bot = Arc::new(FakeBot::default());
+    state.bot = Some(bot.clone());
+    // A local stand-in for Ollama's chat API; the first answer is usable, the second is not.
+    let answers = Arc::new(Mutex::new(vec![
+        "Sure! Here you go: I hope this helps.".to_owned(),
+        "```json\n{\"name\":\"blockers\",\"description\":\"List blockers from the last standup\",\"context\":\"meeting\",\"inputDescription\":null,\"adminOnly\":false,\"privateReply\":true,\"instructions\":\"List each blocker and its owner.\"}\n```".to_owned(),
+    ]));
+    let app = axum::Router::new().route(
+        "/api/chat",
+        axum::routing::post({
+            let answers = answers.clone();
+            move || async move {
+                let content = answers.lock().unwrap().pop().unwrap();
+                axum::Json(json!({"message": {"content": content}}))
+            }
+        }),
+    );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    tokio::spawn(async move { axum::serve(listener, app).await });
+    state.env.write().unwrap().summarizers.ollama_url = format!("http://{address}");
+    provider(&state, "g1", "ollama");
+    let admin = Client::changed_admin(&state);
+    let request =
+        "guild=g1&action=draft&request=%2Fblockers+lists+blockers+from+standup%2C+only+for+me";
+
+    let preview = submit(&admin, "commands", request).await;
+    assert_eq!(preview.status, 200);
+    assert!(preview.text.contains("Preview: not in Discord yet"));
+    assert!(preview.text.contains("Add /blockers to Discord"));
+    assert!(preview.text.contains("name=\"name\" value=\"blockers\""));
+    assert!(preview.text.contains("name=\"context\" value=\"meeting\""));
+    assert!(preview.text.contains("name=\"privateReply\" value=\"on\""));
+    assert!(preview.text.contains("List each blocker and its owner."));
+    assert!(state.store.list_custom_commands("g1").unwrap().is_empty());
+    assert!(bot.deployed.lock().unwrap().is_empty());
+
+    let unusable = submit(&admin, "commands", request).await;
+    assert_eq!(unusable.status, 502);
+    assert!(unusable.text.contains("not a usable command"));
+    assert!(
+        unusable
+            .text
+            .contains("/blockers lists blockers from standup, only for me</textarea>")
+    );
+
+    let empty = submit(&admin, "commands", "guild=g1&action=draft&request=+").await;
+    assert_eq!(empty.status, 400);
+}
+
+#[tokio::test]
+async fn settings_stores_the_webhook_signing_secret_without_showing_it() {
+    let state = dashboard().await;
+    let admin = Client::changed_admin(&state);
+    let short = submit(&admin, "commands", "guild=g1&action=secret&key=short").await;
+    assert_eq!(short.status, 400);
+
+    let secret = test_secret();
+    let saved = submit(
+        &admin,
+        "commands",
+        &format!("guild=g1&action=secret&key={secret}"),
+    )
+    .await;
+    assert_eq!(saved.status, 200);
+    assert!(saved.text.contains("Signing secret saved."));
+    assert!(!saved.text.contains(&secret));
+    let page = admin.get("/settings?section=commands").await;
+    assert!(page.text.contains(">Set</span>"));
+    assert!(!page.text.contains(&secret));
+    let line = format!("COMMAND_WEBHOOK_SECRET={secret}");
+    assert!(
+        fs::read_to_string(&state.env_file)
+            .unwrap()
+            .lines()
+            .any(|entry| entry == line)
+    );
+
+    let removed = submit(&admin, "commands", "guild=g1&action=remove-secret").await;
+    assert_eq!(removed.status, 200);
+    assert!(removed.text.contains("Not set"));
+    assert!(
+        state
+            .env
+            .read()
+            .unwrap()
+            .settings
+            .command_webhook_secret()
+            .is_empty()
+    );
 }
 
 /// Serves GitHub's latest-release answer: `/latest` has a release, `/none` has none yet.
@@ -543,6 +704,10 @@ impl BotControl for FailingBot {
 
     fn voice_members(&self, _: &str, _: &str) -> Vec<VoiceMember> {
         Vec::new()
+    }
+
+    async fn deploy_commands(&self, _: &str) -> Result<(), String> {
+        Ok(())
     }
 
     async fn deliver(

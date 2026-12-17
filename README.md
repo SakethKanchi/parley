@@ -202,6 +202,45 @@ npm start
 
 For meetings that mix languages, set `language` to the main spoken language instead of `auto`. Auto-detect can switch languages mid-meeting and garble the transcript.
 
+### Custom commands
+
+Admins add their own slash commands in Settings → Commands, per server. Describe the command in a sentence, for example "/blockers lists everyone's blockers from the last standup, only visible to me". The server's notes provider builds it, you review the preview, and **Add to Discord** makes it live.
+
+Under **Advanced**, you can write a command by hand or let your own agent answer it:
+
+- **AI prompt:** the server's notes provider follows a saved prompt. Commands built from a description are this kind.
+- **Webhook:** Parley sends a signed request to your URL, so your own agent or API writes the answer.
+
+A command can read nothing, one meeting's notes and transcript (the `meeting` option, else the most recent), or the server's open action items. It can take one optional text input, be limited to members with Manage Server, and reply privately. Replies never ping anyone. Parley never runs code from a command.
+
+A webhook URL must use `https://`, or `http://` for the same machine. Set a signing secret of at least 16 characters in Settings → Commands first; it is saved as `COMMAND_WEBHOOK_SECRET` in `.env`. Parley sends `POST` with a JSON body:
+
+```json
+{
+  "version": 1,
+  "command": "standup-digest",
+  "input": "text or null",
+  "guild": { "id": "123", "name": "Pixelforge" },
+  "channelId": "456",
+  "user": { "id": "789", "name": "Dana" },
+  "context": "none | meeting | action_items",
+  "meeting": { "id": 42, "title": "Standup", "channel": "standup", "startedAt": "…", "durationMs": 660000, "notes": {}, "transcript": [{ "speaker": "Dana", "startMs": 1000, "text": "…" }] },
+  "actionItems": [{ "id": 7, "task": "Ship the patch", "assignee": "Dana", "meetingId": 42 }]
+}
+```
+
+`meeting` and `actionItems` are `null` unless the command reads them. Two headers prove the request came from Parley: `x-parley-timestamp` (Unix seconds) and `x-parley-signature`, which is `sha256=` plus the hex HMAC-SHA256 of `<timestamp>.<raw body>` keyed with the secret. Reject requests with a wrong signature or an old timestamp.
+
+```python
+import hashlib, hmac, time
+
+def from_parley(secret: bytes, timestamp: str, signature: str, body: bytes) -> bool:
+    expected = "sha256=" + hmac.new(secret, timestamp.encode() + b"." + body, hashlib.sha256).hexdigest()
+    return abs(time.time() - int(timestamp)) < 300 and hmac.compare_digest(expected, signature)
+```
+
+Answer within 30 seconds with `{"content": "your reply"}` or plain text, using a 2xx status. Parley does not follow redirects and reads at most 64 KiB.
+
 ## Configuration
 
 Secrets go in `.env` only (or the dashboard, which writes to `.env`). `/setup` never accepts API keys, because Discord keeps message content.
@@ -217,6 +256,7 @@ Secrets go in `.env` only (or the dashboard, which writes to `.env`). `/setup` n
 | `STT_IDLE_UNLOAD_SECONDS` | Free the whisper model after this many idle seconds; without Docker the bot stops the whole sidecar (default 600, `0` keeps it running) |
 | `DATA_DIR` | Where the SQLite db and audio live (default `/data` if present, else the working directory) |
 | `WEB_UI`, `WEB_UI_PORT`, `WEB_UI_HOST` | Dashboard on/off, port, and bind address |
+| `COMMAND_WEBHOOK_SECRET` | Signs requests to webhook custom commands (Settings → Commands sets it) |
 | `UPDATE_CHECK` | How often the dashboard checks GitHub for a new release: `daily` (default), `weekly`, `monthly`, or `off`. Settings → Updates changes it |
 
 **Whisper model size:** `tiny` and `base` run anywhere, `small` suits a 4-core CPU, and `medium` or `large-v3` want a GPU. Docker runs on CPU unless you set the sidecar's `GPU` build arg to `"true"` and enable the `deploy` block in `docker-compose.yml` (needs the NVIDIA Container Toolkit).
@@ -225,6 +265,7 @@ Secrets go in `.env` only (or the dashboard, which writes to `.env`). `/setup` n
 
 - The bot shows `[REC]` in its nickname while recording. You are responsible for getting consent from everyone recorded; the law varies by place.
 - With the local sidecar, audio never leaves your machine. Only transcript text goes to your summarizer, and with Ollama nothing leaves at all. A cloud transcription provider receives the audio.
+- Custom commands send the data they read to your notes provider (AI prompt) or to your webhook URL. Choose what each command reads in Settings → Commands.
 - The dashboard asks GitHub's API for Parley's latest release on the `UPDATE_CHECK` schedule. The request carries nothing about your server; set `UPDATE_CHECK=off` to stop it.
 - The dashboard binds to `127.0.0.1` and requires a login. Admin-only actions cover keys, credentials, and deleting meetings. Keys and the bot token are never sent to the browser. To reach it remotely, use an SSH tunnel or a reverse proxy with TLS; never expose port 3000 directly.
 

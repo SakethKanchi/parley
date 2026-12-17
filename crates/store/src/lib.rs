@@ -1,6 +1,7 @@
 //! Synchronous SQLite storage. Callers on an async runtime should use its blocking executor.
 
 mod aggregates;
+pub mod commands;
 pub mod config;
 pub mod javascript;
 mod meetings;

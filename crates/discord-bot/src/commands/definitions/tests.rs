@@ -126,3 +126,38 @@ fn guild_command_put_body_matches_node_golden() {
         super::super::tests::node_golden("commands")
     );
 }
+
+#[test]
+fn guild_commands_append_custom_meeting_and_input_options() {
+    use store::commands::{CommandContext, CommandKind, CommandSpec};
+
+    let store = store::Store::open(":memory:").unwrap();
+    let spec = CommandSpec {
+        name: "standup-digest".into(),
+        description: "Prepare a standup digest".into(),
+        kind: CommandKind::Prompt,
+        prompt: Some("Summarize the blockers.".into()),
+        webhook_url: None,
+        context: CommandContext::Meeting,
+        input_description: Some("What to focus on".into()),
+        admin_only: true,
+        private_reply: true,
+    };
+    store.create_custom_command("10", &spec).unwrap();
+    let custom = store.list_custom_commands("10").unwrap();
+    let mut body = guild_commands_json(&custom);
+    assert_eq!(
+        body.pop().unwrap(),
+        json!({
+            "type": 1,
+            "name": "standup-digest",
+            "description": "Prepare a standup digest",
+            "default_member_permissions": "32",
+            "options": [
+                {"type": 4, "name": "meeting", "description": "Meeting id (default: most recent)", "required": false},
+                {"type": 3, "name": "input", "description": "What to focus on", "required": false}
+            ]
+        })
+    );
+    assert_eq!(json!(body), super::super::tests::node_golden("commands"));
+}

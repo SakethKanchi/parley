@@ -26,6 +26,8 @@ const DEFAULT_STT_URL: &str = "http://127.0.0.1:8000";
 pub struct Settings {
     provider_keys: [String; 4],
     discord_token: String,
+    /// Signs requests to custom webhook commands; never sent to the browser.
+    command_webhook_secret: String,
     pub discord_client_id: String,
     pub stt_url: String,
 }
@@ -43,6 +45,7 @@ impl Settings {
         Self {
             provider_keys: [gemini, openai, opencode, openrouter],
             discord_token,
+            command_webhook_secret: String::new(),
             discord_client_id,
             stt_url,
         }
@@ -50,6 +53,15 @@ impl Settings {
 
     pub fn discord_token(&self) -> &str {
         &self.discord_token
+    }
+
+    /// Loads the secret read from the environment at boot.
+    pub fn load_command_webhook_secret(&mut self, secret: String) {
+        self.command_webhook_secret = secret;
+    }
+
+    pub fn command_webhook_secret(&self) -> &str {
+        &self.command_webhook_secret
     }
 }
 
@@ -195,6 +207,22 @@ fn persist_env(path: &Path, values: &[(&str, &str)]) -> Result<()> {
             .open(path)?
             .write_all(text.as_bytes())?;
     }
+    Ok(())
+}
+
+pub const COMMAND_WEBHOOK_SECRET: &str = "COMMAND_WEBHOOK_SECRET";
+
+/// Saves the secret that signs webhook command requests. An empty value removes it.
+pub fn set_command_webhook_secret(env: &mut Settings, env_path: &Path, value: &str) -> Result<()> {
+    let value = js_trim(value);
+    assert_env_safe(value)?;
+    if !value.is_empty() && value.chars().count() < 16 {
+        return Err(Error::Invalid(
+            "Use a signing secret of at least 16 characters.",
+        ));
+    }
+    persist_env(env_path, &[(COMMAND_WEBHOOK_SECRET, value)])?;
+    env.command_webhook_secret = value.to_owned();
     Ok(())
 }
 

@@ -385,18 +385,28 @@ impl Bot {
         })).await;
     }
 
-    async fn deploy_guild(&self, guild: GuildId, name: Option<&str>) {
+    async fn deploy_guild(&self, guild: GuildId) -> Result<()> {
+        let custom = self.store.list_custom_commands(&guild.to_string())?;
+        self.gateway
+            .http
+            .create_guild_commands(guild, &commands::guild_commands_json(&custom))
+            .await?;
+        tracing::info!(%guild, "Registered commands in guild");
+        Ok(())
+    }
+
+    pub(crate) async fn redeploy_guild(&self, guild: GuildId) -> Result<()> {
+        // Serialize bulk overwrites so an older snapshot cannot replace a newer one.
+        let _deployed = self.deployed.lock().await;
+        self.deploy_guild(guild).await
+    }
+
+    async fn register_guild(&self, guild: GuildId, name: Option<&str>) {
         if let Err(error) = self.store.upsert_guild(&guild.to_string(), name) {
             tracing::error!(%guild, %error, "guild upsert failed");
         }
-        match self
-            .gateway
-            .http
-            .create_guild_commands(guild, &commands::commands_json())
-            .await
-        {
-            Ok(_) => tracing::info!(%guild, "Registered commands in guild"),
-            Err(error) => tracing::error!(%guild, %error, "guild command deployment failed"),
+        if let Err(error) = self.deploy_guild(guild).await {
+            tracing::error!(%guild, %error, "guild command deployment failed");
         }
     }
 
@@ -415,7 +425,7 @@ impl Bot {
         }
         for id in ctx.cache.guilds() {
             let name = ctx.cache.guild(id).map(|guild| guild.name.clone());
-            self.deploy_guild(id, name.as_deref()).await;
+            self.register_guild(id, name.as_deref()).await;
         }
     }
 
@@ -539,7 +549,7 @@ impl EventHandler for Bot {
         let deployed = self.deployed.lock().await;
         if *deployed {
             if is_new == Some(true) {
-                self.deploy_guild(guild.id, Some(&guild.name)).await;
+                self.register_guild(guild.id, Some(&guild.name)).await;
             } else if let Err(error) = self
                 .store
                 .upsert_guild(&guild.id.to_string(), Some(&guild.name))

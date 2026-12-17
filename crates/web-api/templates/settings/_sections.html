@@ -9,6 +9,7 @@
 {% if let Some(config) = view.cfg.as_ref() %}
   {% if view.show("delivery") %}{% include "settings/_delivery.html" %}{% endif %}
   {% if view.show("recording") %}{% include "settings/_recording.html" %}{% endif %}
+  {% if view.show("commands") %}{% include "settings/_commands.html" %}{% endif %}
 {% else if view.section.guild_scoped() %}
   <section id="{{ view.section.slug() }}">
     {% if view.config_error %}{{ controls::warning(crate::pages::settings::CONFIG_ERROR) }}

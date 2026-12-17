@@ -25,6 +25,7 @@ impl Bot {
                 BotConfig {
                     summarizers: current.summarizers.clone(),
                     stt_url: Some(current.settings.stt_url.clone()),
+                    command_webhook_secret: current.settings.command_webhook_secret().to_owned(),
                 }
             }
         });
@@ -84,6 +85,10 @@ impl BotControl for Bot {
                 phase: meeting.phase.into(),
             })
             .collect()
+    }
+
+    async fn deploy_commands(&self, guild_id: &str) -> Result<(), String> {
+        self.controller.deploy_commands(guild_id).await
     }
 
     async fn stop_meeting(&self, guild_id: &str, channel_id: &str) -> Result<Value, String> {

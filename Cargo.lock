@@ -745,11 +745,14 @@ dependencies = [
  "chrono",
  "delivery",
  "futures-util",
+ "hmac",
  "pipeline",
+ "reqwest",
  "serde",
  "serde_json",
  "serenity",
  "setup",
+ "sha2",
  "songbird",
  "store",
  "stt-client",
@@ -3397,6 +3400,7 @@ dependencies = [
  "store",
  "stt-client",
  "summarizers",
+ "url",
 ]
 
 [[package]]

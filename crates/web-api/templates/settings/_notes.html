@@ -1,9 +1,15 @@
 {% import "settings/_controls.html" as controls %}
-{% macro model(id, name, select, value, provider) %}
+{% macro model(id, name, select, value, provider, pull) %}
 <model-picker class="relative block min-w-0" data-provider-select="{{ select }}">
   <input class="input" id="{{ id }}" name="{{ name }}" list="{{ id }}-known" value="{{ value }}" placeholder="Provider default" autocomplete="off" spellcheck="false" aria-describedby="{{ id }}-hint">
   <datalist id="{{ id }}-known">
-    {% for model in crate::pages::settings::known_models(provider) %}<option value="{{ model }}"></option>{% endfor %}
+    {% let known = crate::pages::settings::known_models(provider) %}
+    {% for model in known %}<option value="{{ model }}"></option>{% endfor %}
+    {% if provider == "ollama" %}
+      {% if let Some(job) = pull %}
+        {% if job.complete() && !known.contains(&job.model.as_str()) %}<option value="{{ job.model }}"></option>{% endif %}
+      {% endif %}
+    {% endif %}
   </datalist>
   <ul id="{{ id }}-choices" class="absolute top-full z-10 mt-1 max-h-72 w-full overflow-auto rounded-control border border-control bg-surface p-1" role="listbox" aria-labelledby="{{ id }}-label" hidden></ul>
   <template><li role="option" class="cursor-pointer break-all rounded-mark px-2.5 py-1.5 hover:bg-hover aria-selected:bg-hover aria-selected:text-accent"></li></template>
@@ -32,7 +38,7 @@
     {% endcall %}
     {% call controls::row() %}
       {{ controls::label("notes-model", "Model", "Search the provider’s catalog or enter a model ID.") }}
-      {{ model("notes-model", "model", "notes-provider", config.summarizer_model.as_deref().unwrap_or(""), primary) }}
+      {{ model("notes-model", "model", "notes-provider", config.summarizer_model.as_deref().unwrap_or(""), primary, view.ollama_pull.as_ref()) }}
     {% endcall %}
     {% call controls::row() %}
       {{ controls::label("fallback-provider", "Fallback provider", "Used only when the primary provider fails.") }}
@@ -47,7 +53,7 @@
     <div data-fallback-model>
       {% call controls::row() %}
         {{ controls::label("fallback-model", "Fallback model", "Choose a fallback provider before setting its model.") }}
-        {{ model("fallback-model", "fallbackModel", "fallback-provider", config.summarizer_fallback_model.as_deref().unwrap_or(""), fallback) }}
+        {{ model("fallback-model", "fallbackModel", "fallback-provider", config.summarizer_fallback_model.as_deref().unwrap_or(""), fallback, view.ollama_pull.as_ref()) }}
       {% endcall %}
     </div>
     {% call controls::row() %}
@@ -56,6 +62,12 @@
     {% endcall %}
     {{ controls::save("Save notes settings") }}
   </form>
+  {% if crate::pages::settings::downloads::ollama_notes(config) %}
+    {% let guild = config.guild_id.as_str() %}
+    {% let pull = view.ollama_pull.as_ref() %}
+    {% let feedback = crate::pages::settings::Feedback::default() %}
+    {% include "settings/_ollama_pull.html" %}
+  {% endif %}
   <form {{ controls::form("prompt-settings", "notes", "notes") }} class="group mt-5 space-y-2 border-t border-border pt-3">
     <input type="hidden" name="guild" value="{{ config.guild_id }}">
     <label class="field-label mb-0.5" for="summary-prompt">Summary prompt</label>

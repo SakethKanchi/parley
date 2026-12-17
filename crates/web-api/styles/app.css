@@ -163,6 +163,44 @@
     font-weight: 500;
   }
 
+  .download-progress {
+    appearance: none;
+    display: block;
+    inline-size: 100%;
+    max-inline-size: 12rem;
+    block-size: 0.5rem;
+    border: 0;
+    border-radius: var(--radius-full);
+    background: var(--color-control);
+    overflow: clip;
+    container-type: inline-size;
+  }
+  .download-progress::-webkit-progress-bar {
+    background: transparent;
+  }
+  .download-progress::-webkit-progress-value {
+    background: var(--color-accent);
+    animation: var(--download-animation, none);
+  }
+  .download-progress::-moz-progress-bar {
+    background: var(--color-accent);
+    animation: var(--download-animation, none);
+  }
+  .download-progress:indeterminate {
+    --download-animation: download-indeterminate 1.5s linear infinite;
+    @media (prefers-reduced-motion: reduce) {
+      --download-animation: download-indeterminate 10s linear infinite;
+    }
+  }
+  @keyframes download-indeterminate {
+    from, to {
+      inline-size: 30%;
+      margin-right: auto;
+    }
+    from { translate: -100%; }
+    to { translate: 100cqi; }
+  }
+
   /* Titles are set like tape-box labels: condensed, tight, sentence case. */
   .page-title {
     font-family: var(--font-label);

@@ -199,6 +199,11 @@ impl SidecarControl for Sidecar {
     async fn restart(&self) -> Result<Value, String> {
         Ok(sidecar_result(self.0.restart().await))
     }
+
+    async fn lease(&self) -> Result<Box<dyn Send + Sync>, String> {
+        let lease = self.0.acquire().await.map_err(|error| error.to_string())?;
+        Ok(Box::new(lease))
+    }
 }
 
 fn sidecar_result(result: Result<Value, String>) -> Value {

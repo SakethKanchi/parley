@@ -7,6 +7,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 COPY Cargo.toml Cargo.lock ./
 COPY crates/ ./crates/
+COPY stt_sidecar/models.json ./stt_sidecar/models.json
 RUN CARGO_BUILD_JOBS=2 cargo build --release --locked -p parley
 
 # 2) Runtime

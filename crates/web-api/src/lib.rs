@@ -1,6 +1,7 @@
 mod auth;
 mod control;
 mod meetings;
+mod ollama_pull;
 mod pages;
 mod request;
 mod system;
@@ -79,6 +80,7 @@ pub struct AppState {
     retrying: Arc<Mutex<std::collections::HashSet<i64>>>,
     retry_failures: Arc<Mutex<std::collections::HashMap<i64, &'static str>>>,
     api_merges: Arc<Mutex<std::collections::HashMap<i64, usize>>>,
+    ollama_pull: Arc<Mutex<Option<ollama_pull::Pull>>>,
     clock: Arc<dyn Fn() -> u64 + Send + Sync>,
     pub updates: Arc<updates::Updates>,
 }
@@ -112,6 +114,7 @@ impl AppState {
             retrying: Arc::default(),
             retry_failures: Arc::default(),
             api_merges: Arc::default(),
+            ollama_pull: Arc::default(),
             clock: Arc::new(|| {
                 SystemTime::now()
                     .duration_since(UNIX_EPOCH)

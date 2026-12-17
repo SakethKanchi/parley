@@ -142,6 +142,9 @@ customElements.define('model-picker', class extends HTMLElement {
       load(true);
       input.focus();
     });
+    this.addEventListener('ollama-models-changed', () => {
+      if (provider.value === 'ollama') load(true);
+    });
     provider.addEventListener('change', () => {
       sequence++;
       requested = false;
@@ -193,6 +196,11 @@ function syncForms(root) {
 
 syncForms(document);
 document.addEventListener('htmx:after:swap', () => syncForms(document));
+document.addEventListener('ollama-models-changed', () => {
+  for (const picker of document.querySelectorAll('#notes model-picker')) {
+    picker.dispatchEvent(new Event('ollama-models-changed'));
+  }
+});
 document.addEventListener('change', event => {
   if (event.target.matches('#notes-provider, #fallback-provider, #stt-provider, [data-command-form] [name=kind]')) syncForms(document);
 });

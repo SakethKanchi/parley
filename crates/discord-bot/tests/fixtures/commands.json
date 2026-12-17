@@ -171,30 +171,6 @@
         "type": 3,
         "choices": [
           {
-            "name": "tiny",
-            "value": "tiny"
-          },
-          {
-            "name": "base",
-            "value": "base"
-          },
-          {
-            "name": "small",
-            "value": "small"
-          },
-          {
-            "name": "medium",
-            "value": "medium"
-          },
-          {
-            "name": "large-v3",
-            "value": "large-v3"
-          },
-          {
-            "name": "large-v3-turbo",
-            "value": "large-v3-turbo"
-          },
-          {
             "name": "whisper-1",
             "value": "whisper-1"
           },
@@ -241,10 +217,70 @@
           {
             "name": "large-v3-turbo",
             "value": "large-v3-turbo"
+          },
+          {
+            "name": "distil-large-v3.5",
+            "value": "distil-large-v3.5"
+          },
+          {
+            "name": "moonshine-medium-en",
+            "value": "moonshine-medium-en"
+          },
+          {
+            "name": "moonshine-small-en",
+            "value": "moonshine-small-en"
+          },
+          {
+            "name": "moonshine-tiny-en",
+            "value": "moonshine-tiny-en"
+          },
+          {
+            "name": "moonshine-small-de",
+            "value": "moonshine-small-de"
+          },
+          {
+            "name": "moonshine-tiny-de",
+            "value": "moonshine-tiny-de"
+          },
+          {
+            "name": "moonshine-small-es",
+            "value": "moonshine-small-es"
+          },
+          {
+            "name": "moonshine-tiny-es",
+            "value": "moonshine-tiny-es"
+          },
+          {
+            "name": "moonshine-small-ja",
+            "value": "moonshine-small-ja"
+          },
+          {
+            "name": "moonshine-tiny-ja",
+            "value": "moonshine-tiny-ja"
+          },
+          {
+            "name": "moonshine-tiny-zh",
+            "value": "moonshine-tiny-zh"
+          },
+          {
+            "name": "moonshine-tiny-ar",
+            "value": "moonshine-tiny-ar"
+          },
+          {
+            "name": "moonshine-tiny-vi",
+            "value": "moonshine-tiny-vi"
+          },
+          {
+            "name": "moonshine-tiny-tl",
+            "value": "moonshine-tiny-tl"
+          },
+          {
+            "name": "parakeet-tdt-0.6b-v3",
+            "value": "parakeet-tdt-0.6b-v3"
           }
         ],
         "name": "whisper_model",
-        "description": "Whisper model size (local sidecar)",
+        "description": "Local STT model",
         "required": false
       },
       {

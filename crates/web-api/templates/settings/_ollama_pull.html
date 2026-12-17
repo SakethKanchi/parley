@@ -1,0 +1,31 @@
+{% import "settings/_controls.html" as controls %}
+{% let polling = pull.is_some_and(crate::ollama_pull::Pull::downloading) %}
+<section id="ollama-pull" class="pt-4" aria-labelledby="ollama-pull-title"{% if polling %} hx-get="/settings/notes/downloads" hx-trigger="every 1s" hx-swap="outerMorph"{% endif %}>
+  <h3 id="ollama-pull-title" class="section-title">Pull a model</h3>
+  {{ controls::notice(feedback.message, feedback.error) }}
+  {% if let Some(job) = pull %}
+    {% if polling %}
+      <div class="mt-1 text-secondary" role="status">
+        <p class="wrap-anywhere">{{ job.model }}</p>
+        {{ controls::progress(job.progress(), "Ollama download progress for the current layer") }}
+      </div>
+      <noscript><p class="mt-2"><a class="btn" href="/settings?section=notes#ollama-pull">Refresh pull status</a></p></noscript>
+    {% else if job.complete() %}
+      <p class="mt-1 wrap-anywhere text-secondary" role="status">Pull complete: {{ job.model }}. You can now select it in the model list.</p>
+    {% else %}
+      <p class="mt-1 wrap-anywhere text-secondary" role="alert">Could not pull {{ job.model }}. Check the model name and Ollama logs, then try again.</p>
+    {% endif %}
+  {% endif %}
+  {% if !polling %}
+  <form {{ controls::form("ollama-pull-form", "notes/downloads", "ollama-pull") }} class="group mt-2 space-y-2" aria-labelledby="ollama-pull-title">
+    <input type="hidden" name="guild" value="{{ guild }}">
+    <input type="hidden" name="action" value="pull">
+    {{ controls::label("ollama-model-name", "Ollama model name", "Enter a model name such as llama3.1.") }}
+    <div class="flex flex-wrap items-center gap-2">
+      <input class="input max-w-xs" id="ollama-model-name" name="model" maxlength="200" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="ollama-model-name-hint" required>
+      <button class="btn" type="submit">Pull model</button>
+      {{ controls::pending("Requesting pull…") }}
+    </div>
+  </form>
+  {% endif %}
+</section>

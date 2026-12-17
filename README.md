@@ -60,7 +60,7 @@ Local transcription also got faster in 3.0. The faster-whisper sidecar reads Par
 
 - **Exact speaker attribution.** Discord sends one audio stream per user, so every line is tagged with the right person. No diarization guesswork.
 - **Structured notes.** TL;DR, topics, decisions, open questions, and action items per person, plus talk-time stats.
-- **Local or cloud transcription.** A faster-whisper sidecar runs offline and uses your NVIDIA GPU when present. Or use an OpenAI-compatible transcription API.
+- **Local or cloud transcription.** A local sidecar runs offline with faster-whisper, Moonshine, or NVIDIA Parakeet, and Whisper uses your NVIDIA GPU when present. Or use an OpenAI-compatible transcription API.
 - **Any summarizer.** Gemini (default), OpenAI-compatible APIs, OpenCode Zen, OpenRouter, or fully offline Ollama, with an optional fallback provider.
 - **Web dashboard.** Browse meetings and transcripts, ask questions about a meeting, edit action items, search, see analytics, and configure everything in the browser. Pages work on a phone and without JavaScript.
 - **Hands-off.** Joins when 2+ people talk, leaves when the room empties, records several channels at once, and retries failed meetings with one click.
@@ -253,13 +253,21 @@ Secrets go in `.env` only (or the dashboard, which writes to `.env`). `/setup` n
 | `OLLAMA_URL` | Local Ollama server (no key) |
 | `STT_URL` | Sidecar address (default `http://127.0.0.1:8000`) |
 | `STT_DEVICE`, `STT_COMPUTE`, `STT_BATCH_SIZE` | Sidecar device, precision, and batch size (auto by default) |
-| `STT_IDLE_UNLOAD_SECONDS` | Free the whisper model after this many idle seconds; without Docker the bot stops the whole sidecar (default 600, `0` keeps it running) |
+| `STT_IDLE_UNLOAD_SECONDS` | Free the loaded speech model after this many idle seconds; without Docker the bot stops the whole sidecar (default 600, `0` keeps it running) |
 | `DATA_DIR` | Where the SQLite db and audio live (default `/data` if present, else the working directory) |
 | `WEB_UI`, `WEB_UI_PORT`, `WEB_UI_HOST` | Dashboard on/off, port, and bind address |
 | `COMMAND_WEBHOOK_SECRET` | Signs requests to webhook custom commands (Settings → Commands sets it) |
 | `UPDATE_CHECK` | How often the dashboard checks GitHub for a new release: `daily` (default), `weekly`, `monthly`, or `off`. Settings → Updates changes it |
 
-**Whisper model size:** `tiny` and `base` run anywhere, `small` suits a 4-core CPU, and `medium` or `large-v3` want a GPU. Docker runs on CPU unless you set the sidecar's `GPU` build arg to `"true"` and enable the `deploy` block in `docker-compose.yml` (needs the NVIDIA Container Toolkit).
+**Local speech models:** **Settings → Transcription** lists every local model with its languages and size. Admins can download, remove, and switch models there; a model that is not downloaded yet still downloads on first use. The sidecar supports three engines:
+
+- **faster-whisper:** many languages. `tiny` and `base` run anywhere, `small` suits a 4-core CPU, and `medium` or `large-v3` want a GPU. `distil-large-v3.5` is English only.
+- **Moonshine:** small, fast CPU models for one language each (English, German, Spanish, Japanese, Mandarin, Arabic, Vietnamese, or Tagalog).
+- **NVIDIA Parakeet TDT 0.6B v3:** accurate on CPU for 25 European languages.
+
+Settings warns when the chosen model does not cover the spoken language. `STT_DEVICE`, `STT_COMPUTE`, and `STT_BATCH_SIZE` apply to Whisper. Docker runs on CPU unless you set the sidecar's `GPU` build arg to `"true"` and enable the `deploy` block in `docker-compose.yml` (needs the NVIDIA Container Toolkit).
+
+**Ollama models:** with Ollama as the notes provider, **Settings → Notes → Pull a model** downloads a model by name, such as `llama3.1`, to the server at `OLLAMA_URL`.
 
 ## Privacy and security
 

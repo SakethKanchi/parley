@@ -1,6 +1,5 @@
 use serde_json::{Value, json};
 use serenity::all::{ChannelType, CommandOptionType as Kind, CommandType, Permissions};
-use setup::WHISPER_MODELS;
 use store::commands::{CommandContext, CustomCommand};
 use stt_client::STT_PROVIDERS;
 use summarizers::{LANGUAGES, SUPPORTED_PROVIDERS};
@@ -63,12 +62,6 @@ fn commands_json() -> Vec<Value> {
     let meeting = || vec![meeting_option()];
     let providers = || SUPPORTED_PROVIDERS.iter().map(|p| choice(p, p));
     let languages = || LANGUAGES.iter().map(|l| choice(l.name, l.code));
-    let mut models = Vec::new();
-    for model in STT_PROVIDERS.iter().flat_map(|provider| provider.models) {
-        if !models.contains(model) {
-            models.push(*model);
-        }
-    }
     let mut notes_channel = option(Kind::Channel, "notes_channel", "Where to post notes", false);
     notes_channel["channel_types"] = json!([ChannelType::Text]);
     let mut setup = command(
@@ -97,12 +90,12 @@ fn commands_json() -> Vec<Value> {
             choices(
                 "stt_model",
                 "Cloud STT model (OpenAI)",
-                models.into_iter().map(|m| choice(m, m)),
+                STT_PROVIDERS[1].models.iter().map(|m| choice(m, m)),
             ),
             choices(
                 "whisper_model",
-                "Whisper model size (local sidecar)",
-                WHISPER_MODELS.iter().map(|m| choice(m, m)),
+                "Local STT model",
+                STT_PROVIDERS[0].models.iter().map(|m| choice(m, m)),
             ),
             notes_channel,
             option(Kind::Boolean, "thread", "Post notes in a thread", false),

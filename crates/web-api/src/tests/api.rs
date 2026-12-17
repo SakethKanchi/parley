@@ -254,7 +254,11 @@ async fn get_config_returns_providers_and_patch_validates() {
 async fn get_provider_models_returns_a_catalog_and_rejects_unknown_providers() {
     let state = state().await;
     let client = Client::changed_admin(&state);
-    let catalog = client.get("/api/providers/ollama/models").await.json();
+    let _cache = OLLAMA_CACHE_TEST.lock().await;
+    let catalog = client
+        .get("/api/providers/ollama/models?refresh=1")
+        .await
+        .json();
     assert_eq!(catalog["provider"], "ollama");
     assert_eq!(catalog["source"], "curated");
     assert_eq!(catalog["error"], "fetch failed");

@@ -90,11 +90,25 @@ valid!(
     &[],
     json!({"whisperModel":"medium","useThread":false,"autoJoin":true})
 );
+
+#[test]
+fn accepts_existing_whisper_and_new_local_model_ids() {
+    for id in ["small", "moonshine-tiny-en", "parakeet-tdt-0.6b-v3"] {
+        assert_eq!(
+            validate(json!({"whisperModel": id}), &[]).unwrap(),
+            json!({"whisperModel": id})
+        );
+    }
+}
+
 invalid!(
     rejects_invalid_whisper_model,
     json!({"whisperModel":"humongous"}),
     &[],
-    "Invalid whisper model. Use one of: tiny, base, small, medium, large-v3, large-v3-turbo."
+    format!(
+        "Invalid whisper model. Use one of: {}.",
+        stt_client::STT_PROVIDERS[0].models.join(", ")
+    )
 );
 valid!(
     accepts_valid_language_summary_language,

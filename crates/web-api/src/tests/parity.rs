@@ -324,6 +324,7 @@ async fn node_and_rust_route_responses_and_persisted_settings_match() {
     config.summarizers.openai.base_url = base.clone();
     config.summarizers.opencode.base_url = base.clone();
     config.summarizers.openrouter.base_url = base;
+    let ollama_cache = OLLAMA_CACHE_TEST.lock().await;
     for provider in summarizers::CATALOG_PROVIDERS {
         summarizers::clear_model_cache(Some(provider));
     }
@@ -343,6 +344,7 @@ async fn node_and_rust_route_responses_and_persisted_settings_match() {
     )
     .await;
     assert!(count >= 100);
+    drop(ollama_cache);
     assert!(
         fs::read(env_file).unwrap()
             == hydrate(include_str!("../../tests/fixtures/settings.env.txt")).as_bytes(),

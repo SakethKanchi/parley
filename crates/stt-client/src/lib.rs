@@ -1,14 +1,19 @@
 mod controller;
+mod local_models;
 mod openai;
 mod sidecar;
 
-use std::{fmt, path::Path};
+use std::{fmt, path::Path, sync::LazyLock};
 
 use async_trait::async_trait;
 use reqwest::StatusCode;
 use serde::{Deserialize, Serialize};
 
 pub use controller::{SidecarController, SidecarLease};
+pub use local_models::{
+    Languages, LocalModel, ModelDownload, ModelStatus, delete_model, download_model,
+    list_model_status, local_model, local_models,
+};
 pub use openai::{OpenAiCompatibleTranscriber, normalize};
 pub use sidecar::{SidecarTranscriber, use_sidecar_lease};
 
@@ -96,30 +101,29 @@ pub struct SttProvider {
     pub models: &'static [&'static str],
 }
 
-pub const STT_PROVIDERS: [SttProvider; 2] = [
-    SttProvider {
-        provider: "sidecar",
-        label: "Local sidecar (faster-whisper)",
-        models: &[
-            "tiny",
-            "base",
-            "small",
-            "medium",
-            "large-v3",
-            "large-v3-turbo",
-        ],
-    },
-    SttProvider {
-        provider: "openai",
-        label: "OpenAI (cloud)",
-        models: &[
-            "whisper-1",
-            "gpt-transcribe",
-            "gpt-4o-transcribe",
-            "gpt-4o-mini-transcribe",
-        ],
-    },
-];
+pub static STT_PROVIDERS: LazyLock<[SttProvider; 2]> = LazyLock::new(|| {
+    [
+        SttProvider {
+            provider: "sidecar",
+            label: "Local sidecar",
+            models: local_models()
+                .iter()
+                .map(|model| model.id.as_str())
+                .collect::<Vec<_>>()
+                .leak(),
+        },
+        SttProvider {
+            provider: "openai",
+            label: "OpenAI (cloud)",
+            models: &[
+                "whisper-1",
+                "gpt-transcribe",
+                "gpt-4o-transcribe",
+                "gpt-4o-mini-transcribe",
+            ],
+        },
+    ]
+});
 
 #[derive(Debug, PartialEq, Eq, Serialize)]
 pub struct SttProviderReadiness {

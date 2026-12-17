@@ -58,14 +58,29 @@
   "providers": [
     {
       "provider": "sidecar",
-      "label": "Local sidecar (faster-whisper)",
+      "label": "Local sidecar",
       "models": [
         "tiny",
         "base",
         "small",
         "medium",
         "large-v3",
-        "large-v3-turbo"
+        "large-v3-turbo",
+        "distil-large-v3.5",
+        "moonshine-medium-en",
+        "moonshine-small-en",
+        "moonshine-tiny-en",
+        "moonshine-small-de",
+        "moonshine-tiny-de",
+        "moonshine-small-es",
+        "moonshine-tiny-es",
+        "moonshine-small-ja",
+        "moonshine-tiny-ja",
+        "moonshine-tiny-zh",
+        "moonshine-tiny-ar",
+        "moonshine-tiny-vi",
+        "moonshine-tiny-tl",
+        "parakeet-tdt-0.6b-v3"
       ],
       "ok": true,
       "missing": "STT_URL"

@@ -1,5 +1,7 @@
 //! Instance settings and configuration for the selected Discord server.
 
+mod downloads;
+
 use std::collections::HashMap;
 
 use askama::Template;
@@ -33,6 +35,10 @@ pub(super) fn routes() -> Router<AppState> {
         .route("/settings", get(page))
         .route("/settings/{section}", get(refresh).post(save))
         .route("/settings/models/{provider}", get(models))
+        .route(
+            "/settings/{section}/downloads",
+            get(downloads::status).post(downloads::save),
+        )
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -120,6 +126,8 @@ struct View {
     webhook_secret_set: bool,
     sys: SystemStatus,
     cfg: Option<GuildConfig>,
+    local_models: Option<downloads::LocalModels>,
+    ollama_pull: Option<crate::ollama_pull::Pull>,
     config_error: bool,
     channels: Vec<Channel>,
     feedback: Feedback,
@@ -156,6 +164,20 @@ impl View {
                 Err(_) => config_error = true,
             }
         }
+        let sys = system::system_status(state)?;
+        let local_models = if section == Section::Transcription
+            && let Some(config) = cfg.as_ref().filter(|config| downloads::local_mode(config))
+        {
+            Some(downloads::LocalModels::load(state, config, &sys.stt_url).await)
+        } else {
+            None
+        };
+        let ollama_pull =
+            if section == Section::Notes && cfg.as_ref().is_some_and(downloads::ollama_notes) {
+                state.ollama_pull.lock().unwrap().clone()
+            } else {
+                None
+            };
         Ok(Self {
             section,
             update_frequency: state.updates.frequency(),
@@ -173,8 +195,10 @@ impl View {
                 .settings
                 .command_webhook_secret()
                 .is_empty(),
-            sys: system::system_status(state)?,
+            sys,
             cfg,
+            local_models,
+            ollama_pull,
             config_error,
             channels,
             feedback,
@@ -975,13 +999,7 @@ fn guild_patch(
             let provider = field("sttProvider");
             let previous = current.stt_provider.as_deref();
             let active = provider.as_deref().or(previous);
-            if active == Some("sidecar") {
-                changed(
-                    "whisperModel",
-                    field("whisperModel"),
-                    current.whisper_model.as_deref(),
-                );
-            } else if active == Some("openai") {
+            if active == Some("openai") {
                 let model = field("sttModel").or_else(|| {
                     (active != previous && current.stt_model.is_none())
                         .then(|| stt_client::STT_PROVIDERS[1].models[0].to_owned())

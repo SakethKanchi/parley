@@ -59,6 +59,8 @@ pub trait SidecarControl: Send + Sync {
     fn status(&self) -> Value;
     fn managed(&self) -> bool;
     async fn set_url(&self, url: &str) -> Result<(), String>;
+    /// Starts the managed sidecar and prevents idle-stop until the lease drops. Unmanaged sidecars return a no-op lease.
+    async fn lease(&self) -> Result<Box<dyn Send + Sync>, String>;
     async fn start(&self) -> ControlResult;
     async fn stop(&self) -> ControlResult;
     async fn restart(&self) -> ControlResult;

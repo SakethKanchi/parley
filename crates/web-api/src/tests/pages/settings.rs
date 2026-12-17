@@ -32,6 +32,11 @@ async fn settings_require_admin_for_page_and_all_actions() {
     assert!(!page.text.contains("Edit credentials"));
     assert!(!viewer.get("/").await.text.contains("href=\"/settings\""));
     assert_eq!(viewer.get("/settings/models/gemini").await.status, 403);
+    for section in ["transcription", "notes"] {
+        let path = format!("/settings/{section}/downloads");
+        assert_eq!(viewer.raw("GET", &path, None, &[HX]).await.status, 403);
+        assert_eq!(viewer.form(&path, "guild=g1&action=pull").await.status, 403);
+    }
     for path in [
         "connection",
         "notes",
@@ -410,7 +415,7 @@ async fn settings_saves_each_guild_section_and_keeps_other_servers_unchanged() {
     let local = submit(
         &admin,
         "transcription",
-        "guild=g1&sttProvider=sidecar&whisperModel=large-v3-turbo&language=de",
+        "guild=g1&sttProvider=sidecar&language=de",
     )
     .await;
     assert_eq!(local.status, 200);
@@ -456,7 +461,7 @@ async fn settings_saves_each_guild_section_and_keeps_other_servers_unchanged() {
     assert_eq!(config.summary_prompt.as_deref(), Some("Keep it brief"));
     assert_eq!(config.stt_provider.as_deref(), Some("openai"));
     assert_eq!(config.stt_model.as_deref(), Some("gpt-4o-transcribe"));
-    assert_eq!(config.whisper_model.as_deref(), Some("large-v3-turbo"));
+    assert_eq!(config.whisper_model.as_deref(), Some("small"));
     assert_eq!(config.language.as_deref(), Some("de"));
     assert_eq!(config.notes_channel_id.as_deref(), Some("123"));
     assert_eq!(config.use_thread, Some(true));
@@ -524,9 +529,9 @@ async fn settings_reports_shared_validation_errors_inline() {
             "Invalid summary language.",
         ),
         (
-            "transcription",
-            "guild=g1&whisperModel=unknown",
-            "Invalid whisper model.",
+            "transcription/downloads",
+            "guild=g1&action=use&model=unknown",
+            "Choose a model from the list.",
         ),
         (
             "keys",
@@ -576,7 +581,10 @@ async fn settings_supports_keyless_provider_selection_and_default_models() {
 async fn unavailable_settings_catalog_keeps_known_and_custom_models_usable() {
     let state = dashboard().await;
     let admin = Client::changed_admin(&state);
-    let catalog = admin.get("/settings/models/ollama?refresh=1").await;
+    let catalog = {
+        let _cache = OLLAMA_CACHE_TEST.lock().await;
+        admin.get("/settings/models/ollama?refresh=1").await
+    };
     assert_eq!(catalog.status, 200);
     assert!(catalog.text.contains("Model list unavailable"));
     assert!(catalog.text.contains("llama3.1"));
@@ -594,6 +602,336 @@ async fn unavailable_settings_catalog_keeps_known_and_custom_models_usable() {
             .as_deref(),
         Some("locally-installed")
     );
+}
+
+#[tokio::test]
+async fn settings_manages_local_models_and_polls_until_downloaded() {
+    use axum::{Json, Router, extract::State, http::StatusCode, routing::get};
+    use std::sync::atomic::{AtomicU8, AtomicUsize};
+
+    type Standin = (Arc<FakeSidecar>, Arc<AtomicU8>, Arc<AtomicUsize>);
+    let mut state = dashboard().await;
+    let sidecar = Arc::new(FakeSidecar::default());
+    let download = Arc::new(AtomicU8::new(0));
+    let list_calls = Arc::new(AtomicUsize::new(0));
+    let app = Router::new()
+        .route(
+            "/models",
+            get(
+                |State((sidecar, download, list_calls)): State<Standin>| async move {
+                    list_calls.fetch_add(1, Ordering::Relaxed);
+                    if sidecar.status()["state"] != "running" {
+                        return (StatusCode::SERVICE_UNAVAILABLE, Json(json!({})));
+                    }
+                    let status = download.load(Ordering::Relaxed);
+                    (StatusCode::OK, Json(json!({"active":null,"models":[{
+                        "id":"moonshine-tiny-en","downloaded":status == 2,
+                        "download":{
+                            "state":match status { 1 => "downloading", 3 => "failed", _ => "idle" },
+                            "progress":(status == 1).then_some(0.5),
+                            "error":(status == 3).then_some("Download interrupted.")
+                        }
+                    }]})))
+                },
+            ),
+        )
+        .route(
+            "/models/moonshine-tiny-en",
+            axum::routing::delete(
+                |State((sidecar, download, _)): State<Standin>| async move {
+                    if sidecar.status()["state"] != "running" {
+                        return (StatusCode::SERVICE_UNAVAILABLE, Json(json!({})));
+                    }
+                    download.store(0, Ordering::Relaxed);
+                    (StatusCode::OK, Json(json!({"ok":true})))
+                },
+            ),
+        )
+        .route(
+            "/models/moonshine-tiny-en/download",
+            axum::routing::post(
+                |State((sidecar, download, _)): State<Standin>| async move {
+                    if sidecar.status()["state"] != "running" {
+                        return (StatusCode::SERVICE_UNAVAILABLE, Json(json!({})));
+                    }
+                    download.store(1, Ordering::Relaxed);
+                    (StatusCode::ACCEPTED, Json(json!({"state":"downloading"})))
+                },
+            ),
+        )
+        .with_state((sidecar.clone(), download.clone(), list_calls.clone()));
+    state.env.write().unwrap().settings.stt_url = serve_standin(app).await;
+    state.sidecar = Some(sidecar.clone());
+    set_guild_config(
+        &state.store,
+        "g1",
+        json!({"sttProvider":"sidecar","language":"de"})
+            .as_object()
+            .unwrap(),
+    )
+    .unwrap();
+    let admin = Client::changed_admin(&state);
+    let path = "/settings/transcription/downloads";
+    let before = admin.get("/settings?section=transcription").await;
+    assert_eq!(before.status, 200);
+    for label in [
+        "Whisper Small",
+        "Moonshine Tiny (English)",
+        "NVIDIA Parakeet",
+        "Many languages",
+    ] {
+        assert!(before.text.contains(label), "{label} missing");
+    }
+    assert!(before.text.contains("Downloads on first use"));
+    assert!(
+        before
+            .text
+            .contains("The local service starts when you download or pick a model.")
+    );
+    assert!(
+        before
+            .text
+            .contains("Use this model: Moonshine Tiny (English)")
+    );
+    assert!(before.text.contains("Remove Moonshine Tiny (English)"));
+    assert!(!before.text.contains("Status unavailable"));
+    assert!(!before.text.contains("hx-trigger=\"every 1s\""));
+    assert_eq!(list_calls.load(Ordering::Relaxed), 0);
+    let form = |action: &str| format!("guild=g1&action={action}&model=moonshine-tiny-en");
+    let unavailable = admin
+        .raw("POST", path, Some(&form("use")), &[FORM, HX])
+        .await;
+    assert_eq!(unavailable.status, 400);
+    assert_eq!(
+        get_guild_config(&state.store, "g1")
+            .unwrap()
+            .whisper_model
+            .as_deref(),
+        Some("small")
+    );
+
+    sidecar.stop().await.unwrap();
+    let started = admin.form(path, &form("download")).await;
+    assert_eq!(started.status, 303);
+    let poll = admin.raw("GET", path, None, &[HX]).await;
+    assert!(poll.text.contains("hx-trigger=\"every 1s\""));
+    assert!(poll.text.contains("Downloading"));
+    assert!(poll.text.contains("50%"));
+    assert_eq!(*sidecar.0.lock().unwrap(), ["start", "stop", "start"]);
+
+    download.store(2, Ordering::Relaxed);
+    let poll = admin.raw("GET", path, None, &[HX]).await;
+    assert!(poll.text.contains("Downloaded"));
+    assert!(poll.text.contains("Use this model"));
+    assert!(!poll.text.contains("hx-trigger=\"every 1s\""));
+    sidecar.stop().await.unwrap();
+    let used = admin
+        .raw("POST", path, Some(&form("use")), &[FORM, HX])
+        .await;
+    assert_eq!(used.status, 200);
+    assert!(used.text.contains("does not support German"));
+    assert!(used.text.contains("Selected"));
+    let config = get_guild_config(&state.store, "g1").unwrap();
+    assert_eq!(config.whisper_model.as_deref(), Some("moonshine-tiny-en"));
+    assert_eq!(config.language.as_deref(), Some("de"));
+    assert_eq!(config.stt_provider.as_deref(), Some("sidecar"));
+    assert_eq!(
+        get_guild_config(&state.store, "g2")
+            .unwrap()
+            .whisper_model
+            .as_deref(),
+        Some("small")
+    );
+
+    sidecar.stop().await.unwrap();
+    let removed = admin
+        .raw("POST", path, Some(&form("remove")), &[FORM, HX])
+        .await;
+    assert_eq!(removed.status, 200);
+    assert_eq!(download.load(Ordering::Relaxed), 0);
+    assert!(removed.text.contains("Downloads on first use"));
+    assert!(!removed.text.contains("Use this model"));
+
+    download.store(3, Ordering::Relaxed);
+    let failed = admin.raw("GET", path, None, &[HX]).await;
+    assert!(failed.text.contains("Failed: Download interrupted."));
+    assert!(!failed.text.contains("hx-trigger=\"every 1s\""));
+}
+
+async fn serve_standin(app: axum::Router) -> String {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    format!("http://{address}")
+}
+
+#[tokio::test]
+async fn settings_explains_unreachable_unmanaged_sidecar() {
+    let state = dashboard().await;
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    state.env.write().unwrap().settings.stt_url =
+        format!("http://{}", listener.local_addr().unwrap());
+    drop(listener);
+    let admin = Client::changed_admin(&state);
+    let failed = submit(
+        &admin,
+        "transcription/downloads",
+        "guild=g1&action=download&model=small",
+    )
+    .await;
+    assert_eq!(failed.status, 502);
+    assert!(failed.text.contains("managed outside this dashboard"));
+}
+
+#[tokio::test]
+async fn settings_pulls_ollama_models_and_refreshes_the_catalog() {
+    use axum::{
+        Json, Router,
+        body::Bytes,
+        routing::{get, post},
+    };
+    use std::{convert::Infallible, sync::atomic::AtomicBool, time::Duration};
+    use tokio::sync::Notify;
+
+    let state = dashboard().await;
+    let complete = Arc::new(Notify::new());
+    let installed = Arc::new(AtomicBool::new(false));
+    let app = Router::new()
+        .route(
+            "/api/pull",
+            post({
+                let complete = complete.clone();
+                let installed = installed.clone();
+                move |Json(body): Json<Value>| {
+                    let (complete, installed) = (complete.clone(), installed.clone());
+                    async move {
+                        let headers = [("content-type", "application/x-ndjson")];
+                        if body["model"] == "missing-model" {
+                            return (headers, Body::from("{\"error\":\"model not found\"}\n"));
+                        }
+                        assert_eq!(body, json!({"model":"test-model:new","stream":true}));
+                        let events = futures_util::stream::unfold(0, move |index| {
+                            let (complete, installed) = (complete.clone(), installed.clone());
+                            async move {
+                                let body = match index {
+                                    // Split a record across chunks and include multiple records in one chunk.
+                                    0 => "{\"status\":\"pulling manifest\"}\n{\"status\":\"pull",
+                                    1 => "ing model\",\"total\":10,\"completed\":3}\n",
+                                    2 => {
+                                        complete.notified().await;
+                                        installed.store(true, Ordering::Relaxed);
+                                        "{\"status\":\"success\"}\n"
+                                    }
+                                    _ => return None,
+                                };
+                                Some((
+                                    Ok::<_, Infallible>(Bytes::from_static(body.as_bytes())),
+                                    index + 1,
+                                ))
+                            }
+                        });
+                        (headers, Body::from_stream(events))
+                    }
+                }
+            }),
+        )
+        .route(
+            "/api/tags",
+            get({
+                let installed = installed.clone();
+                move || {
+                    let installed = installed.clone();
+                    async move {
+                        let mut models = vec![json!({"name":"already-local:latest"})];
+                        if installed.load(Ordering::Relaxed) {
+                            models.push(json!({"name":"test-model:new"}));
+                        }
+                        Json(json!({"models":models}))
+                    }
+                }
+            }),
+        );
+    state.env.write().unwrap().summarizers.ollama_url = serve_standin(app).await;
+    let admin = Client::changed_admin(&state);
+    let path = "notes/downloads";
+    let pull = "guild=g1&action=pull&model=test-model%3Anew";
+    assert_eq!(submit(&admin, path, pull).await.status, 400);
+    assert!(
+        !admin
+            .get("/settings?section=notes")
+            .await
+            .text
+            .contains("Pull a model")
+    );
+    set_guild_config(
+        &state.store,
+        "g1",
+        json!({"summarizerProvider":"ollama"}).as_object().unwrap(),
+    )
+    .unwrap();
+    let initial = admin.get("/settings?section=notes").await;
+    assert!(initial.text.contains("Pull a model"));
+    assert!(!initial.text.contains("hx-trigger=\"every 1s\""));
+    for model in ["with+spaces", "has%0Acontrol", &"a".repeat(201)] {
+        let invalid = submit(&admin, path, &format!("guild=g1&action=pull&model={model}")).await;
+        assert_eq!(invalid.status, 400);
+        assert!(
+            invalid
+                .text
+                .contains("without spaces or control characters")
+        );
+    }
+    let ollama_cache = OLLAMA_CACHE_TEST.lock().await;
+    let catalog = admin.get("/settings/models/ollama?refresh=1").await;
+    assert!(catalog.text.contains("already-local:latest"));
+    assert!(!catalog.text.contains("test-model:new"));
+
+    let response = admin.form("/settings/notes/downloads", pull).await;
+    assert_eq!(response.status, 303);
+    assert_eq!(submit(&admin, path, pull).await.status, 409);
+    let wait_for = |needle: &'static str| {
+        let admin = &admin;
+        async move {
+            tokio::time::timeout(Duration::from_secs(3), async {
+                loop {
+                    let poll = admin
+                        .raw("GET", "/settings/notes/downloads", None, &[HX])
+                        .await;
+                    assert_eq!(poll.status, 200);
+                    if poll.text.contains(needle) {
+                        return poll;
+                    }
+                    tokio::time::sleep(Duration::from_millis(10)).await;
+                }
+            })
+            .await
+            .expect("Ollama pull did not reach the expected state")
+        }
+    };
+    assert!(wait_for("30%").await.text.contains("Downloading"));
+    complete.notify_one();
+    let finished = wait_for("Pull complete").await;
+    assert!(!finished.text.contains("hx-trigger=\"every 1s\""));
+    assert_eq!(finished.headers["hx-trigger"], "ollama-models-changed");
+    let catalog = admin.get("/settings/models/ollama").await;
+    assert!(catalog.text.contains("test-model:new"));
+    drop(ollama_cache);
+    assert!(
+        admin
+            .get("/settings?section=notes")
+            .await
+            .text
+            .contains("value=\"test-model:new\"")
+    );
+    assert_eq!(
+        submit(&admin, path, "guild=g1&action=pull&model=missing-model")
+            .await
+            .status,
+        200
+    );
+    let failed = wait_for("Could not pull missing-model").await;
+    assert!(!failed.text.contains("hx-trigger=\"every 1s\""));
+    assert!(!failed.headers.contains_key("hx-trigger"));
 }
 
 #[tokio::test]

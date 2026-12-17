@@ -5,6 +5,10 @@ fastapi>=0.115.0
 uvicorn>=0.32.0
 python-multipart>=0.0.12
 numpy  # imported directly by server.py
+moonshine-voice
+onnx-asr[cpu]
+huggingface-hub
+tqdm
 
 # faster-whisper 1.2.1 passes av.open(metadata_errors=...), which PyAV 19.0.0
 # removed, so decoding fails. Fixed upstream (SYSTRAN/faster-whisper#1495) but

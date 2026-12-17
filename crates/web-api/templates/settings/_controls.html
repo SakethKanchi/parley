@@ -12,12 +12,18 @@
 {% macro warning(message) %}
 <p class="flex items-start gap-2 py-2 text-text" role="alert">{{ icons::warning("size-4 shrink-0") }} <span>{{ message }}</span></p>
 {% endmacro %}
-{% macro feedback(view, section) %}
-  {% let message = view.message(section) %}
+{% macro notice(message, error) %}
   {% if !message.is_empty() %}
-    {% if view.feedback.error %}{{ warning(message) }}
+    {% if error %}{{ warning(message) }}
     {% else %}<p class="py-2 text-secondary" role="status">{{ message }}</p>{% endif %}
   {% endif %}
+{% endmacro %}
+{% macro feedback(view, section) %}
+  {{ notice(view.message(section), view.feedback.error) }}
+{% endmacro %}
+{% macro progress(percent, label) %}
+  <p>Downloading{% if let Some(value) = percent %} · {{ value }}%{% endif %}</p>
+  <progress aria-label="{{ label }}" class="download-progress" max="100"{% if let Some(value) = percent %} value="{{ value }}"{% endif %}></progress>
 {% endmacro %}
 {% macro form(id, route, section) %}
 method="post" action="/settings/{{ route }}" id="{{ id }}"

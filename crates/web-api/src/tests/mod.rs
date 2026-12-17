@@ -29,6 +29,9 @@ use tower::ServiceExt;
 
 use crate::{AppState, BotControl, Channel, Env, LiveMeeting, SidecarControl, VoiceMember, router};
 
+// Catalogs share a process-wide cache, but these test installs use different Ollama URLs.
+static OLLAMA_CACHE_TEST: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 static INITIAL_PASSWORD: LazyLock<String> = LazyLock::new(test_secret);
 static PASSWORD: LazyLock<String> = LazyLock::new(test_secret);
 const DATE: &str = "2026-01-02T10:00:00.000Z";
@@ -344,6 +347,12 @@ impl SidecarControl for FakeSidecar {
     async fn set_url(&self, _url: &str) -> Result<(), String> {
         self.0.lock().unwrap().push("set_url");
         Ok(())
+    }
+    async fn lease(&self) -> Result<Box<dyn Send + Sync>, String> {
+        if self.status()["state"] != "running" {
+            self.start().await?;
+        }
+        Ok(Box::new(()))
     }
     async fn start(&self) -> Result<Value, String> {
         Ok(self.act("start"))

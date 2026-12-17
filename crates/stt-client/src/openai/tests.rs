@@ -521,7 +521,7 @@ fn get_stt_throws_on_an_unknown_provider() {
 }
 
 #[test]
-fn readiness_and_catalog_match_node_json() {
+fn provider_catalog_includes_readiness_and_model_ids() {
     let env = SttEnv {
         stt_url: Some("http://127.0.0.1:8000"),
         openai_api_key: Some(KEY.as_str()),
@@ -531,8 +531,8 @@ fn readiness_and_catalog_match_node_json() {
         serde_json::to_value(available_stt_providers(&env)).unwrap(),
         json!([
             {
-                "provider": "sidecar", "label": "Local sidecar (faster-whisper)",
-                "models": ["tiny", "base", "small", "medium", "large-v3", "large-v3-turbo"],
+                "provider": "sidecar", "label": "Local sidecar",
+                "models": crate::local_models().iter().map(|model| &model.id).collect::<Vec<_>>(),
                 "ok": true, "missing": "STT_URL"
             },
             {

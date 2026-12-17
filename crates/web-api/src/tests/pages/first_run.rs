@@ -92,6 +92,9 @@ impl SidecarControl for UnavailableSidecar {
     async fn set_url(&self, _: &str) -> Result<(), String> {
         Err("Sidecar controller stopped.".into())
     }
+    async fn lease(&self) -> Result<Box<dyn Send + Sync>, String> {
+        Err("Sidecar controller stopped.".into())
+    }
     async fn start(&self) -> Result<Value, String> {
         unreachable!()
     }

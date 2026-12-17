@@ -106,6 +106,13 @@ fn stt_model_option_offers_gpt_transcribe() {
 }
 
 #[test]
+fn stt_model_choices_fit_discords_limit() {
+    for name in ["stt_model", "whisper_model"] {
+        assert!(values(name).len() <= 25, "{name}");
+    }
+}
+
+#[test]
 fn language_option_offers_a_german_choice_and_auto() {
     let languages = values("language");
     assert!(languages.iter().any(|name| name == "de"));

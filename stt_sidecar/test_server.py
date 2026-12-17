@@ -1,4 +1,7 @@
 import io, wave, struct
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+from threading import Event
 from types import SimpleNamespace
 
 import numpy as np
@@ -10,7 +13,18 @@ from server import app, _candidates, _state
 
 
 @pytest.fixture(autouse=True)
-def isolate_state(monkeypatch):
+def isolate_state(monkeypatch, tmp_path):
+    hub_cache = tmp_path / "existing-hub"
+    monkeypatch.setattr(server, "HF_HUB_CACHE", hub_cache)
+    monkeypatch.setattr(server, "HF_HOME", tmp_path)
+    monkeypatch.setattr(server, "_downloads", {})
+    for name in ("small", "medium", "large-v3"):
+        cache_whisper(hub_cache, name)
+
+    def no_network(*args, **kwargs):
+        pytest.fail("Unexpected model download")
+
+    monkeypatch.setattr("huggingface_hub.snapshot_download", no_network)
     for key in _state:
         monkeypatch.setitem(_state, key, None)
     for key, value in server._usage.items():
@@ -76,7 +90,324 @@ def test_undecodable_upload_returns_422():
 
 def test_health():
     client = TestClient(app)
-    assert client.get("/health").json()["status"] == "ok"
+    body = client.get("/health").json()
+    assert body["status"] == "ok"
+    assert body["engine"] is None
+
+
+def model_status(client, model_id):
+    return next(model for model in client.get("/models").json()["models"]
+                if model["id"] == model_id)
+
+
+def cache_whisper(tmp_path, model_id="small"):
+    repo = f"Systran/faster-whisper-{model_id}"
+    root = tmp_path / f"models--{repo.replace('/', '--')}"
+    snapshot = root / "snapshots" / ("a" * 40)
+    snapshot.mkdir(parents=True)
+    (root / "refs").mkdir()
+    (root / "refs" / "main").write_text(snapshot.name)
+    for name in ("config.json", "model.bin", "tokenizer.json", "vocabulary.txt"):
+        (snapshot / name).write_text("fixture")
+    if "large-v3" in model_id:
+        (snapshot / "preprocessor_config.json").write_text("fixture")
+    return snapshot
+
+
+def test_model_list_distinguishes_complete_caches_from_partial_downloads(tmp_path, monkeypatch):
+    monkeypatch.setattr(server, "HF_HUB_CACHE", tmp_path, raising=False)
+    small = cache_whisper(tmp_path)
+    (cache_whisper(tmp_path, "tiny") / "model.bin").unlink()
+    (cache_whisper(tmp_path, "large-v3") / "preprocessor_config.json").unlink()
+    client = TestClient(app)
+    body = client.get("/models").json()
+    assert body["active"] is None
+    assert {model["engine"] for model in body["models"]} == {"whisper", "moonshine", "parakeet"}
+    assert all("source" not in model for model in body["models"])
+    assert model_status(client, "small")["downloaded"] is True
+    assert model_status(client, "tiny")["downloaded"] is False
+    assert model_status(client, "large-v3")["downloaded"] is False
+    assert model_status(client, "moonshine-small-en")["downloaded"] is False
+    small.joinpath("tokenizer.json").unlink()
+    assert model_status(client, "small")["downloaded"] is False
+
+
+def test_download_returns_progress_and_deduplicates_requests(monkeypatch, tmp_path):
+    from huggingface_hub import DryRunFileInfo
+
+    monkeypatch.setattr(server, "HF_HUB_CACHE", tmp_path, raising=False)
+    started, finish = Event(), Event()
+
+    def snapshot(repo_id, **kwargs):
+        assert repo_id == "Systran/faster-whisper-small"
+        if kwargs.get("dry_run"):
+            return [DryRunFileInfo("a" * 40, 100, "model.bin", "", False, True)]
+        with kwargs["tqdm_class"](total=100, unit="B", desc="Reconstructing") as progress:
+            progress.update(25)
+            progress.refresh()
+            started.set()
+            assert finish.wait(3)
+        return str(cache_whisper(tmp_path))
+
+    monkeypatch.setattr("huggingface_hub.snapshot_download", snapshot)
+    with TestClient(app) as client:
+        try:
+            response = client.post("/models/small/download")
+            assert response.status_code == 202 and response.json() == {"state": "downloading"}
+            assert started.wait(3)
+            assert model_status(client, "small")["download"] == {
+                "state": "downloading", "progress": 0.25, "error": None,
+            }
+            assert client.post("/models/small/download").status_code == 202
+            assert client.delete("/models/small").status_code == 409
+        finally:
+            finish.set()
+        assert wait_for_download(client, "small")["downloaded"] is True
+        response = client.post("/models/small/download")
+        assert response.status_code == 200
+        assert response.json() == {"state": "idle", "downloaded": True}
+        assert client.get("/models").json()["active"] is None
+
+
+def wait_for_download(client, model_id):
+    import time
+    deadline = time.monotonic() + 3
+    while True:
+        status = model_status(client, model_id)
+        if status["download"]["state"] != "downloading":
+            return status
+        assert time.monotonic() < deadline, status
+
+
+def test_download_failure_is_visible_and_retryable(monkeypatch, tmp_path):
+    monkeypatch.setattr(server, "HF_HUB_CACHE", tmp_path, raising=False)
+
+    def download_failure(*args, **kwargs):
+        raise OSError("download unavailable")
+
+    monkeypatch.setattr("huggingface_hub.snapshot_download", download_failure)
+    client = TestClient(app)
+    assert client.post("/models/small/download").status_code == 202
+    status = wait_for_download(client, "small")
+    assert status["downloaded"] is False
+    assert status["download"]["state"] == "failed"
+    assert status["download"]["error"]
+    monkeypatch.setattr("huggingface_hub.snapshot_download", lambda *a, **kw: []
+                        if kw.get("dry_run") else str(cache_whisper(tmp_path)))
+    assert client.post("/models/small/download").status_code == 202
+    assert wait_for_download(client, "small")["downloaded"] is True
+
+
+def test_unknown_model_is_rejected_by_every_action():
+    client = TestClient(app)
+    assert client.post("/models/not-a-model/download").status_code == 404
+    assert client.delete("/models/not-a-model").status_code == 404
+    response = client.post("/transcribe", files={"file": ("a.wav", make_silent_wav())},
+                           data={"model": "not-a-model"})
+    assert response.status_code == 400
+
+
+def test_delete_refuses_an_in_use_model_then_unloads_and_removes_only_it(monkeypatch, tmp_path):
+    monkeypatch.setattr(server, "HF_HUB_CACHE", tmp_path, raising=False)
+    target, other = cache_whisper(tmp_path), cache_whisper(tmp_path, "tiny")
+    started, finish = Event(), Event()
+
+    class BlockingModel(FakeModel):
+        def transcribe(self, audio, **kwargs):
+            started.set()
+            assert finish.wait(3)
+            return super().transcribe(audio, **kwargs)
+
+    _state.update(model=BlockingModel(), model_name="small")
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        response = pool.submit(TestClient(app).post, "/transcribe",
+                               files={"file": ("a.wav", make_silent_wav())})
+        client = TestClient(app)
+        try:
+            assert started.wait(3)
+            assert client.get("/models").json()["active"] == "small"
+            assert client.delete("/models/small").status_code == 409
+            assert target.is_dir()
+        finally:
+            finish.set()
+        assert response.result(timeout=3).status_code == 200
+    assert client.delete("/models/small").status_code == 200
+    assert client.get("/health").json()["loaded"] is False
+    assert client.get("/models").json()["active"] is None
+    assert model_status(client, "small")["downloaded"] is False
+    assert not target.exists() and other.is_dir()
+
+
+def test_delete_whisper_reclaims_only_unreferenced_shared_blobs(tmp_path, monkeypatch):
+    from huggingface_hub.utils import _shared_blobs
+
+    monkeypatch.setattr(server, "HF_HUB_CACHE", tmp_path)
+    removed = cache_whisper(tmp_path, "tiny")
+    kept = cache_whisper(tmp_path, "small")
+
+    def publish(snapshot, name, xet_hash, data):
+        blob_dir = snapshot.parents[1] / "blobs"
+        blob_dir.mkdir(exist_ok=True)
+        blob = blob_dir / name
+        blob.write_bytes(data)
+        assert _shared_blobs.publish_blob_to_shared_store(
+            blob_path=str(blob), xet_hash=xet_hash, cache_dir=tmp_path, expected_size=len(data))
+        (snapshot / name).unlink()
+        (snapshot / name).symlink_to(Path("../../blobs") / blob.name)
+        return _shared_blobs.shared_blob_path(tmp_path, xet_hash)
+
+    exclusive = publish(removed, "model.bin", "1" * 64, b"tiny weights")
+    shared = publish(removed, "tokenizer.json", "2" * 64, b"tokenizer")
+    publish(kept, "tokenizer.json", "2" * 64, b"tokenizer")
+
+    client = TestClient(app)
+    assert client.delete("/models/tiny").status_code == 200
+    assert not removed.exists()
+    assert not exclusive.exists()
+    assert shared.is_file()
+    assert (kept / "tokenizer.json").read_bytes() == b"tokenizer"
+
+
+def test_delete_refuses_a_cache_root_redirect(tmp_path, monkeypatch):
+    monkeypatch.setattr(server, "HF_HUB_CACHE", tmp_path)
+    redirected = tmp_path / "models--Systran--faster-whisper-small"
+    other = tmp_path / "other-cache"
+    other.mkdir()
+    (other / "keep").touch()
+    redirected.symlink_to(other, target_is_directory=True)
+    assert TestClient(app).delete("/models/small").status_code == 409
+    assert (other / "keep").is_file()
+
+
+@pytest.mark.parametrize("complete", [True, False])
+def test_moonshine_download_only_prunes_stale_versions_after_success(tmp_path, monkeypatch, complete):
+    from moonshine_voice import ModelArch
+    from moonshine_voice import download
+
+    model_id = "moonshine-tiny-en"
+    model_dir = tmp_path / "parley" / model_id
+    info = download.find_model_info("en", ModelArch.TINY_STREAMING)
+    current = model_dir / info["download_url"].removeprefix("https://")
+    previous = current.with_name("quantized_00_00_00")
+    previous.mkdir(parents=True)
+    unrelated = current.with_name("keep")
+    unrelated.mkdir()
+    outside = tmp_path / "other-model"
+    outside.mkdir()
+    redirected = current.with_name("quantized_00_00_01")
+    redirected.symlink_to(outside, target_is_directory=True)
+
+    def fake_download(info, cache_root, on_progress):
+        assert cache_root == model_dir
+        current.mkdir()
+        files = download.get_components_for_model_info(info)
+        for name in files if complete else files[:1]:
+            (current / name).write_text("fixture")
+        return str(current), info["model_arch"]
+
+    monkeypatch.setattr(download, "download_model_from_info", fake_download)
+    client = TestClient(app)
+    assert model_status(client, model_id)["downloaded"] is False
+    assert client.post(f"/models/{model_id}/download").status_code == 202
+    status = wait_for_download(client, model_id)
+    assert status["downloaded"] == complete
+    assert status["download"]["state"] == ("idle" if complete else "failed")
+    assert previous.exists() != complete
+    assert current.is_dir() and unrelated.is_dir()
+    assert redirected.is_symlink() and outside.is_dir()
+
+
+@pytest.mark.parametrize("model_id,engine", [
+    ("moonshine-tiny-es", "moonshine"),
+    ("parakeet-tdt-0.6b-v3", "parakeet"),
+])
+def test_transcribe_downloads_for_the_selected_engine_and_reports_segment_times(
+        monkeypatch, tmp_path, model_id, engine):
+    from contextlib import contextmanager
+    import moonshine_voice
+    from moonshine_voice import download as moonshine_download
+    import onnx_asr
+
+    monkeypatch.setattr(server, "HF_HOME", tmp_path, raising=False)
+    monkeypatch.setattr(server, "HF_HUB_CACHE", tmp_path / "hub", raising=False)
+
+    def fake_moonshine_download(info, cache_root, on_progress):
+        root = cache_root / info["download_url"].removeprefix("https://")
+        root.mkdir(parents=True)
+        for name in moonshine_download.get_components_for_model_info(info):
+            (root / name).write_text("fixture")
+        return str(root), info["model_arch"]
+
+    class MoonshineStream:
+        def start(self):
+            pass
+
+        def add_audio(self, audio, sample_rate):
+            assert len(audio) == sample_rate == 16000
+
+        def stop(self):
+            return SimpleNamespace(lines=[SimpleNamespace(text=" hola ", start_time=0.25, duration=0.5)])
+
+    class MoonshineModel:
+        def __init__(self, model_path, model_arch, **kwargs):
+            assert (model_path / "encoder.ort").is_file()
+
+        @contextmanager
+        def create_stream(self, **kwargs):
+            yield MoonshineStream()
+
+        def close(self):
+            pass
+
+    def fake_parakeet_download(repo_id, dry_run=False, **kwargs):
+        assert repo_id in ("istupakov/parakeet-tdt-0.6b-v3-onnx", "istupakov/silero-vad-onnx")
+        if dry_run:
+            return []
+        path = kwargs["local_dir"]
+        path.mkdir(parents=True, exist_ok=True)
+        for name in kwargs["allow_patterns"]:
+            (path / name).write_text("fixture")
+        return str(path)
+
+    class ParakeetModel:
+        def with_vad(self, vad):
+            assert vad.is_file()
+            return self
+
+        def recognize(self, audio, **kwargs):
+            assert audio.dtype == np.float32 and len(audio) == 16000
+            return iter([SimpleNamespace(text=" hallo ", start=0.25, end=0.75)])
+
+    def fake_parakeet_load(model, path, quantization):
+        assert model == "nemo-parakeet-tdt-0.6b-v3" and quantization == "int8"
+        assert (path / "encoder-model.int8.onnx").is_file()
+        return ParakeetModel()
+
+    if engine == "moonshine":
+        monkeypatch.setattr(moonshine_download, "download_model_from_info", fake_moonshine_download)
+        monkeypatch.setattr(moonshine_voice, "Transcriber", MoonshineModel)
+    else:
+        monkeypatch.setattr("huggingface_hub.snapshot_download", fake_parakeet_download)
+        monkeypatch.setattr(onnx_asr, "load_model", fake_parakeet_load)
+        monkeypatch.setattr(onnx_asr, "load_vad", lambda model, path: path / "silero_vad.onnx")
+
+    client = TestClient(app)
+    response = client.post("/transcribe", files={"file": ("a.wav", make_silent_wav())},
+                           data={"model": model_id, "language": "de"})
+    word, lang = ("hola", "es") if engine == "moonshine" else ("hallo", "de")
+    assert response.status_code == 200
+    assert response.json() == {"text": word, "language": lang, "language_probability": None,
+                               "words": [{"word": word, "start": 0.25, "end": 0.75}]}
+    assert model_status(client, model_id)["downloaded"] is True
+    assert client.get("/health").json()["engine"] == engine
+    assert client.get("/models").json()["active"] == model_id
+    if engine == "parakeet":
+        response = client.post("/transcribe", files={"file": ("a.wav", make_wav(bytes(640)))},
+                               data={"model": model_id})
+        assert response.status_code == 200 and response.json()["words"] == []
+    assert client.delete(f"/models/{model_id}").status_code == 200
+    assert not (tmp_path / "parley" / model_id).exists()
+    assert client.get("/models").json()["active"] is None
 
 def test_transcribe_returns_segment_timings_and_language_confidence():
     _state["model"] = FakeModel()
@@ -124,7 +455,7 @@ def test_working_device_is_cached_across_rebuilds(monkeypatch):
         return FakeModel()
     monkeypatch.setattr("server.WhisperModel", fake_ctor)
     server.get_model("small")
-    server.get_model("large")  # model-name change forces a rebuild
+    server.get_model("large-v3")  # model-name change forces a rebuild
     assert attempts == ["cuda", "cpu", "cpu"]  # cuda tried exactly once
 
 def test_health_reports_device_and_compute(monkeypatch):
@@ -132,6 +463,7 @@ def test_health_reports_device_and_compute(monkeypatch):
     server.get_model("small")
     body = TestClient(app).get("/health").json()
     assert body["device"] == "cuda" and body["compute"] == "float16"
+    assert body["engine"] == "whisper"
 
 def test_warmup_inference_failure_falls_back_to_cpu(monkeypatch):
     # Model construction can succeed on a broken cuda runtime (e.g. pip nvidia
@@ -158,7 +490,7 @@ def test_warmup_inference_failure_falls_back_to_cpu(monkeypatch):
 def test_transcribe_rebuilds_model_on_name_change(monkeypatch):
     # A model is warm under a different name; a request for "small" must rebuild.
     _state["model"] = FakeModel()
-    _state["model_name"] = "large"
+    _state["model_name"] = "large-v3"
     built = {}
     def fake_ctor(name, **kwargs):
         built["name"] = name
@@ -169,7 +501,7 @@ def test_transcribe_rebuilds_model_on_name_change(monkeypatch):
                     files={"file": ("a.wav", make_silent_wav(), "audio/wav")},
                     data={"model": "small"})
     assert r.status_code == 200
-    assert built["name"] == "small"  # rebuilt with the requested model, not stale "large"
+    assert "models--Systran--faster-whisper-small" in Path(built["name"]).parts
 
 
 def test_health_reports_batch_size(monkeypatch):
@@ -200,37 +532,48 @@ def test_fake_model_falls_back_to_sequential(monkeypatch):
     assert server.get_batched(_state["model"]) is None
 
 
-def test_batched_transcription_uses_the_requests_model_after_a_model_switch(monkeypatch):
+def test_batched_transcription_finishes_before_loading_a_different_model(monkeypatch):
     monkeypatch.setattr("server.STT_BATCH_SIZE", 4)
     small, medium = FakeModel(), FakeModel()
     small.feature_extractor = medium.feature_extractor = object()
-    models = {"small": small, "medium": medium}
-    monkeypatch.setattr("server.WhisperModel", lambda name, **kwargs: models[name])
-
-    get_model = server.get_model
-
-    def load_then_switch(name):
-        model = get_model(name)
-        get_model("medium")
-        return model
-
+    small_running, small_finish, medium_requested, medium_loaded = Event(), Event(), Event(), Event()
     batched_models = []
+
+    def load(name, **kwargs):
+        if "models--Systran--faster-whisper-small" in Path(name).parts:
+            return small
+        assert "models--Systran--faster-whisper-medium" in Path(name).parts
+        medium_loaded.set()
+        return medium
 
     def transcribe_batch(pipeline, audio, **kwargs):
         batched_models.append(pipeline.model)
+        if pipeline.model is small:
+            small_running.set()
+            assert small_finish.wait(3)
         return pipeline.model.transcribe(audio, **kwargs)
 
-    monkeypatch.setattr("server.get_model", load_then_switch)
+    def request(name):
+        if name == "medium":
+            medium_requested.set()
+        return TestClient(app).post("/transcribe", data={"model": name},
+                                    files={"file": ("a.wav", make_silent_wav(), "audio/wav")})
+
+    monkeypatch.setattr("server.WhisperModel", load)
     monkeypatch.setattr(server.BatchedInferencePipeline, "transcribe", transcribe_batch)
-    response = TestClient(app).post(
-        "/transcribe", files={"file": ("a.wav", make_silent_wav(), "audio/wav")}
-    )
-    assert response.status_code == 200
-    assert batched_models == [small]
-    medium_pipeline = server.get_batched(medium)
-    assert medium_pipeline.model is medium
-    assert server.get_batched(small).model is small
-    assert server.get_batched(medium) is medium_pipeline
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        first = pool.submit(request, "small")
+        try:
+            assert small_running.wait(3)
+            second = pool.submit(request, "medium")
+            assert medium_requested.wait(3)
+            assert not medium_loaded.wait(0.1)
+        finally:
+            small_finish.set()
+        assert first.result(timeout=3).status_code == 200
+        assert second.result(timeout=3).status_code == 200
+    assert medium_loaded.is_set()
+    assert batched_models == [small, medium]
 
 
 def test_batched_transcription_keeps_model_timestamps_and_drops_blank_segments(monkeypatch):
@@ -314,7 +657,8 @@ def test_concurrent_requests_after_unload_build_the_model_once(monkeypatch):
     threads = [threading.Thread(target=server.get_model, args=("small",)) for _ in range(2)]
     for t in threads: t.start()
     for t in threads: t.join()
-    assert built == ["small"]
+    assert len(built) == 1
+    assert "models--Systran--faster-whisper-small" in Path(built[0]).parts
 
 def test_health_reports_whether_the_model_is_loaded(monkeypatch):
     monkeypatch.setattr("server.STT_IDLE_UNLOAD_SECONDS", 60)

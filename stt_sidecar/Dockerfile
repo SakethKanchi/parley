@@ -1,7 +1,6 @@
 # syntax=docker/dockerfile:1
-# ── Parley STT sidecar (faster-whisper + FastAPI) ─────────────────────────────
-# CPU build by default. Whisper models download on first use into /models
-# (mounted volume) so they survive container restarts.
+# ── Parley STT sidecar ──────────────────────────────────────────────────────
+# CPU build by default. Models download into /models so they survive restarts.
 FROM python:3.12-slim-bookworm
 
 ENV PYTHONUNBUFFERED=1 \
@@ -24,7 +23,7 @@ COPY stt_sidecar/requirements.txt stt_sidecar/requirements-gpu.txt ./
 RUN if [ "$GPU" = "true" ]; then set -- -r requirements-gpu.txt; fi \
     && pip install --no-cache-dir --require-hashes -r requirements.txt "$@"
 
-COPY stt_sidecar/server.py ./
+COPY stt_sidecar/server.py stt_sidecar/models.json ./
 
 # Run as an unprivileged user. A new named volume copies /models' ownership from
 # the image; a volume created by an older root-run image stays root-owned and

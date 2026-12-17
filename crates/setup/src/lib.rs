@@ -14,8 +14,6 @@ pub use stt_client::available_stt_providers;
 
 use javascript::{js_string, js_trim, js_truthy};
 
-pub const WHISPER_MODELS: &[&str] = STT_PROVIDERS[0].models;
-
 #[derive(Debug, Serialize)]
 pub struct AvailableProvider {
     pub provider: &'static str,
@@ -140,7 +138,7 @@ pub fn validate_setup(
         "whisperModel",
         "whisperModel",
         "whisper model",
-        WHISPER_MODELS,
+        STT_PROVIDERS[0].models,
     )?;
 
     let stt_model = input.get("sttModel").filter(|m| !m.is_null());
@@ -149,7 +147,7 @@ pub fn validate_setup(
             .as_str()
             .filter(|p| STT_PROVIDERS.iter().any(|entry| entry.provider == *p))
             .ok_or_else(|| {
-                let names = STT_PROVIDERS.map(|p| p.provider);
+                let names = STT_PROVIDERS.each_ref().map(|p| p.provider);
                 format!(
                     "Unknown STT provider \"{}\". Use one of: {}.",
                     js_string(provider),

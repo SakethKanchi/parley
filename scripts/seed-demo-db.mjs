@@ -4,6 +4,11 @@
 //   node scripts/seed-demo-db.mjs [outPath]
 //
 // Default out: ./demo/meetings.db (created fresh each run).
+// Users: admin / admin (must change on first sign-in) and member `reader`, whose password is
+// DEMO_MEMBER_PASSWORD or a generated one printed at the end.
+// Live states: one meeting recording and one processing. Serve them with
+// `cargo run -p web-api --example demo -- <dir>`; the real binary marks them failed on boot.
+import { randomBytes, scryptSync } from 'node:crypto';
 import { mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -16,7 +21,22 @@ for (const suffix of ['', '-wal', '-shm']) {
 
 const db = new DatabaseSync(out);
 db.exec(readFileSync(new URL('../crates/store/src/schema.sql', import.meta.url), 'utf8'));
+db.exec(readFileSync(new URL('../crates/store/src/users.sql', import.meta.url), 'utf8'));
 db.exec('BEGIN');
+
+// Same format and scrypt parameters as crates/store/src/users.rs `hash_password`.
+function hashPassword(password) {
+  const salt = randomBytes(16);
+  const hash = scryptSync(password, salt, 64, { N: 2 ** 14, r: 8, p: 1 });
+  return `scrypt$${salt.toString('hex')}$${hash.toString('hex')}`;
+}
+const insertUser = db.prepare(`
+  INSERT INTO users (username, password_hash, is_admin, must_change_password, created_at)
+  VALUES (?, ?, ?, ?, ?)
+`);
+insertUser.run('admin', hashPassword('admin'), 1, 1, new Date().toISOString());
+const memberPassword = process.env.DEMO_MEMBER_PASSWORD || randomBytes(9).toString('base64url');
+insertUser.run('reader', hashPassword(memberPassword), 0, 0, new Date().toISOString());
 
 const GUILD = '900000000000000001';
 db.prepare('INSERT INTO guilds (guild_id, name, updated_at) VALUES (?, ?, ?)')
@@ -210,15 +230,27 @@ const meetings = [
     talk: [['NoScopeNova', 410000], ['PixelPaladin', 360000], ['ByteBard', 330000], ['RespawnRita', 300000]],
     doneTodos: 1,
   },
+  {
+    // Transcribed, but the notes provider failed: shows the failed state and Retry.
+    channel: 'qa',
+    daysAgo: 0, startHour: 8, minutes: 6,
+    status: 'summary_failed',
+    attendees: ['RespawnRita', 'LootGoblin'],
+    beats: [
+      ['RespawnRita', 'Three new crash reports overnight, all on the co-op lobby screen.'],
+      ['LootGoblin', 'I can reproduce one of them. It happens when a friend leaves mid-load.'],
+      ['RespawnRita', 'Log it against the week-1 patch, co-op is out of launch anyway.'],
+    ],
+    talk: [['RespawnRita', 140000], ['LootGoblin', 90000]],
+  },
 ];
 
-const pad = (n) => String(n).padStart(2, '0');
+// The store reads zone-less times as UTC, so write UTC ISO to keep the intended local hour.
 function tsFor(daysAgo, hour, min = 0, sec = 0) {
   const d = new Date();
   d.setDate(d.getDate() - daysAgo);
   d.setHours(hour, min, sec, 0);
-  // store as ISO-ish local "YYYY-MM-DD HH:MM:SS" (matches existing rows)
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+  return d.toISOString();
 }
 
 const insertMeeting = db.prepare(`
@@ -266,6 +298,10 @@ for (const m of meetings) {
   for (const [speaker, { ms }] of tracks) {
     if (ms !== 0) throw new Error(`Talk time has no utterance for ${speaker} in ${m.channel}`);
   }
+  if (m.status) {
+    db.prepare('UPDATE meetings SET status = ? WHERE id = ?').run(m.status, id);
+    continue;
+  }
   const tt = talktime(m.talk.map(([h, ms]) => ({ name: cast[h].name, ms })));
   insertSummary.run(id, JSON.stringify(m.notes), JSON.stringify(tt), endedAt);
   for (const [index, { assignee, task }] of m.notes.actionItems.entries()) {
@@ -273,6 +309,25 @@ for (const m of meetings) {
     const user = m.attendees.includes(assignee) ? cast[assignee] : null;
     insertAssignee.run(todo, user?.id ?? null, assignee);
   }
+}
+
+// Live sessions use UTC ISO times, as the bot writes them, so elapsed counters read true.
+const minutesAgo = (n) => new Date(Date.now() - n * 60_000).toISOString();
+const insertLive = db.prepare(`
+  INSERT INTO meetings (guild_id, channel_id, channel_name, started_at, ended_at, status)
+  VALUES (?, ?, ?, ?, ?, ?)
+`);
+for (const live of [
+  { channel: 'playtest', started: 12, ended: null, status: 'recording',
+    attendees: ['PixelPaladin', 'RespawnRita', 'LootGoblin', 'NoScopeNova', 'ByteBard'] },
+  { channel: 'art-sync', started: 34, ended: 1, status: 'processing',
+    attendees: ['ByteBard', 'NoScopeNova', 'PixelPaladin'] },
+]) {
+  const { lastInsertRowid: id } = insertLive.run(
+    GUILD, 'c_' + live.channel, live.channel, minutesAgo(live.started),
+    live.ended === null ? null : minutesAgo(live.ended), live.status,
+  );
+  for (const h of live.attendees) insertAttendee.run(id, cast[h].id, cast[h].name);
 }
 db.exec('COMMIT');
 
@@ -282,3 +337,4 @@ const { utterances } = db.prepare('SELECT COUNT(*) AS utterances FROM utterances
 db.close();
 console.log(`Seeded ${meetings.length} meetings into ${out}`);
 console.log(`  people=${people} todos open=${open}/${total} utterances=${utterances}`);
+console.log(`  member sign-in: reader / ${memberPassword}`);

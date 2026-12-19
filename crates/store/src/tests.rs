@@ -537,6 +537,25 @@ fn todo_reassign_and_merge_are_atomic() {
 }
 
 #[test]
+fn desktop_guilds_default_to_whisper_without_overwriting_existing_choices() {
+    let store = Store::open(":memory:")
+        .unwrap()
+        .with_default_stt_provider("whisper");
+    let existing = json!({"sttProvider":"sidecar"});
+    set_guild_config(&store, "existing", existing.as_object().unwrap()).unwrap();
+    let patch = json!({"language":"es"});
+    set_guild_config(&store, "first-save", patch.as_object().unwrap()).unwrap();
+    for (guild, provider) in [
+        ("new", "whisper"),
+        ("first-save", "whisper"),
+        ("existing", "sidecar"),
+    ] {
+        let config = get_guild_config(&store, guild).unwrap();
+        assert_eq!(config.stt_provider.as_deref(), Some(provider));
+    }
+}
+
+#[test]
 fn guild_defaults_patch_aggregation_and_timeline() {
     let store = Store::open(":memory:").unwrap();
     let defaults = get_guild_config(&store, "g").unwrap();
@@ -909,6 +928,231 @@ fn reconciliation_does_not_count_a_failed_directory_removal() {
 }
 
 #[test]
+fn desktop_routes_credentials_to_secret_storage_and_other_settings_to_dotenv() {
+    use crate::secrets::{COMMAND_WEBHOOK_SECRET, SecretWriter};
+    use std::{collections::HashMap, sync::Arc};
+
+    #[derive(Default)]
+    struct MemorySecrets(Mutex<HashMap<String, String>>);
+
+    impl SecretWriter for MemorySecrets {
+        fn write(&self, key: &str, value: &str) -> Result<()> {
+            let mut values = self.0.lock().unwrap();
+            if value.is_empty() {
+                values.remove(key);
+            } else {
+                values.insert(key.into(), value.into());
+            }
+            Ok(())
+        }
+    }
+
+    let memory = Arc::new(MemorySecrets::default());
+    let mut settings = Settings::default();
+    settings.set_secret_writer(memory.clone());
+    let path = test_dir().join("parley.env");
+    let token = "not-a-real-token";
+    let connection = set_connection(
+        &mut settings,
+        &path,
+        &[
+            ("discordToken", Some(token)),
+            ("discordClientId", Some("42")),
+        ],
+    )
+    .unwrap();
+    assert!(connection.discord_token.set && settings.discord_token() == token);
+    assert_eq!(connection.discord_client_id.value, "42");
+    for (provider, var) in crate::secrets::PROVIDER_SECRETS {
+        assert!(set_provider_key(&mut settings, &path, provider, "synthetic").is_ok());
+        assert!(memory.0.lock().unwrap().contains_key(var));
+        set_provider_key(&mut settings, &path, provider, "").unwrap();
+        assert!(!memory.0.lock().unwrap().contains_key(var));
+    }
+    crate::secrets::set_command_webhook_secret(&mut settings, &path, "synthetic-signing-value")
+        .unwrap();
+    assert!(
+        memory
+            .0
+            .lock()
+            .unwrap()
+            .contains_key(COMMAND_WEBHOOK_SECRET)
+    );
+    assert!(
+        memory
+            .0
+            .lock()
+            .unwrap()
+            .get("DISCORD_TOKEN")
+            .is_some_and(|value| value == token)
+    );
+    assert!(fs::read_to_string(path).unwrap() == "DISCORD_CLIENT_ID=42\n");
+}
+
+#[test]
+fn saving_keychain_secrets_removes_their_plaintext_assignments() {
+    use crate::secrets::SecretWriter;
+    use std::sync::Arc;
+
+    struct MemorySecret(Mutex<String>);
+
+    impl SecretWriter for MemorySecret {
+        fn write(&self, _: &str, value: &str) -> Result<()> {
+            *self.0.lock().unwrap() = value.to_owned();
+            Ok(())
+        }
+    }
+
+    let memory = Arc::new(MemorySecret(Mutex::new(String::new())));
+    let mut settings = Settings::default();
+    settings.set_secret_writer(memory.clone());
+    let path = test_dir().join("parley.env");
+    fs::write(
+        &path,
+        concat!(
+            "# copied settings\r\n",
+            "DISCORD_TOKEN=old\r\n",
+            "export DISCORD_TOKEN = 'older\r\n",
+            "continued'\r\n",
+            "NOTES='preserve these lines\r\n",
+            "DISCORD_TOKEN=sample'\r\n",
+            "STT_URL=http://localhost:8000\r\n",
+        ),
+    )
+    .unwrap();
+    let token = "synthetic";
+    set_connection(&mut settings, &path, &[("discordToken", Some(token))]).unwrap();
+    assert!(*memory.0.lock().unwrap() == token);
+    assert!(
+        fs::read_to_string(path).unwrap()
+            == concat!(
+                "# copied settings\r\n",
+                "NOTES='preserve these lines\r\n",
+                "DISCORD_TOKEN=sample'\r\n",
+                "STT_URL=http://localhost:8000\r\n",
+            )
+    );
+}
+
+#[test]
+fn a_failed_keychain_rollback_is_reported() {
+    use crate::secrets::SecretWriter;
+    use std::sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    };
+
+    struct FailsAfterSave(AtomicBool);
+
+    impl SecretWriter for FailsAfterSave {
+        fn write(&self, _: &str, _: &str) -> Result<()> {
+            if self.0.swap(true, Ordering::Relaxed) {
+                return Err(Error::SecretStoreUnavailable);
+            }
+            Ok(())
+        }
+    }
+
+    let mut settings = Settings::default();
+    settings.set_secret_writer(Arc::new(FailsAfterSave(AtomicBool::new(false))));
+    let error = set_connection(
+        &mut settings,
+        &test_dir(),
+        &[
+            ("discordToken", Some("synthetic")),
+            ("discordClientId", Some("42")),
+        ],
+    )
+    .unwrap_err();
+    assert!(error.to_string().contains("rollback"));
+    assert!(
+        error
+            .to_string()
+            .contains(&Error::SecretStoreUnavailable.to_string())
+    );
+    assert!(settings.discord_token().is_empty());
+}
+
+#[test]
+fn a_failed_dotenv_write_restores_the_previous_keychain_secret() {
+    use crate::secrets::SecretWriter;
+    use std::{collections::HashMap, sync::Arc};
+
+    #[derive(Default)]
+    struct MemorySecrets(Mutex<HashMap<String, String>>);
+
+    impl SecretWriter for MemorySecrets {
+        fn write(&self, key: &str, value: &str) -> Result<()> {
+            self.0.lock().unwrap().insert(key.into(), value.into());
+            Ok(())
+        }
+    }
+
+    let memory = Arc::new(MemorySecrets::default());
+    memory.write("DISCORD_TOKEN", "previous-token").unwrap();
+    let mut settings = Settings::new(
+        String::new(),
+        String::new(),
+        String::new(),
+        String::new(),
+        "previous-token".into(),
+        "41".into(),
+        String::new(),
+    );
+    settings.set_secret_writer(memory.clone());
+    // A directory cannot be written as the dotenv file, so the save fails after the keychain.
+    let result = set_connection(
+        &mut settings,
+        &test_dir(),
+        &[
+            ("discordToken", Some("not-a-real-token")),
+            ("discordClientId", Some("42")),
+        ],
+    );
+    assert!(result.is_err());
+    assert_eq!(settings.discord_token(), "previous-token");
+    assert_eq!(
+        memory
+            .0
+            .lock()
+            .unwrap()
+            .get("DISCORD_TOKEN")
+            .map(String::as_str),
+        Some("previous-token")
+    );
+}
+
+#[test]
+fn unavailable_keychain_never_falls_back_to_dotenv() {
+    use crate::secrets::SecretWriter;
+    use std::sync::Arc;
+
+    struct Unavailable;
+
+    impl SecretWriter for Unavailable {
+        fn write(&self, _: &str, _: &str) -> Result<()> {
+            Err(Error::SecretStoreUnavailable)
+        }
+    }
+
+    let path = test_dir().join("parley.env");
+    fs::write(&path, "UPDATE_CHECK=weekly\n").unwrap();
+    let mut settings = Settings::default();
+    settings.set_secret_writer(Arc::new(Unavailable));
+    let result = set_connection(
+        &mut settings,
+        &path,
+        &[
+            ("discordToken", Some("not-a-real-token")),
+            ("discordClientId", Some("42")),
+        ],
+    );
+    assert!(matches!(result, Err(Error::SecretStoreUnavailable)));
+    assert!(settings.discord_token().is_empty() && settings.discord_client_id.is_empty());
+    assert!(fs::read_to_string(path).unwrap() == "UPDATE_CHECK=weekly\n");
+}
+
+#[test]
 fn replacing_an_env_token_preserves_dollar_patterns() {
     let path = test_dir().join("fixture-settings.txt");
     fs::write(&path, "A=1\nDISCORD_TOKEN=previous\nB=2\n").unwrap();
@@ -1050,20 +1294,42 @@ fn settings_show_presence_and_validate_before_writing() {
     for invalid in ["file:///etc/passwd", "http://", "http://localhost:99999"] {
         assert!(set_connection(&mut settings, &path, &[("sttUrl", Some(invalid))]).is_err());
     }
-    if std::env::var("ALLOW_REMOTE_STT").as_deref() != Ok("1") {
-        for blocked in [
-            "http://169.254.169.254",
-            "http://0xa9fea9fe",
-            "http://metadata.google.internal",
-            "http://[::]",
-        ] {
-            assert!(set_connection(&mut settings, &path, &[("sttUrl", Some(blocked))]).is_err());
-        }
+    for blocked in [
+        "http://169.254.169.254",
+        "http://0xa9fea9fe",
+        "http://metadata.google.internal",
+        "http://[::]",
+    ] {
+        assert!(set_connection(&mut settings, &path, &[("sttUrl", Some(blocked))]).is_err());
     }
     set_connection(&mut settings, &path, &[("sttUrl", None)]).unwrap();
     assert_eq!(
         connection_status(&settings).stt_url.value,
         "http://127.0.0.1:8000"
+    );
+}
+
+#[test]
+fn remote_stt_override_requires_the_boot_setting() {
+    let path = test_dir().join(".env");
+    let mut settings = Settings::default();
+    let url = "http://[::]";
+    let patch = [("sttUrl", Some(url))];
+
+    assert!(matches!(
+        set_connection(&mut settings, &path, &patch),
+        Err(crate::Error::Invalid(
+            "STT URL points at a blocked address. Set ALLOW_REMOTE_STT=1 to override."
+        ))
+    ));
+    assert!(!path.exists());
+
+    settings.allow_remote_stt = true;
+    let status = set_connection(&mut settings, &path, &patch).unwrap();
+    assert_eq!(status.stt_url.value, url);
+    assert_eq!(
+        fs::read_to_string(&path).unwrap(),
+        format!("STT_URL={url}\n")
     );
 }
 

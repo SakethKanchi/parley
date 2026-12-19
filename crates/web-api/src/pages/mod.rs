@@ -4,16 +4,16 @@
 //! `/login` and users who must replace a seeded password to `/password`.
 
 mod account;
-mod action_items;
-mod analytics;
+pub(crate) mod action_items;
+pub(crate) mod analytics;
 mod assets;
 mod auth;
 mod first_run;
-mod format;
+pub(crate) mod format;
 mod live;
-mod meeting;
-mod meetings;
-mod search;
+pub(crate) mod meeting;
+pub(crate) mod meetings;
+pub(crate) mod search;
 mod settings;
 mod todos;
 

@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Parley
+GenericName=Meeting notes
+Comment=Record Discord voice meetings and read the notes
+Exec=parley-desktop
+Icon=parley
+Terminal=false
+Categories=Office;
+StartupWMClass=parley-desktop

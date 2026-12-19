@@ -1,0 +1,603 @@
+mod actions;
+mod model;
+mod notes;
+#[cfg(test)]
+mod tests;
+
+use std::{collections::HashSet, time::Duration};
+
+use gpui::{
+    AnyElement, Context, Div, EventEmitter, FocusHandle, IntoElement, ListAlignment, ListOffset,
+    ListState, Render, Role, SharedString, Subscription, Task, Window, div, list, prelude::*, px,
+    rgb,
+};
+use gpui_component::{
+    Disableable, Sizable,
+    button::{Button, ButtonVariants},
+    input::{InputEvent, InputState},
+    scroll::ScrollableElement,
+    tab::{Tab, TabBar},
+};
+use web_api::ops::{RetryAction, offset};
+
+use crate::{AppData, icons::icon, theme};
+
+use super::{Navigate, Screen, button, coming, heading, meetings::row::avatar};
+use actions::{Ask, Work};
+use model::{Detail, Link};
+
+pub struct Meeting {
+    id: i64,
+    data: AppData,
+    detail: Option<Detail>,
+    load_error: Option<SharedString>,
+    feedback: Option<Result<SharedString, SharedString>>,
+    transcript: bool,
+    transcript_list: ListState,
+    target_line: Option<usize>,
+    line_focus: FocusHandle,
+    input: Option<(gpui::Entity<InputState>, Subscription)>,
+    ask: Ask,
+    work: Option<Work>,
+    pending_todos: HashSet<i64>,
+    load: Task<()>,
+}
+
+impl Meeting {
+    pub fn new(data: AppData, route: Screen, cx: &mut Context<Self>) -> Self {
+        let Screen::Meeting(id) = route else {
+            unreachable!("the router passes a meeting ID")
+        };
+        let mut screen = Self {
+            id,
+            data,
+            detail: None,
+            load_error: None,
+            feedback: None,
+            transcript: false,
+            transcript_list: ListState::new(0, ListAlignment::Top, px(160.)),
+            target_line: None,
+            line_focus: cx.focus_handle(),
+            input: None,
+            ask: Ask::default(),
+            work: None,
+            pending_todos: HashSet::new(),
+            load: Task::ready(()),
+        };
+        screen.reload(cx);
+        screen
+    }
+
+    fn reload(&mut self, cx: &mut Context<Self>) {
+        self.load_error = None;
+        let data = self.data.clone();
+        let id = self.id;
+        let executor = cx.background_executor().clone();
+        self.load = cx.spawn(async move |view, cx| {
+            let mut previous = None;
+            loop {
+                let state = data.state.clone();
+                let loaded = data.spawn(Detail::load(state, id, previous)).await;
+                let result = loaded
+                    .map_err(anyhow::Error::from)
+                    .and_then(|result| result);
+                let Ok(status) = view.update(cx, |view, cx| {
+                    match result {
+                        Ok(Some(detail)) => {
+                            view.transcript_list.reset(detail.lines.len() + 1);
+                            view.target_line = None;
+                            view.detail = Some(detail);
+                            view.load_error = None;
+                            cx.notify();
+                        }
+                        Ok(None) if view.load_error.take().is_some() => cx.notify(),
+                        Ok(None) => {}
+                        Err(error) => {
+                            view.load_error = Some(error.to_string().into());
+                            cx.notify();
+                        }
+                    }
+                    view.detail
+                        .as_ref()
+                        .map(|detail| detail.status)
+                        .filter(|status| status.pending())
+                }) else {
+                    break;
+                };
+                if status.is_none() {
+                    break;
+                }
+                previous = status;
+                executor.timer(Duration::from_secs(3)).await;
+            }
+        });
+    }
+
+    fn jump(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
+        self.target_line = Some(index);
+        self.transcript_list.scroll_to(ListOffset {
+            item_ix: index,
+            offset_in_item: px(0.),
+        });
+        self.transcript = true;
+        self.line_focus.focus(window, cx);
+        cx.notify();
+    }
+
+    fn input(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.input.is_none()
+            && self
+                .detail
+                .as_ref()
+                .is_some_and(|detail| !detail.lines.is_empty())
+        {
+            let input =
+                cx.new(|cx| InputState::new(window, cx).placeholder("Ask about this meeting"));
+            let subscription = cx.subscribe(&input, |view, input, event: &InputEvent, cx| {
+                if let InputEvent::PressEnter { .. } = event {
+                    view.ask_question(input.read(cx).value().trim().to_owned(), cx);
+                }
+            });
+            self.input = Some((input, subscription));
+        }
+    }
+
+    fn header(&self, detail: &Detail, cx: &Context<Self>) -> Div {
+        let count = detail.attendees.len();
+        let attendee_count = if count == 1 {
+            "1 attendee".to_owned()
+        } else {
+            format!("{count} attendees")
+        };
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(theme::SPACE_2))
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .items_start()
+                    .justify_between()
+                    .gap(px(theme::SPACE_2))
+                    .child(
+                        theme::HEADLINE
+                            .style(div().id("meeting-title").role(Role::Heading).aria_level(1))
+                            .flex_1()
+                            .min_w(px(240.))
+                            .child(detail.title.clone()),
+                    )
+                    .child(self.header_actions(detail, cx)),
+            )
+            .child(
+                theme::META
+                    .style(div())
+                    .flex()
+                    .flex_wrap()
+                    .items_center()
+                    .gap(px(theme::SPACE_2))
+                    .text_color(rgb(theme::SECONDARY))
+                    .child(
+                        div()
+                            .font_weight(gpui::FontWeight::MEDIUM)
+                            .child(detail.channel.clone()),
+                    )
+                    .child("·")
+                    .child(detail.date.clone())
+                    .when_some(detail.length.clone(), |row, length| {
+                        row.child("·").child(length)
+                    })
+                    .child("·")
+                    .child(attendee_count),
+            )
+            .when(count > 0, |header| {
+                header.child(
+                    div()
+                        .id("meeting-attendees")
+                        .role(Role::Group)
+                        .aria_label("Attendees")
+                        .mt(px(theme::SPACE_1))
+                        .max_h(px(76.))
+                        .overflow_y_scroll()
+                        .flex()
+                        .flex_wrap()
+                        .gap_x(px(theme::SPACE_4))
+                        .gap_y(px(theme::SPACE_2))
+                        .children(detail.attendees.iter().map(|name| {
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap(px(theme::SPACE_2))
+                                .child(avatar(name, 24.))
+                                .child(name.clone())
+                        })),
+                )
+            })
+    }
+
+    fn tabs(&self, cx: &Context<Self>) -> impl IntoElement {
+        theme::TAB
+            .style(TabBar::new("meeting-tabs").underline())
+            .selected_index(usize::from(self.transcript))
+            .child(
+                theme::TAB
+                    .style(Tab::new().label("Notes"))
+                    .debug_selector(|| "meeting-notes-tab".into()),
+            )
+            .child(
+                theme::TAB
+                    .style(Tab::new().label("Transcript"))
+                    .debug_selector(|| "meeting-transcript-tab".into()),
+            )
+            .on_click(cx.listener(|view, selected: &usize, _, cx| {
+                view.transcript = *selected == 1;
+                cx.notify();
+            }))
+    }
+
+    fn status(&self, detail: &Detail, cx: &Context<Self>) -> Option<Div> {
+        let status = detail.status;
+        let help = match status.label {
+            "" => return None,
+            "Recording" => Some("Parley is recording this meeting."),
+            "Summary failed" => Some("The transcript is available. Retry to generate notes."),
+            "Transcription failed" => Some("Parley could not transcribe this meeting."),
+            "Transcription incomplete" => Some("Some audio was not transcribed."),
+            _ => None,
+        };
+        let hint = if status.warning && !detail.retry.eligible {
+            detail.retry.reason.or(help)
+        } else {
+            help
+        };
+        let banner = theme::panel()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .justify_between()
+            .gap(px(theme::SPACE_4))
+            .px(px(theme::SPACE_4))
+            .py(px(theme::SPACE_3))
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(theme::SPACE_1))
+                    .child(
+                        theme::TITLE
+                            .style(div())
+                            .flex()
+                            .items_center()
+                            .gap(px(theme::SPACE_2))
+                            .when(status.recording, |title| {
+                                title.child(
+                                    div().size(px(8.)).rounded_full().bg(rgb(theme::RECORD_RED)),
+                                )
+                            })
+                            .when(status.warning, |title| {
+                                title.child(icon("warning", 16., theme::RECORD_RED))
+                            })
+                            .child(status.label),
+                    )
+                    .when_some(hint, |body, hint| body.child(secondary(hint))),
+            );
+        Some(if status.recording {
+            banner.child(
+                Button::new("view-live")
+                    .label("View Live")
+                    .on_click(cx.listener(|_, _, _, cx| cx.emit(Navigate(Screen::Live)))),
+            )
+        } else if !detail.status.pending() && detail.retry.eligible {
+            let retry = if detail.retry.action == RetryAction::Retranscribe {
+                "Retry transcription"
+            } else {
+                "Retry"
+            };
+            banner.child(
+                Button::new("retry-meeting")
+                    .label(retry)
+                    .primary()
+                    .loading(self.work == Some(Work::Retry))
+                    .disabled(self.work.is_some())
+                    .on_click(cx.listener(|view, _, _, cx| view.retry(cx))),
+            )
+        } else {
+            banner
+        })
+    }
+
+    fn notices(&self, detail: &Detail) -> impl IntoElement {
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(theme::SPACE_2))
+            .children(
+                self.load_error
+                    .as_ref()
+                    .map(|error| notice(error.clone(), true)),
+            )
+            .children(detail.retry_failure.map(|error| notice(error, true)))
+            .children(self.feedback.as_ref().map(|message| match message {
+                Ok(message) => notice(message.clone(), false),
+                Err(error) => notice(error.clone(), true),
+            }))
+    }
+
+    fn neighbors(&self, detail: &Detail, cx: &Context<Self>) -> gpui::Stateful<Div> {
+        div()
+            .id("meeting-neighbors")
+            .role(Role::Navigation)
+            .aria_label("Neighboring meetings")
+            .w_full()
+            .flex()
+            .flex_wrap()
+            .gap(px(theme::SPACE_4))
+            .children(
+                detail
+                    .links
+                    .older
+                    .iter()
+                    .map(|link| neighbor(link, "Older meeting", cx)),
+            )
+            .children(
+                detail
+                    .links
+                    .newer
+                    .iter()
+                    .map(|link| neighbor(link, "Newer meeting", cx)),
+            )
+    }
+
+    fn transcript_row(&self, index: usize, cx: &Context<Self>) -> AnyElement {
+        let detail = self
+            .detail
+            .as_ref()
+            .expect("a transcript requires its meeting");
+        let Some(line) = detail.lines.get(index) else {
+            return self
+                .neighbors(detail, cx)
+                .pt(px(theme::SPACE_6))
+                .pb(px(theme::SPACE_3))
+                .into_any_element();
+        };
+        let selected = self.target_line == Some(index);
+        let heading = line.starts_turn || selected;
+        div()
+            .id(("transcript-line", index))
+            .flex()
+            .items_start()
+            .gap(px(theme::SPACE_3))
+            .min_w_0()
+            .w_full()
+            .max_w(px(860.))
+            .pl(px(theme::SPACE_2))
+            .pr(px(theme::SPACE_4))
+            .pb(px(theme::SPACE_2))
+            .when(heading, |row| {
+                row.pt(px(theme::SPACE_3))
+                    .border_t_1()
+                    .border_color(rgb(theme::RULE))
+            })
+            .when(selected, |row| {
+                row.bg(rgb(theme::HOVER))
+                    .track_focus(&self.line_focus)
+                    .debug_selector(|| "jumped-transcript-line".into())
+            })
+            .child(
+                theme::META
+                    .style(div())
+                    .w(px(56.))
+                    .flex_shrink_0()
+                    .text_color(rgb(if selected { theme::PAPER } else { theme::MUTED }))
+                    .child(line.time.map_or_else(|| "—".into(), offset)),
+            )
+            .child(
+                div()
+                    .min_w_0()
+                    .flex_1()
+                    .flex()
+                    .flex_col()
+                    .gap(px(theme::SPACE_1))
+                    .when(heading, |content| {
+                        content.child(
+                            theme::SPEAKER
+                                .style(div())
+                                .flex()
+                                .items_center()
+                                .gap(px(theme::SPACE_2))
+                                .child(avatar(&line.speaker, 20.))
+                                .child(line.speaker.clone()),
+                        )
+                    })
+                    .child(
+                        theme::LEAD
+                            .style(div())
+                            .text_color(rgb(theme::SECONDARY))
+                            .child(line.text.clone()),
+                    ),
+            )
+            .into_any_element()
+    }
+}
+
+impl EventEmitter<Navigate> for Meeting {}
+
+impl Render for Meeting {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.input(window, cx);
+        let shell = div()
+            .size_full()
+            .min_h_0()
+            .flex()
+            .flex_col()
+            .gap(px(theme::SPACE_3))
+            .child(
+                Button::new("back-to-meetings")
+                    .label("Back to meetings")
+                    .ghost()
+                    .small()
+                    .self_start()
+                    .on_click(cx.listener(|_, _, _, cx| cx.emit(Navigate(Screen::Meetings)))),
+            );
+        let Some(detail) = self.detail.as_ref() else {
+            return shell
+                .child(heading("Meeting"))
+                .child(match &self.load_error {
+                    Some(error) => theme::panel()
+                        .p(px(theme::SPACE_4))
+                        .flex()
+                        .flex_col()
+                        .gap(px(theme::SPACE_2))
+                        .child(section("Could not open this meeting"))
+                        .child(secondary(error.clone()))
+                        .child(
+                            Button::new("reload-meeting")
+                                .label("Try again")
+                                .self_start()
+                                .on_click(cx.listener(|view, _, _, cx| view.reload(cx))),
+                        ),
+                    None => secondary("Loading meeting…"),
+                });
+        };
+        let scroll = div()
+            .id("meeting-body")
+            .role(Role::TabPanel)
+            .aria_label(if self.transcript {
+                "Transcript"
+            } else {
+                "Notes"
+            })
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_h_0()
+            .gap(px(theme::SPACE_6))
+            .pb(px(theme::SPACE_3))
+            .children(self.status(detail, cx));
+        let scroll = if self.transcript && !detail.lines.is_empty() {
+            scroll
+                .overflow_hidden()
+                .child(
+                    div()
+                        .relative()
+                        .flex()
+                        .flex_col()
+                        .flex_1()
+                        .min_h_0()
+                        .pr(px(theme::SPACE_2))
+                        .child(
+                            list(
+                                self.transcript_list.clone(),
+                                cx.processor(|view, index, _, cx| view.transcript_row(index, cx)),
+                            )
+                            .flex_1()
+                            .min_h_0()
+                            .w_full(),
+                        )
+                        .vertical_scrollbar(&self.transcript_list),
+                )
+                .into_any_element()
+        } else if self.transcript {
+            scroll
+                .child(coming(
+                    "Transcript",
+                    if detail.status.pending() {
+                        "The transcript appears when processing finishes."
+                    } else {
+                        "No transcript is available for this meeting."
+                    },
+                ))
+                .child(self.neighbors(detail, cx))
+                .overflow_y_scrollbar()
+                .into_any_element()
+        } else {
+            scroll
+                .pr(px(theme::SPACE_2))
+                .child(self.notes(detail, window, cx))
+                .child(self.neighbors(detail, cx))
+                .overflow_y_scrollbar()
+                .into_any_element()
+        };
+        shell
+            .child(self.header(detail, cx))
+            .child(self.tabs(cx))
+            .when(
+                self.load_error.is_some()
+                    || detail.retry_failure.is_some()
+                    || self.feedback.is_some(),
+                |shell| shell.child(self.notices(detail)),
+            )
+            .child(scroll)
+    }
+}
+
+fn secondary(text: impl Into<SharedString>) -> Div {
+    theme::BODY
+        .style(div())
+        .text_color(rgb(theme::SECONDARY))
+        .child(text.into())
+}
+
+fn section(text: &'static str) -> impl IntoElement {
+    theme::TITLE
+        .style(div().id(text).role(Role::Heading).aria_level(2))
+        .child(text)
+}
+
+fn notice(text: impl Into<SharedString>, warning: bool) -> impl IntoElement {
+    let text = text.into();
+    theme::BODY
+        .style(
+            div()
+                .id(if warning {
+                    "meeting-error"
+                } else {
+                    "meeting-notice"
+                })
+                .role(if warning { Role::Alert } else { Role::Status }),
+        )
+        .flex()
+        .items_start()
+        .gap(px(theme::SPACE_2))
+        .rounded(px(theme::CONTROL))
+        .border_1()
+        .border_color(
+            rgb(if warning {
+                theme::RECORD_RED
+            } else {
+                theme::RULE
+            })
+            .opacity(0.6),
+        )
+        .px(px(theme::SPACE_3))
+        .py(px(theme::SPACE_2))
+        .when(warning, |row| {
+            row.child(icon("warning", 16., theme::RECORD_RED))
+        })
+        .child(div().min_w_0().child(text))
+}
+
+fn neighbor(link: &Link, label: &'static str, cx: &Context<Meeting>) -> impl IntoElement {
+    let id = link.id;
+    button((label, id as u64), format!("{label}: {}", link.title))
+        .role(Role::Link)
+        .flex_1()
+        .min_w(px(220.))
+        .flex()
+        .flex_col()
+        .items_start()
+        .gap(px(theme::SPACE_1))
+        .rounded(px(theme::PANEL))
+        .bg(rgb(theme::SURFACE))
+        .border_color(rgb(theme::RULE))
+        .px(px(theme::SPACE_4))
+        .py(px(theme::SPACE_3))
+        .child(
+            theme::COLUMN_HEAD
+                .style(div())
+                .text_color(rgb(theme::MUTED))
+                .child(label),
+        )
+        .child(link.title.clone())
+        .on_click(cx.listener(move |_, _, _, cx| cx.emit(Navigate(Screen::Meeting(id)))))
+}

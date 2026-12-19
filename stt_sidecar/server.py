@@ -509,14 +509,16 @@ def _recognize_whisper(m, audio, language, entry):
     # fall back to the plain model when batching is off/unavailable.
     batched = get_batched(m)
     if batched is not None:
-        # Batched mode defaults to without_timestamps=True, which ends every segment at its
-        # padded VAD chunk boundary. Model timestamps keep talk time to actual speech.
+        # Batched model timestamps (without_timestamps=False) drop the text after a chunk's last
+        # timestamp token, and plain batched segments end at the padded VAD chunk boundary.
+        # Word timestamps keep every word and end each segment at its last spoken word.
         segments, info = batched.transcribe(
-            audio, language=lang, batch_size=_resolve_batch_size(), without_timestamps=False)
+            audio, language=lang, batch_size=_resolve_batch_size(), word_timestamps=True)
     else:
         segments, info = m.transcribe(audio, language=lang)
-    return ((s.text, s.start, s.end) for s in segments), getattr(info, "language", language), (
-        getattr(info, "language_probability", None))
+    # Word timestamps are numpy floats, which the JSON response cannot encode.
+    return ((s.text, float(s.start), float(s.end)) for s in segments), getattr(
+        info, "language", language), getattr(info, "language_probability", None)
 
 
 def _recognize_moonshine(model, audio, language, entry):

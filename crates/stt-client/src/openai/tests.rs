@@ -527,8 +527,12 @@ fn provider_catalog_includes_readiness_and_model_ids() {
         openai_api_key: Some(KEY.as_str()),
         ..Default::default()
     };
+    let providers: Vec<_> = available_stt_providers(&env)
+        .into_iter()
+        .filter(|provider| cfg!(not(feature = "whisper")) || provider.provider != "whisper")
+        .collect();
     assert_eq!(
-        serde_json::to_value(available_stt_providers(&env)).unwrap(),
+        serde_json::to_value(providers).unwrap(),
         json!([
             {
                 "provider": "sidecar", "label": "Local sidecar",

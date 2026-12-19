@@ -232,6 +232,7 @@ async fn setup_saves_config_and_sends_no_fallback_if_its_reply_fails() {
                 has_creds: false,
             })),
             http: Arc::new(server.discord_http()),
+            whisper_models_dir: std::path::PathBuf::new(),
         },
     );
     handle(

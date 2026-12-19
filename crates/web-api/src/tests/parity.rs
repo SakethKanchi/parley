@@ -356,8 +356,9 @@ async fn node_and_rust_route_responses_and_persisted_settings_match() {
             live.settings.discord_token() == discord_token,
             "the connection update did not reach the shared environment"
         );
-        assert!(live.stt().openai_api_key.is_none());
-        assert_eq!(live.stt().stt_url, Some("http://127.0.0.1:1"));
+        let stt = live.stt(&state.whisper_models_dir);
+        assert!(stt.openai_api_key.is_none());
+        assert_eq!(stt.stt_url, Some("http://127.0.0.1:1"));
     }
     models.abort();
 

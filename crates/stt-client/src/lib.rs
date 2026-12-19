@@ -2,8 +2,14 @@ mod controller;
 mod local_models;
 mod openai;
 mod sidecar;
+#[cfg(feature = "whisper")]
+pub mod whisper;
 
-use std::{fmt, path::Path, sync::LazyLock};
+use std::{
+    fmt,
+    path::{Path, PathBuf},
+    sync::LazyLock,
+};
 
 use async_trait::async_trait;
 use reqwest::StatusCode;
@@ -87,6 +93,7 @@ pub struct SttEnv<'a> {
     pub stt_url: Option<&'a str>,
     pub openai_base_url: Option<&'a str>,
     pub openai_api_key: Option<&'a str>,
+    pub whisper_models_dir: Option<&'a Path>,
 }
 
 impl fmt::Debug for SttEnv<'_> {
@@ -101,29 +108,40 @@ pub struct SttProvider {
     pub models: &'static [&'static str],
 }
 
-pub static STT_PROVIDERS: LazyLock<[SttProvider; 2]> = LazyLock::new(|| {
-    [
-        SttProvider {
-            provider: "sidecar",
-            label: "Local sidecar",
-            models: local_models()
-                .iter()
-                .map(|model| model.id.as_str())
-                .collect::<Vec<_>>()
-                .leak(),
-        },
-        SttProvider {
-            provider: "openai",
-            label: "OpenAI (cloud)",
-            models: &[
-                "whisper-1",
-                "gpt-transcribe",
-                "gpt-4o-transcribe",
-                "gpt-4o-mini-transcribe",
-            ],
-        },
-    ]
-});
+pub static STT_PROVIDERS: LazyLock<[SttProvider; 2 + cfg!(feature = "whisper") as usize]> =
+    LazyLock::new(|| {
+        [
+            SttProvider {
+                provider: "sidecar",
+                label: "Local sidecar",
+                models: local_models()
+                    .iter()
+                    .map(|model| model.id.as_str())
+                    .collect::<Vec<_>>()
+                    .leak(),
+            },
+            SttProvider {
+                provider: "openai",
+                label: "OpenAI (cloud)",
+                models: &[
+                    "whisper-1",
+                    "gpt-transcribe",
+                    "gpt-4o-transcribe",
+                    "gpt-4o-mini-transcribe",
+                ],
+            },
+            #[cfg(feature = "whisper")]
+            SttProvider {
+                provider: "whisper",
+                label: "Local Whisper (built in)",
+                models: whisper::WHISPER_MODELS
+                    .iter()
+                    .map(|model| model.id)
+                    .collect::<Vec<_>>()
+                    .leak(),
+            },
+        ]
+    });
 
 #[derive(Debug, PartialEq, Eq, Serialize)]
 pub struct SttProviderReadiness {
@@ -142,6 +160,10 @@ pub struct AvailableSttProvider {
 
 pub fn resolve_stt_model<'a>(cfg: &SttConfig<'a>, provider: Option<&str>) -> Option<&'a str> {
     let provider = nonempty(provider.or(cfg.stt_provider)).unwrap_or("sidecar");
+    #[cfg(feature = "whisper")]
+    if provider == "whisper" {
+        return Some(selected_whisper_model(cfg.stt_model));
+    }
     let configured = if provider == "sidecar" {
         cfg.whisper_model
     } else {
@@ -156,6 +178,13 @@ pub fn resolve_stt_model<'a>(cfg: &SttConfig<'a>, provider: Option<&str>) -> Opt
 }
 
 pub fn stt_provider_ready(provider: &str, env: &SttEnv<'_>) -> SttProviderReadiness {
+    #[cfg(feature = "whisper")]
+    if provider == "whisper" {
+        let ok = env
+            .whisper_models_dir
+            .is_some_and(whisper::has_installed_model);
+        return SttProviderReadiness { ok, missing: None };
+    }
     let (value, missing) = match provider {
         "sidecar" => (env.stt_url, Some("STT_URL")),
         "openai" => (env.openai_api_key, Some("OPENAI_API_KEY")),
@@ -164,6 +193,35 @@ pub fn stt_provider_ready(provider: &str, env: &SttEnv<'_>) -> SttProviderReadin
     SttProviderReadiness {
         ok: nonempty(value).is_some(),
         missing,
+    }
+}
+
+pub fn whisper_models_dir(data_dir: &Path) -> PathBuf {
+    data_dir.join("models/whisper")
+}
+
+#[cfg(feature = "whisper")]
+fn selected_whisper_model(configured: Option<&str>) -> &str {
+    nonempty(configured).unwrap_or(whisper::DEFAULT_WHISPER_MODEL)
+}
+
+/// The selected Whisper model and whether it is installed. `None` means Whisper is not built in.
+pub fn whisper_model_status<'a>(
+    configured: Option<&'a str>,
+    dir: Option<&Path>,
+) -> Option<(&'a str, bool)> {
+    #[cfg(feature = "whisper")]
+    {
+        let model = selected_whisper_model(configured);
+        Some((
+            model,
+            dir.is_some_and(|dir| whisper::is_installed(dir, model)),
+        ))
+    }
+    #[cfg(not(feature = "whisper"))]
+    {
+        let _ = (configured, dir);
+        None
     }
 }
 
@@ -191,6 +249,14 @@ pub fn get_stt(cfg: &SttConfig<'_>, env: &SttEnv<'_>) -> Result<Box<dyn Transcri
             env.openai_api_key,
             "OpenAI STT",
         )?)),
+        #[cfg(feature = "whisper")]
+        "whisper" => {
+            let dir = env
+                .whisper_models_dir
+                .ok_or_else(|| SttError::new("Local Whisper models folder is not configured."))?;
+            let model = selected_whisper_model(cfg.stt_model);
+            Ok(Box::new(whisper::WhisperTranscriber::new(dir, model)?))
+        }
         provider => {
             let provider = redact(provider, nonempty(env.openai_api_key));
             Err(SttError::new(format!("Unknown STT provider: {provider}")))

@@ -36,6 +36,7 @@ pub(crate) struct GatewayConfig {
     pub(crate) debug_voice: bool,
     pub(crate) lifecycle: Arc<Mutex<Lifecycle>>,
     pub(crate) http: Arc<Http>,
+    pub(crate) whisper_models_dir: PathBuf,
 }
 
 pub(crate) struct Bot {
@@ -98,15 +99,28 @@ impl Bot {
             let config = Arc::clone(&config);
             let http = Arc::clone(&gateway.http);
             let audio_root = audio_root.clone();
+            let whisper_models_dir = gateway.whisper_models_dir.clone();
             move |meeting, tracks: Vec<Track>| {
-                let (store, config, http, audio_root) = (
+                let (store, config, http, audio_root, whisper_models_dir) = (
                     Arc::clone(&store),
                     Arc::clone(&config),
                     Arc::clone(&http),
                     audio_root.clone(),
+                    whisper_models_dir.clone(),
                 );
-                async move { finalize(&store, &config(), &http, &audio_root, meeting, &tracks).await }
-                    .boxed()
+                async move {
+                    finalize(
+                        &store,
+                        &config(),
+                        &http,
+                        &audio_root,
+                        &whisper_models_dir,
+                        meeting,
+                        &tracks,
+                    )
+                    .await
+                }
+                .boxed()
             }
         };
 
@@ -141,7 +155,11 @@ impl Bot {
         input: &Value,
     ) -> std::result::Result<Map<String, Value>, String> {
         let config = (self.config)();
-        setup::validate_setup(input, &config.summarizers, &config.stt())
+        setup::validate_setup(
+            input,
+            &config.summarizers,
+            &config.stt(&self.gateway.whisper_models_dir),
+        )
     }
 
     pub(crate) async fn deliver(
@@ -638,6 +656,7 @@ async fn finalize(
     config: &BotConfig,
     http: &Arc<Http>,
     audio_root: &Path,
+    whisper_models_dir: &Path,
     session: MeetingSession,
     tracks: &[Track],
 ) -> Result<()> {
@@ -650,7 +669,7 @@ async fn finalize(
         stt_model: cfg.stt_model.as_deref(),
         whisper_model: cfg.whisper_model.as_deref(),
     };
-    let transcriber = get_stt(&stt_cfg, &config.stt());
+    let transcriber = get_stt(&stt_cfg, &config.stt(whisper_models_dir));
     let deliver: &pipeline::Delivery<'_> = &|notes, talktime, _meta| {
         let http = Arc::clone(http);
         let channel_name = meeting.channel_name.as_deref().unwrap_or("null").to_owned();

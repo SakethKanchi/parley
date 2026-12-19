@@ -3,6 +3,8 @@ use rusqlite::{named_params, types::Value as SqlValue};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
+pub const DEFAULT_STT_PROVIDER: &str = "sidecar";
+
 pub const CONFIG_COLS: [(&str, &str); 13] = [
     ("summarizerProvider", "summarizer_provider"),
     ("summarizerModel", "summarizer_model"),
@@ -48,7 +50,7 @@ impl Default for GuildConfig {
             summarizer_model: Some("gemini-2.5-flash".into()),
             summarizer_fallback_provider: None,
             summarizer_fallback_model: None,
-            stt_provider: Some("sidecar".into()),
+            stt_provider: Some(DEFAULT_STT_PROVIDER.into()),
             stt_model: None,
             whisper_model: Some("small".into()),
             notes_channel_id: None,
@@ -62,9 +64,14 @@ impl Default for GuildConfig {
     }
 }
 
-fn read_config(db: &rusqlite::Connection, guild_id: &str) -> Result<Map<String, Value>> {
+fn read_config(
+    db: &rusqlite::Connection,
+    guild_id: &str,
+    default_stt_provider: &str,
+) -> Result<Map<String, Value>> {
     let defaults = serde_json::to_value(GuildConfig {
         guild_id: guild_id.to_owned(),
+        stt_provider: Some(default_stt_provider.into()),
         ..GuildConfig::default()
     })?;
     let mut defaults = defaults.as_object().unwrap().clone();
@@ -109,7 +116,9 @@ fn sql_value(value: &Value) -> Result<SqlValue> {
 pub fn get_guild_config(store: &Store, guild_id: &str) -> Result<GuildConfig> {
     store.with_connection(|db| {
         Ok(serde_json::from_value(Value::Object(read_config(
-            db, guild_id,
+            db,
+            guild_id,
+            store.default_stt_provider,
         )?))?)
     })
 }
@@ -117,9 +126,9 @@ pub fn get_guild_config(store: &Store, guild_id: &str) -> Result<GuildConfig> {
 pub fn any_guild_uses_sidecar(store: &Store) -> Result<bool> {
     store.with_connection(|db| {
         Ok(db.query_row(
-            "SELECT NOT EXISTS (SELECT 1 FROM guild_config)
-             OR EXISTS (SELECT 1 FROM guild_config WHERE COALESCE(stt_provider, 'sidecar') = 'sidecar')",
-            [],
+            "SELECT (?1 = 'sidecar' AND NOT EXISTS (SELECT 1 FROM guild_config))
+             OR EXISTS (SELECT 1 FROM guild_config WHERE COALESCE(stt_provider, ?1) = 'sidecar')",
+            [store.default_stt_provider],
             |row| row.get(0),
         )?)
     })
@@ -131,7 +140,7 @@ pub fn set_guild_config(
     patch: &Map<String, Value>,
 ) -> Result<Value> {
     store.with_connection(|db| {
-        let mut merged = read_config(db, guild_id)?;
+        let mut merged = read_config(db, guild_id, store.default_stt_provider)?;
         merged.extend(patch.clone());
         merged.insert("guildId".into(), guild_id.into());
         db.execute(

@@ -111,8 +111,11 @@ fn managed_requires_a_local_url_and_an_installed_venv() {
 
 #[test]
 fn default_url_bind_rules_and_idle_unload_setting_match_node() {
-    let controller = SidecarController::new(Path::new("."), None).unwrap();
+    let controller = SidecarController::new(Path::new("."), None, None).unwrap();
     assert_eq!(controller.status()["url"], DEFAULT_URL);
+    assert_eq!(controller.settings.idle_seconds, 600.0);
+    let controller = SidecarController::new(Path::new("."), None, Some("2.5")).unwrap();
+    assert_eq!(controller.settings.idle_seconds, 2.5);
     for (url, host, port) in [
         ("http://localhost", "127.0.0.1", 8000),
         ("http://localhost:80", "127.0.0.1", 8000),
@@ -522,11 +525,15 @@ async fn controller_status_providers_and_transcript_match_node_golden() {
         .transcribe(Path::new(WAV), Default::default())
         .await
         .unwrap();
+    let providers: Vec<_> = available_stt_providers(&env)
+        .into_iter()
+        .filter(|provider| cfg!(not(feature = "whisper")) || provider.provider != "whisper")
+        .collect();
     assert_eq!(
         expected,
         json!({
             "initial": initial, "start": start, "running": running, "stop": stop, "stopped": stopped,
-            "error": error, "providers": available_stt_providers(&env), "transcript": transcript,
+            "error": error, "providers": providers, "transcript": transcript,
         })
     );
 }

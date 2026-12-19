@@ -106,7 +106,7 @@ async fn update(
     Ok(Json(json!({"ok":true,"todo":todo})))
 }
 
-pub(crate) fn apply_patch(db: &Store, id: i64, patch: &TodoPatch) -> Result<Todo> {
+pub fn apply_patch(db: &Store, id: i64, patch: &TodoPatch) -> Result<Todo> {
     db.update_todo(id, patch)
         .map_err(todo_error)?
         .ok_or_else(missing)
@@ -122,7 +122,7 @@ async fn delete(State(state): State<AppState>, Path(id): Path<String>) -> Reply 
         .await
 }
 
-pub(crate) fn delete_item(db: &Store, id: i64) -> Result<()> {
+pub fn delete_item(db: &Store, id: i64) -> Result<()> {
     if !db.delete_todo(id)? {
         return Err(missing());
     }
@@ -136,7 +136,7 @@ async fn restore(State(state): State<AppState>, Path(id): Path<String>) -> Reply
         .await
 }
 
-pub(crate) fn restore_item(db: &Store, id: i64) -> Result<Option<Todo>> {
+pub fn restore_item(db: &Store, id: i64) -> Result<Option<Todo>> {
     if !db.restore_todo(id)? {
         return Err(missing());
     }
@@ -170,6 +170,6 @@ async fn merge(State(state): State<AppState>, Extension(body): Extension<Value>)
         .await
 }
 
-pub(crate) fn merge_items(db: &Store, ids: &[i64]) -> Result<Todo> {
+pub fn merge_items(db: &Store, ids: &[i64]) -> Result<Todo> {
     db.merge_todos(ids).map_err(todo_error)
 }

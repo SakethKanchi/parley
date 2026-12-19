@@ -96,6 +96,31 @@ fn missing_env_files_keep_inherited_settings_and_node_defaults() {
 }
 
 #[test]
+fn remote_stt_override_uses_the_same_settings_precedence() {
+    let cwd = crate::tests::fixture_dir("remote-stt");
+    let inherited = Vars::from([("ALLOW_REMOTE_STT".into(), "1".into())]);
+    assert!(
+        settings(&load(inherited.clone(), &cwd, false).vars)
+            .settings
+            .allow_remote_stt
+    );
+
+    fs::write(cwd.join(".env"), "ALLOW_REMOTE_STT=true\n").unwrap();
+    assert!(
+        !settings(&load(inherited, &cwd, false).vars)
+            .settings
+            .allow_remote_stt
+    );
+
+    fs::write(cwd.join(".env"), "ALLOW_REMOTE_STT=1\n").unwrap();
+    assert!(
+        settings(&load(Vars::new(), &cwd, false).vars)
+            .settings
+            .allow_remote_stt
+    );
+}
+
+#[test]
 fn dotenv_matches_node_for_dashboard_writes_and_handwritten_files() {
     let dir = crate::tests::fixture_dir("dotenv");
     let saved = dir.join("saved.env");

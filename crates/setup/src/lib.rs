@@ -4,7 +4,7 @@ pub mod javascript;
 
 use serde::Serialize;
 use serde_json::{Map, Value};
-use stt_client::{STT_PROVIDERS, SttEnv, stt_provider_ready};
+use stt_client::{STT_PROVIDERS, SttEnv, stt_provider_ready, whisper_model_status};
 use summarizers::{
     DEFAULT_MODELS, Env, LANGUAGE_CODES, SUMMARY_LANGUAGE_VALUES, SUPPORTED_PROVIDERS,
 };
@@ -13,6 +13,17 @@ pub use catalog::{COMMAND_CATALOG, Command};
 pub use stt_client::available_stt_providers;
 
 use javascript::{js_string, js_trim, js_truthy};
+
+pub fn provider_label(provider: &str) -> &str {
+    match provider {
+        "gemini" => "Gemini",
+        "openai" => "OpenAI",
+        "ollama" => "Ollama",
+        "opencode" => "OpenCode",
+        "openrouter" => "OpenRouter",
+        _ => provider,
+    }
+}
 
 #[derive(Debug, Serialize)]
 pub struct AvailableProvider {
@@ -156,15 +167,29 @@ pub fn validate_setup(
             })?;
         let status = stt_provider_ready(provider_name, stt_env);
         if !status.ok {
-            return Err(format!(
-                "Cannot use {provider_name} STT: {} is not set in .env.",
-                status.missing.unwrap()
-            ));
+            return Err(match status.missing {
+                Some(key) => format!("Cannot use {provider_name} STT: {key} is not set in .env."),
+                None => format!("Cannot use {provider_name} STT: download a Whisper model first."),
+            });
         }
         patch.insert("sttProvider".into(), provider.clone());
         if let Some(model) = stt_model.filter(|_| provider_name != "sidecar") {
             check_stt_model(model, provider_name)?;
             patch.insert("sttModel".into(), model.clone());
+        }
+        if provider_name == "whisper"
+            && let Some((model, installed)) = whisper_model_status(
+                stt_model.and_then(Value::as_str),
+                stt_env.whisper_models_dir,
+            )
+        {
+            // A model left over from another provider must not stay selected.
+            if !installed {
+                return Err(format!(
+                    "Cannot use whisper STT: download the Whisper model \"{model}\" first."
+                ));
+            }
+            patch.insert("sttModel".into(), model.into());
         }
     } else if let Some(model) = stt_model {
         let provider = input["currentSttProvider"].as_str().unwrap_or("sidecar");

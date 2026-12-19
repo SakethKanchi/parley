@@ -4,6 +4,9 @@ version = "0.1.0"
 edition.workspace = true
 publish = false
 
+[features]
+whisper = ["stt-client/whisper"]
+
 [dependencies]
 chrono = "0.4"
 futures-util = "0.3"

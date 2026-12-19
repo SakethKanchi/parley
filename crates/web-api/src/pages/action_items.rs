@@ -18,7 +18,9 @@ use super::{Shell, cookie, is_htmx, render};
 use crate::{AppState, Error, Result, request::Client};
 
 const PAGE: &str = "/action-items";
-const UNASSIGNED: &str = "unassigned";
+pub const UNASSIGNED_ASSIGNEE: &str = "unassigned";
+const DISCORD_KEY: &str = "discord:";
+const NAME_KEY: &str = "name:";
 const UNDO_COOKIE: &str = "parley_todo_undo";
 
 pub(super) fn routes() -> Router<AppState> {
@@ -309,20 +311,96 @@ pub(super) fn assignee_options(db: &Store, todo: &Todo) -> Result<Vec<AssigneeOp
     Ok(options)
 }
 
-fn assignee_key(assignee: &TodoAssignee) -> String {
+pub fn assignee_key(assignee: &TodoAssignee) -> String {
     match &assignee.user_id {
-        Some(id) => format!("discord:{id}"),
-        None => format!("name:{}", assignee_name(assignee).to_lowercase()),
+        Some(id) => format!("{DISCORD_KEY}{id}"),
+        None => format!("{NAME_KEY}{}", assignee_name_key(assignee)),
     }
 }
 
-fn assignee_name(assignee: &TodoAssignee) -> &str {
+pub fn assignee_matches(todo: &Todo, key: &str) -> bool {
+    if key == UNASSIGNED_ASSIGNEE {
+        todo.assignees.is_empty()
+    } else if let Some(id) = key.strip_prefix(DISCORD_KEY) {
+        todo.assignees
+            .iter()
+            .any(|assignee| assignee.user_id.as_deref() == Some(id))
+    } else if let Some(name) = key.strip_prefix(NAME_KEY) {
+        todo.assignees
+            .iter()
+            .any(|assignee| assignee.user_id.is_none() && assignee_name_key(assignee) == name)
+    } else {
+        false
+    }
+}
+
+fn assignee_name_key(assignee: &TodoAssignee) -> String {
+    assignee_name(assignee).to_lowercase()
+}
+
+pub fn assignee_name(assignee: &TodoAssignee) -> &str {
     assignee
         .name
         .as_deref()
         .filter(|name| !name.is_empty())
         .or(assignee.user_id.as_deref())
         .unwrap_or("Unknown assignee")
+}
+
+#[derive(Default)]
+pub struct AssigneeCounts<'a> {
+    pub people: HashMap<String, AssigneeCount<'a>>,
+    pub total: usize,
+    pub unassigned: usize,
+    pub open: usize,
+    pub open_people: usize,
+}
+
+pub struct AssigneeCount<'a> {
+    pub first_name: &'a str,
+    pub last_name: &'a str,
+    pub count: usize,
+    pub unlinked: bool,
+    last_item: Option<i64>,
+    has_open: bool,
+}
+
+/// Count each task once per assignee among the rows shown by the completion filter.
+pub fn assignee_counts(todos: &[Todo], completed: bool) -> AssigneeCounts<'_> {
+    let mut counts = AssigneeCounts::default();
+    for todo in todos {
+        let is_open = todo.done == 0;
+        counts.open += usize::from(is_open);
+        if !is_open && !completed {
+            continue;
+        }
+        counts.total += 1;
+        counts.unassigned += usize::from(todo.assignees.is_empty());
+        for assignee in &todo.assignees {
+            let name = assignee_name(assignee);
+            let person = counts
+                .people
+                .entry(assignee_key(assignee))
+                .or_insert(AssigneeCount {
+                    first_name: name,
+                    last_name: name,
+                    count: 0,
+                    unlinked: assignee.user_id.is_none(),
+                    last_item: None,
+                    has_open: false,
+                });
+            if person.last_item != Some(todo.id) {
+                person.count += 1;
+                person.last_item = Some(todo.id);
+                person.last_name = name;
+            }
+            if is_open && !person.has_open {
+                person.has_open = true;
+                counts.open_people += 1;
+            }
+        }
+    }
+    counts
 }
 
 pub(super) struct AssigneeOption {
@@ -359,55 +437,23 @@ impl ItemList {
         let current = query.person.as_deref();
         let completed = query.completed();
         let has_items = !todos.is_empty();
-        let mut people = HashMap::new();
-        let mut open_people = 0;
-        let mut unassigned = 0;
-        let mut open = 0;
-        let mut total = 0;
-        let mut rows = Vec::new();
-        for todo in todos {
-            let is_open = todo.done == 0;
-            open += usize::from(is_open);
-            if !is_open && !completed {
-                continue;
-            }
-            total += 1;
-            let mut matches = current.is_none();
-            if todo.assignees.is_empty() {
-                unassigned += 1;
-                matches |= current == Some(UNASSIGNED);
-            }
-            for assignee in &todo.assignees {
-                let key = assignee_key(assignee);
-                let selected = current == Some(key.as_str());
-                matches |= selected;
-                let (filter, last_item, has_open) = people.entry(key).or_insert_with_key(|key| {
-                    (
-                        PersonFilter {
-                            name: assignee_name(assignee).to_owned(),
-                            href: page_url(PAGE, completed, Some(key), None, None),
-                            count: 0,
-                            current: selected,
-                            unlinked: assignee.user_id.is_none(),
-                        },
-                        None,
-                        false,
-                    )
-                });
-                if *last_item != Some(todo.id) {
-                    filter.count += 1;
-                    *last_item = Some(todo.id);
-                }
-                if is_open && !*has_open {
-                    *has_open = true;
-                    open_people += 1;
-                }
-            }
-            if matches {
-                rows.push(todo);
-            }
-        }
-        let mut filters: Vec<_> = people.into_values().map(|(filter, _, _)| filter).collect();
+        let AssigneeCounts {
+            people,
+            total,
+            unassigned,
+            open,
+            open_people,
+        } = assignee_counts(&todos, completed);
+        let mut filters: Vec<_> = people
+            .into_iter()
+            .map(|(key, person)| PersonFilter {
+                name: person.first_name.to_owned(),
+                href: page_url(PAGE, completed, Some(&key), None, None),
+                count: person.count,
+                current: current == Some(key.as_str()),
+                unlinked: person.unlinked,
+            })
+            .collect();
         filters.sort_by_cached_key(|filter| (filter.name.to_lowercase(), filter.href.clone()));
         filters.insert(
             0,
@@ -419,17 +465,23 @@ impl ItemList {
                 unlinked: false,
             },
         );
-        if unassigned != 0 || current == Some(UNASSIGNED) {
+        if unassigned != 0 || current == Some(UNASSIGNED_ASSIGNEE) {
             filters.push(PersonFilter {
                 name: "Unassigned".into(),
-                href: page_url(PAGE, completed, Some(UNASSIGNED), None, None),
+                href: page_url(PAGE, completed, Some(UNASSIGNED_ASSIGNEE), None, None),
                 count: unassigned,
-                current: current == Some(UNASSIGNED),
+                current: current == Some(UNASSIGNED_ASSIGNEE),
                 unlinked: false,
             });
         }
         Self {
-            rows,
+            rows: todos
+                .into_iter()
+                .filter(|todo| {
+                    (completed || todo.done == 0)
+                        && current.is_none_or(|key| assignee_matches(todo, key))
+                })
+                .collect(),
             filters,
             open,
             open_people,

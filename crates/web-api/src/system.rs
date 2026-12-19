@@ -1,3 +1,5 @@
+use std::num::NonZeroU64;
+
 use axum::{
     Extension, Json, Router,
     extract::{Path, RawQuery, State},
@@ -15,8 +17,8 @@ use store::{
     config::{GuildConfig, any_guild_uses_sidecar, get_guild_config, set_guild_config},
     secrets::{
         CONNECTION_SETTINGS, ConnectionStatus, SecretStatus, connection_status, is_secret_provider,
-        secret_status, set_command_webhook_secret, set_connection, set_provider_key,
-        set_update_check,
+        secret_status, set_command_webhook_secret, set_connection, set_ollama_url,
+        set_provider_key, set_update_check,
     },
 };
 use summarizers::{
@@ -46,14 +48,14 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/system/status", get(status))
 }
 
-pub(crate) fn guild_text_channels(state: &AppState, guild: &str) -> Vec<Channel> {
+pub fn guild_text_channels(state: &AppState, guild: &str) -> Vec<Channel> {
     state
         .bot
         .as_ref()
         .map_or_else(Vec::new, |bot| bot.text_channels(guild))
 }
 
-pub(crate) async fn read_guild_config(state: &AppState, guild: String) -> Result<GuildConfig> {
+pub async fn read_guild_config(state: &AppState, guild: String) -> Result<GuildConfig> {
     state.db(move |db| Ok(get_guild_config(db, &guild)?)).await
 }
 
@@ -63,7 +65,7 @@ async fn config(State(state): State<AppState>, Path(guild): Path<String>) -> Rep
     let env = state.env.read().map_err(|_| Error::internal())?;
     Ok(Json(json!({
         "config": config, "defaultSummaryPrompt": SUMMARY_PROMPT,
-        "providers": available_providers(&env.summarizers), "sttProviders": available_stt_providers(&env.stt()),
+        "providers": available_providers(&env.summarizers), "sttProviders": available_stt_providers(&env.stt(&state.whisper_models_dir)),
         "channels": channels, "defaultModels": DEFAULT_MODELS.iter().map(|(p, m)| ((*p).into(), (*m).into())).collect::<serde_json::Map<String, Value>>(),
         "secrets": secret_status(&env.settings),
     })))
@@ -80,12 +82,12 @@ async fn update_config(
     ))
 }
 
-pub(crate) struct GuildConfigUpdate {
-    config: Value,
-    sidecar: Value,
+pub struct GuildConfigUpdate {
+    pub config: Value,
+    pub sidecar: Value,
 }
 
-pub(crate) async fn save_guild_config(
+pub async fn save_guild_config(
     state: &AppState,
     guild: String,
     mut body: Value,
@@ -94,6 +96,7 @@ pub(crate) async fn save_guild_config(
         return Err(Error::internal());
     }
     let env = state.env.clone();
+    let whisper_models_dir = state.whisper_models_dir.clone();
     let (cfg, new_provider) = state
         .db(move |db| {
             if let Some(input) = body.as_object_mut()
@@ -105,7 +108,8 @@ pub(crate) async fn save_guild_config(
             }
             let patch = {
                 let env = env.read().map_err(|_| Error::internal())?;
-                validate_setup(&body, &env.summarizers, &env.stt()).map_err(Error::bad)?
+                validate_setup(&body, &env.summarizers, &env.stt(&whisper_models_dir))
+                    .map_err(Error::bad)?
             };
             let new_provider = patch
                 .get("sttProvider")
@@ -165,11 +169,7 @@ async fn provider_models(
     )))
 }
 
-pub(crate) async fn model_catalog(
-    state: &AppState,
-    provider: &str,
-    refresh: bool,
-) -> Result<Catalog> {
+pub async fn model_catalog(state: &AppState, provider: &str, refresh: bool) -> Result<Catalog> {
     if !CATALOG_PROVIDERS.contains(&provider) {
         return Err(Error::bad(format!(
             "Unknown provider \"{provider}\". Use one of: {}.",
@@ -205,12 +205,12 @@ async fn provider_key(
     ))
 }
 
-pub(crate) struct ProviderKeyUpdate {
-    secrets: SecretStatus,
-    providers: Vec<AvailableProvider>,
+pub struct ProviderKeyUpdate {
+    pub secrets: SecretStatus,
+    pub providers: Vec<AvailableProvider>,
 }
 
-pub(crate) async fn save_provider_key(
+pub async fn save_provider_key(
     state: AppState,
     provider: String,
     key: String,
@@ -242,7 +242,7 @@ pub(crate) async fn save_provider_key(
     .await
 }
 
-pub(crate) async fn save_command_webhook_secret(state: AppState, secret: String) -> Result<()> {
+pub async fn save_command_webhook_secret(state: AppState, secret: String) -> Result<()> {
     pipeline_task(move || {
         let mut env = state.env.write().map_err(|_| Error::internal())?;
         set_command_webhook_secret(&mut env.settings, &state.env_file, &secret)
@@ -251,7 +251,28 @@ pub(crate) async fn save_command_webhook_secret(state: AppState, secret: String)
     .await
 }
 
-pub(crate) async fn save_update_check(state: AppState, frequency: Frequency) -> Result<()> {
+/// Updates the non-secret Ollama endpoint for the running app and future launches.
+pub async fn save_ollama_url(state: AppState, value: String) -> Result<()> {
+    pipeline_task(move || {
+        let mut env = state.env.write().map_err(|_| Error::internal())?;
+        let mut value = value.trim_matches(' ');
+        let default_url = summarizers::Env::default().ollama_url;
+        if value == default_url {
+            value = "";
+        }
+        set_ollama_url(&state.env_file, value).map_err(settings_error)?;
+        env.summarizers.ollama_url = if value.is_empty() {
+            default_url
+        } else {
+            value.to_owned()
+        };
+        clear_model_cache(Some("ollama"));
+        Ok(())
+    })
+    .await
+}
+
+pub async fn save_update_check(state: AppState, frequency: Frequency) -> Result<()> {
     pipeline_task(move || {
         // Holding the env lock serializes every write to the .env file.
         let _env = state.env.write().map_err(|_| Error::internal())?;
@@ -265,6 +286,7 @@ pub(crate) async fn save_update_check(state: AppState, frequency: Frequency) -> 
 fn settings_error(error: store::Error) -> Error {
     match error {
         store::Error::Invalid(message) => Error::bad(message),
+        store::Error::SecretStoreUnavailable => Error::bad(error.to_string()),
         _ => Error::bad("Could not save settings."),
     }
 }
@@ -275,18 +297,18 @@ async fn status(State(state): State<AppState>) -> Reply {
 
 #[derive(serde::Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct SystemStatus {
-    pub(crate) connection: ConnectionStatus,
-    pub(crate) providers: Vec<AvailableProvider>,
-    pub(crate) stt_providers: Vec<stt_client::AvailableSttProvider>,
-    pub(crate) secrets: SecretStatus,
-    pub(crate) managed: bool,
-    pub(crate) stt_url: String,
-    pub(crate) bot: Value,
-    pub(crate) sidecar: Value,
+pub struct SystemStatus {
+    pub connection: ConnectionStatus,
+    pub providers: Vec<AvailableProvider>,
+    pub stt_providers: Vec<stt_client::AvailableSttProvider>,
+    pub secrets: SecretStatus,
+    pub managed: bool,
+    pub stt_url: String,
+    pub bot: Value,
+    pub sidecar: Value,
 }
 
-pub(crate) fn bot_status(state: &AppState, has_credentials: bool) -> Value {
+pub fn bot_status(state: &AppState, has_credentials: bool) -> Value {
     state.bot.as_ref().map_or_else(
         || {
             json!({
@@ -298,13 +320,13 @@ pub(crate) fn bot_status(state: &AppState, has_credentials: bool) -> Value {
     )
 }
 
-pub(crate) fn system_status(state: &AppState) -> Result<SystemStatus> {
+pub fn system_status(state: &AppState) -> Result<SystemStatus> {
     let (connection, providers, stt_providers, secrets, stt_url) = {
         let env = state.env.read().map_err(|_| Error::internal())?;
         (
             connection_status(&env.settings),
             available_providers(&env.summarizers),
-            available_stt_providers(&env.stt()),
+            available_stt_providers(&env.stt(&state.whisper_models_dir)),
             secret_status(&env.settings),
             env.settings.stt_url.clone(),
         )
@@ -324,8 +346,56 @@ pub(crate) fn system_status(state: &AppState) -> Result<SystemStatus> {
     })
 }
 
+pub const CONNECTION_ERROR: &str =
+    "Could not connect to Discord. Check the bot token and Application ID, then try again.";
+// View Channels, Send Messages, Embed Links, Connect, Speak, Use Voice Activity,
+// Create Public Threads, and Send Messages in Threads (default notes delivery).
+const INVITE_PERMISSIONS: u64 =
+    (1 << 10) | (1 << 11) | (1 << 14) | (1 << 20) | (1 << 21) | (1 << 25) | (1 << 35) | (1 << 38);
+
+fn application_id(value: &str) -> Option<NonZeroU64> {
+    let value = js_trim(value);
+    value
+        .bytes()
+        .all(|digit| digit.is_ascii_digit())
+        .then(|| value.parse().ok())
+        .flatten()
+}
+
+pub fn discord_invite_url(client_id: &str) -> Option<String> {
+    application_id(client_id).map(|id| format!("https://discord.com/oauth2/authorize?client_id={id}&scope=bot%20applications.commands&permissions={INVITE_PERMISSIONS}"))
+}
+
+pub struct CredentialIssue {
+    pub field: &'static str,
+    pub message: &'static str,
+}
+
+pub fn setup_credentials(
+    token: &str,
+    client_id: &str,
+    token_set: bool,
+) -> std::result::Result<Value, CredentialIssue> {
+    let token = js_trim(token);
+    if token.is_empty() && !token_set {
+        return Err(CredentialIssue {
+            field: "token",
+            message: "Enter your Discord bot token.",
+        });
+    }
+    let id = application_id(client_id).ok_or(CredentialIssue {
+        field: "client_id",
+        message: "Enter a valid Discord Application ID.",
+    })?;
+    let mut patch = json!({"discordClientId": id.to_string()});
+    if !token.is_empty() {
+        patch["discordToken"] = Value::String(token.to_owned());
+    }
+    Ok(patch)
+}
+
 /// First-run applies only to a managed bot with neither credentials nor a connection.
-pub(crate) fn needs_onboarding(state: &AppState) -> bool {
+pub fn needs_onboarding(state: &AppState) -> bool {
     state.bot.as_ref().is_some_and(|bot| {
         let status = bot.status();
         status["hasCreds"] != true && status["connected"] != true
@@ -339,13 +409,13 @@ async fn connection(State(state): State<AppState>, Extension(body): Extension<Va
     ))
 }
 
-pub(crate) struct ConnectionUpdate {
-    pub(crate) connection: ConnectionStatus,
-    pub(crate) bot: Option<Value>,
-    pub(crate) bot_result: Value,
+pub struct ConnectionUpdate {
+    pub connection: ConnectionStatus,
+    pub bot: Option<Value>,
+    pub bot_result: Value,
 }
 
-pub(crate) async fn save_connection(state: AppState, body: Value) -> Result<ConnectionUpdate> {
+pub async fn save_connection(state: AppState, body: Value) -> Result<ConnectionUpdate> {
     let restart = body["discordToken"].is_string() || body["discordClientId"].is_string();
     let bot = state.bot.clone();
     let runtime = tokio::runtime::Handle::current();
@@ -386,12 +456,12 @@ async fn bot_action(State(state): State<AppState>, Path(action): Path<String>) -
     Ok(Json(json!({"ok":true,"bot":update.bot})))
 }
 
-pub(crate) struct BotUpdate {
-    bot: Value,
-    pub(crate) result: Value,
+pub struct BotUpdate {
+    pub bot: Value,
+    pub result: Value,
 }
 
-pub(crate) async fn control_bot(state: &AppState, action: &str) -> Result<BotUpdate> {
+pub async fn control_bot(state: &AppState, action: &str) -> Result<BotUpdate> {
     let bot = state
         .bot
         .as_ref()

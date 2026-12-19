@@ -89,8 +89,16 @@ fn commands_json() -> Vec<Value> {
             ),
             choices(
                 "stt_model",
-                "Cloud STT model (OpenAI)",
-                STT_PROVIDERS[1].models.iter().map(|m| choice(m, m)),
+                if cfg!(feature = "whisper") {
+                    "OpenAI or built-in Whisper model"
+                } else {
+                    "Cloud STT model (OpenAI)"
+                },
+                STT_PROVIDERS
+                    .iter()
+                    .filter(|provider| matches!(provider.provider, "openai" | "whisper"))
+                    .flat_map(|provider| provider.models)
+                    .map(|m| choice(m, m)),
             ),
             choices(
                 "whisper_model",

@@ -1,7 +1,7 @@
 use std::{
     collections::HashSet,
     num::NonZeroU64,
-    path::PathBuf,
+    path::{Path, PathBuf},
     sync::{Arc, Mutex},
 };
 
@@ -37,11 +37,12 @@ pub struct BotConfig {
 pub(crate) type ReadConfig = Arc<dyn Fn() -> BotConfig + Send + Sync>;
 
 impl BotConfig {
-    pub(crate) fn stt(&self) -> SttEnv<'_> {
+    pub(crate) fn stt<'a>(&'a self, whisper_models_dir: &'a Path) -> SttEnv<'a> {
         SttEnv {
             stt_url: self.stt_url.as_deref(),
             openai_base_url: Some(&self.summarizers.openai.base_url),
             openai_api_key: self.summarizers.openai.api_key.as_deref(),
+            whisper_models_dir: Some(whisper_models_dir),
         }
     }
 }
@@ -199,6 +200,7 @@ impl BotController {
                 lifecycle: Arc::clone(&self.lifecycle),
                 http: discord_http(&credentials.token, application_id),
                 debug_voice: self.debug_voice,
+                whisper_models_dir: stt_client::whisper_models_dir(&self.data_dir),
             },
         );
         let mut builder = Client::builder(&credentials.token, INTENTS)

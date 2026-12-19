@@ -82,13 +82,14 @@ jobs:
       - name: Check Rust formatting
         run: cargo fmt --all -- --check
 
-  docker-changes:
+  changes:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     permissions:
       pull-requests: read
     outputs:
       bot: ${{ steps.filter.outputs.bot }}
+      desktop: ${{ steps.filter.outputs.desktop }}
     steps:
       - id: filter
         uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
@@ -100,11 +101,50 @@ jobs:
               - .dockerignore
               - Cargo.lock
               - 'crates/**'
+            desktop:
+              - 'desktop/**'
+              - 'crates/**'
+              - .github/workflows/ci.yml
+
+  desktop:
+    name: Desktop app (Linux)
+    needs: changes
+    if: ${{ !cancelled() && (github.event_name == 'push' || needs.changes.outputs.desktop == 'true') }}
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+
+      - name: Install GPUI and whisper.cpp build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            cmake clang libclang-dev libfontconfig-dev libfreetype-dev libvulkan-dev \
+            libwayland-dev libx11-xcb-dev libxcb1-dev libxkbcommon-dev libxkbcommon-x11-dev
+
+      - name: Set up Rust
+        # Installs the toolchain pinned in desktop/rust-toolchain.toml.
+        run: rustup toolchain install
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: desktop -> target
+
+      - name: Run desktop tests
+        run: cargo test --locked
+
+      - name: Run Clippy
+        run: cargo clippy --all-targets --locked -- -D warnings
+
+      - name: Check formatting
+        run: cargo fmt --all -- --check
 
   docker:
     name: Docker bot image
-    needs: docker-changes
-    if: ${{ !cancelled() && (github.event_name == 'push' || needs.docker-changes.outputs.bot == 'true') }}
+    needs: changes
+    if: ${{ !cancelled() && (github.event_name == 'push' || needs.changes.outputs.bot == 'true') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3

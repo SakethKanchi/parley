@@ -1,9 +1,5 @@
 # Product
 
-## Register
-
-product
-
 ## Users
 
 Discord guild owners and administrators who self-host Parley. They access the admin panel from a desktop browser to configure the bot, review meeting transcripts, manage action items, and search past meetings. They are technical enough to self-host but are in task-completion mode when using this panel — not exploring, not browsing.

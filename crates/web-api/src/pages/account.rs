@@ -67,8 +67,8 @@ impl Saved {
         match self {
             Self::Password => "Password updated.",
             Self::Added => "User added.",
-            Self::Promoted => "Administrator access granted.",
-            Self::Demoted => "Administrator access removed.",
+            Self::Promoted => "Admin access granted.",
+            Self::Demoted => "Admin access removed.",
             Self::Reset => "Password reset.",
             Self::Deleted => "User deleted.",
         }

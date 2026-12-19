@@ -1,8 +1,7 @@
 {% extends "base.html" %}
-{% import "settings/_controls.html" as controls %}
 {% block title %}Settings{% endblock %}
 {% block content %}
 <h1 class="page-title">Settings</h1>
-{{ controls::warning("Administrator access required to manage settings.") }}
-<a href="/" class="text-accent hover:underline">Back to meetings</a>
+<p class="mt-1 text-secondary">Administrator access required. Ask a server admin for access.</p>
+<p class="mt-4"><a href="/" class="text-accent underline">Back to meetings</a></p>
 {% endblock %}

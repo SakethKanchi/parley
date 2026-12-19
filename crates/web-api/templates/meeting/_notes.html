@@ -1,12 +1,15 @@
 {% import "icons.html" as icons %}
-<div class="max-w-[700px] min-w-0 space-y-8 text-[15px] leading-6 wrap-break-word">
+{% import "ui.html" as ui %}
+<div class="max-w-[70ch] min-w-0 space-y-8 text-lead wrap-break-word">
   {% if document.is_empty() %}
-  <p class="text-secondary">No notes are available for this meeting.</p>
+  {% call ui::empty("Notes") %}
+  <p class="text-secondary">{% if pending %}Notes appear when processing finishes.{% else %}No notes are available for this meeting.{% endif %}</p>
+  {% endcall %}
   {% endif %}
   {% if !document.summary.is_empty() %}
   <section>
     <h2 class="mb-2 section-title">Summary</h2>
-    <p class="whitespace-pre-line text-[16px] leading-[26px]">{{ document.summary }}</p>
+    <p class="whitespace-pre-line text-reading">{{ document.summary }}</p>
   </section>
   {% endif %}
   {% if !document.topics.is_empty() %}
@@ -18,7 +21,7 @@
       <ul class="list-disc space-y-1.5 pl-5 text-secondary marker:text-control">
         {% for point in topic.points %}
         <li class="pl-0.5">{{ point.text }}{% if let Some(line) = point.line %}
-          <a href="/meetings/{{ id }}/transcript#line-{{ line.id }}" class="timecode ml-1.5 text-[13px] whitespace-nowrap"><span class="sr-only">{% if point.related %}Related transcript at {% else %}Transcript at {% endif %}</span>{{ self::line_time(line) }}</a>{% endif %}
+          <a href="/meetings/{{ id }}/transcript#line-{{ line.id }}" class="timecode ml-1.5 text-meta whitespace-nowrap"><span class="sr-only">{% if point.related %}Related transcript at {% else %}Transcript at {% endif %}</span>{% if point.related %}<span aria-hidden="true">≈</span>{% endif %}{{ self::line_time(line) }}</a>{% endif %}
         </li>
         {% endfor %}
       </ul>
@@ -30,7 +33,7 @@
   <section>
     <h2 class="mb-2 section-title">Decisions</h2>
     <ul class="space-y-1.5">
-      {% for decision in document.decisions %}<li class="flex gap-2.5">{{ icons::check("mt-1 size-4 text-accent") }}<span>{{ decision }}</span></li>{% endfor %}
+      {% for decision in document.decisions %}<li class="flex gap-2.5">{{ icons::check("mt-1 size-4 shrink-0 text-muted") }}<span>{{ decision }}</span></li>{% endfor %}
     </ul>
   </section>
   {% endif %}

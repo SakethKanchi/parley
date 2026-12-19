@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% import "icons.html" as icons %}
+{% import "ui.html" as ui %}
 {% import "not_found/_content.html" as not_found %}
 {% block title %}{% if error.status.as_u16() == 404 %}Action item not found{% else %}Action item unavailable{% endif %}{% endblock %}
 {% block crumb %}Action items{% endblock %}
@@ -8,7 +8,7 @@
   {{ not_found::content("Action item not found", "/action-items", "Back to Action items") }}
 {% else %}
   <h1 class="page-title">Action item unavailable</h1>
-  <p class="mt-2 flex items-start gap-2" role="alert">{{ icons::warning("size-4 shrink-0") }} {{ error.message() }}</p>
-  <a href="/action-items" class="btn mt-4">Back to Action items</a>
+  <div class="mt-3 max-w-xl">{{ ui::alert(error.message()) }}</div>
+  <a href="/action-items" class="btn btn-primary mt-5">Back to Action items</a>
 {% endif %}
 {% endblock %}

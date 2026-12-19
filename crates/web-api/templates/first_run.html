@@ -1,14 +1,15 @@
 {% extends "bare.html" %}
 {% import "icons.html" as icons %}
+{% import "ui.html" as ui %}
 
 {% block title %}Connect your Discord bot{% endblock %}
 
-{% macro number(value) %}
-<span aria-hidden="true" class="grid size-7 shrink-0 place-items-center rounded-full border border-control bg-rail font-label text-[14px] font-semibold tabular-nums group-aria-[current=step]/step:border-accent group-aria-[current=step]/step:bg-accent group-aria-[current=step]/step:text-on-accent">{{ value }}</span>
+{% macro number(value, done) %}
+<span aria-hidden="true" class="grid size-7 shrink-0 place-items-center rounded-full border border-control bg-rail font-label text-sm font-semibold tabular-nums group-aria-[current=step]/step:border-accent group-aria-[current=step]/step:bg-accent group-aria-[current=step]/step:text-on-accent">{% if done %}{{ icons::check("size-4 text-secondary") }}{% else %}{{ value }}{% endif %}</span>
 {% endmacro %}
 
 {% block content %}
-<div id="first-run" class="w-full max-w-[640px] self-start py-8 sm:py-12">
+<div id="first-run" class="w-full max-w-2xl self-start py-8 sm:py-12">
   <header>
     <div class="flex items-center justify-between gap-4">
       {{ icons::wordmark() }}
@@ -20,7 +21,7 @@
 
   <ol role="list" aria-label="Setup steps" class="panel mt-8 divide-y divide-border">
     <li class="group/step flex items-start gap-4 px-6 py-5"{% if step == 1 %} aria-current="step"{% endif %}>
-      {{ number(1) }}
+      {{ number(1, step > 1) }}
       <div class="min-w-0 flex-1 pt-0.5">
         <h2 class="section-title"><span class="sr-only">Step 1: </span>Create an application in the Discord Developer Portal</h2>
         {% if step == 1 %}
@@ -33,7 +34,7 @@
       </div>
     </li>
     <li class="group/step flex items-start gap-4 px-6 py-5"{% if step == 2 %} aria-current="step"{% endif %}>
-      {{ number(2) }}
+      {{ number(2, step > 2) }}
       <div class="min-w-0 flex-1 pt-0.5">
         <h2 id="setup-credentials" class="section-title"><span class="sr-only">Step 2: </span>Enter your credentials</h2>
         {% if step == 2 %}
@@ -44,7 +45,7 @@
       </div>
     </li>
     <li class="group/step flex items-start gap-4 px-6 py-5"{% if step == 3 %} aria-current="step"{% endif %}>
-      {{ number(3) }}
+      {{ number(3, false) }}
       <div class="min-w-0 flex-1 pt-0.5">
         <h2 class="section-title"><span class="sr-only">Step 3: </span>Invite the bot to your server</h2>
         {% if step == 3 %}

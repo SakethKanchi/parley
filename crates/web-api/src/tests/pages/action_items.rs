@@ -218,7 +218,7 @@ async fn checking_off_removes_the_item_from_the_open_fragment_and_preserves_the_
             && !res.text.contains("Ship the update")
             && !res.text.contains("Stay open")
     );
-    assert!(res.text.contains("No open tasks"));
+    assert!(res.text.contains("No open action items"));
     assert!(autofocus_target(&res.text).contains(r#"aria-pressed="false""#));
     let all = client.get("/action-items?completed=1").await;
     assert!(all.text.contains("Ship the update"));
@@ -259,10 +259,15 @@ async fn editing_is_inline_and_updates_the_meeting_view() {
         .raw("POST", &path, Some("task=+++"), &[FORM, HX])
         .await;
     assert_eq!(invalid.status, 400);
-    assert!(
-        invalid.text.contains("role=\"alert\"")
-            && invalid.text.contains("Task text cannot be empty")
-    );
+    let row = invalid
+        .text
+        .split_once(&format!(r#"id="action-item-{task}""#))
+        .unwrap()
+        .1
+        .split_once("</li>")
+        .unwrap()
+        .0;
+    assert!(row.contains("role=\"alert\"") && row.contains("Action item text cannot be empty"));
     let res = client.form(&path, "task=++New+task++").await;
     assert_eq!(res.status, 303);
     assert!(client.get("/action-items").await.text.contains("New task"));
@@ -340,7 +345,7 @@ async fn delete_notice_survives_redirect_undo_restores_only_latest_and_dismiss_c
         client.cookie = Some(format!("{session}; {}", res.cookie()));
     }
     let page = client.get("/action-items").await;
-    assert!(!page.text.contains("First task") && page.text.contains("Task deleted"));
+    assert!(!page.text.contains("First task") && page.text.contains("Action item deleted"));
     assert!(page.text.contains(&format!("/todos/{second}/restore")));
     assert_eq!(
         client
@@ -358,7 +363,9 @@ async fn delete_notice_survives_redirect_undo_restores_only_latest_and_dismiss_c
         )
         .await;
     assert_eq!(restored.status, 200);
-    assert!(restored.text.contains("Second task") && !restored.text.contains("Task deleted"));
+    assert!(
+        restored.text.contains("Second task") && !restored.text.contains("Action item deleted")
+    );
     assert!(autofocus_target(&restored.text).contains(&format!(r#"id="action-check-{second}""#)));
     assert!(
         restored.text.contains(
@@ -385,9 +392,9 @@ async fn delete_notice_survives_redirect_undo_restores_only_latest_and_dismiss_c
     assert!(deleted.text.contains(">Undo</button>"));
     assert!(autofocus_target(&deleted.text).starts_with("button "));
     assert!(
-        deleted
-            .text
-            .contains(r#"hx-swap-oob="textContent:#action-items-announcement">Task deleted."#)
+        deleted.text.contains(
+            r#"hx-swap-oob="textContent:#action-items-announcement">Action item deleted."#
+        )
     );
     client.cookie = Some(format!("{session}; {}", deleted.cookie()));
     let dismissed = client
@@ -463,7 +470,12 @@ async fn merge_keeps_oldest_text_and_source_unions_assignees_and_requires_all_do
     let client = Client::changed_admin(&state);
     let mode = client.get("/action-items?completed=1&merge=1").await;
     assert!(mode.text.contains("Select at least two action items"));
-    assert!(mode.text.contains("Cancel"));
+    assert!(mode.text.contains("Cancel to change filters."));
+    assert!(
+        mode.text
+            .contains(" inert>\n    <nav aria-label=\"Filter by assignee\"")
+    );
+    assert!(mode.text.find(">Merge selected<").unwrap() < mode.text.find(">Cancel<").unwrap());
     assert!(autofocus_target(&mode.text).contains(r#"name="ids""#));
     let path = "/todos/merge?completed=1&guild=g1";
     let bad = client
@@ -479,7 +491,7 @@ async fn merge_keeps_oldest_text_and_source_unions_assignees_and_requires_all_do
         bad.text.contains("role=\"alert\"")
             && bad
                 .text
-                .contains("Pick at least two action items to merge.")
+                .contains("Select at least two action items to merge.")
     );
     let merged = client
         .raw(
@@ -586,7 +598,7 @@ async fn action_item_writes_cannot_target_another_server_or_an_outdated_server_s
 }
 
 #[tokio::test]
-async fn distinguishes_no_server_no_open_tasks_and_no_action_items() {
+async fn distinguishes_no_server_no_open_action_items_and_no_action_items() {
     let no_server = state().await;
     let client = Client::changed_admin(&no_server);
     assert!(
@@ -599,20 +611,22 @@ async fn distinguishes_no_server_no_open_tasks_and_no_action_items() {
 
     let state = dashboard().await;
     let client = Client::changed_admin(&state);
-    assert!(
-        client
-            .get("/action-items")
-            .await
-            .text
-            .contains("No open tasks")
-    );
-    assert!(
-        client
-            .get("/action-items?completed=1")
-            .await
-            .text
-            .contains("No action items yet")
-    );
+    for path in ["/action-items", "/action-items?completed=1"] {
+        let page = client.get(path).await.text;
+        assert!(page.contains("No action items yet"));
+        assert!(!page.contains("Turn on Show completed"));
+    }
+
+    let meeting = action_meeting(&state, "g1", "Source");
+    seed_todos(&state, "g1", meeting, &[(None, "Review the draft")]);
+    let page = client.get("/action-items").await.text;
+    assert!(page.contains(">1 open</p>"));
+    assert!(!page.contains("across 0 people"));
+
+    completed(&state, todo_id(&state, "g1", "Review the draft"));
+    let page = client.get("/action-items").await.text;
+    assert!(page.contains("No open action items"));
+    assert!(page.contains("Turn on Show completed"));
 }
 
 #[tokio::test]

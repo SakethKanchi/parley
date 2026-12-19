@@ -7,7 +7,7 @@ use axum::{
     routing::get,
 };
 use setup::javascript::js_trim;
-use store::{SEARCH_HIGHLIGHT_MARKERS, SearchHit};
+use store::{SEARCH_HIGHLIGHT_MARKERS, SEARCH_LIMIT, SearchHit};
 
 use crate::{AppState, Result, meetings::search_transcripts};
 
@@ -34,6 +34,7 @@ struct SearchPage {
     query: String,
     groups: Vec<MeetingMatches>,
     count: usize,
+    capped: bool,
     error: Option<&'static str>,
     invalid: bool,
 }
@@ -73,6 +74,7 @@ async fn search(
         query,
         groups: Vec::new(),
         count: 0,
+        capped: false,
         error: None,
         invalid: false,
     };
@@ -88,12 +90,13 @@ async fn search(
                 .chars()
                 .any(|c| !c.is_ascii() || c.is_ascii_alphanumeric());
         if page.invalid {
-            page.error = Some("Enter a word or number to search the transcript.");
+            page.error = Some("Enter a word or number to search this server’s transcripts.");
         } else {
             match search_transcripts(&state, guild.id.clone(), page.query.clone(), true).await {
                 Ok(hits) => {
+                    page.count = hits.len();
+                    page.capped = page.count >= SEARCH_LIMIT;
                     page.groups = group_hits(hits, &page.shell.clock);
-                    page.count = page.groups.iter().map(|group| group.lines.len()).sum();
                 }
                 Err(error) => {
                     status = error.status;

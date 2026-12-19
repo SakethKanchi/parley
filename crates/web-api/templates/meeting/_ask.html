@@ -1,4 +1,5 @@
-<section id="ask" class="group scroll-mt-16" aria-labelledby="ask-heading">
+{% import "ui.html" as ui %}
+<section id="ask" class="group scroll-mt-16 border-t border-border pt-6" aria-labelledby="ask-heading">
   <h2 id="ask-heading" class="mb-3 section-title">Ask</h2>
   <form method="post" action="/meetings/{{ id }}/ask#ask" hx-post="/meetings/{{ id }}/ask" hx-config="timeout:0" hx-target="#ask-answer" hx-indicator="#ask" hx-sync="#ask:drop" hx-disable="#ask button" class="flex items-center gap-2">
     <input type="hidden" name="tab" value="{{ tab }}">
@@ -6,10 +7,10 @@
     <input id="ask-question" name="question" class="input min-w-0 flex-1" placeholder="Ask about this meeting" value="{{ feedback.ask.question }}" required>
     <button type="submit" class="btn btn-primary" aria-label="Ask about this meeting">Ask</button>
   </form>
-  <form method="post" action="/meetings/{{ id }}/ask#ask" hx-post="/meetings/{{ id }}/ask" hx-config="timeout:0" hx-target="#ask-answer" hx-indicator="#ask" hx-sync="#ask:drop" hx-disable="#ask button" class="mt-2 flex flex-col items-start">
+  <form method="post" action="/meetings/{{ id }}/ask#ask" hx-post="/meetings/{{ id }}/ask" hx-config="timeout:0" hx-target="#ask-answer" hx-indicator="#ask" hx-sync="#ask:drop" hx-disable="#ask button" class="mt-2 flex flex-wrap items-start gap-1.5">
     <input type="hidden" name="tab" value="{{ tab }}">
     {% for question in ["What was decided?", "Who owns what?", "Summarize in 3 bullets"] %}
-    <button type="submit" class="min-h-7 cursor-pointer text-left text-secondary hover:text-accent" name="suggestion" value="{{ question }}">{{ question }}</button>
+    <button type="submit" {{ ui::filter_chip(false) }} name="suggestion" value="{{ question }}">{{ question }}</button>
     {% endfor %}
   </form>
   <p role="status" class="mt-2 hidden text-muted group-[.htmx-request]:block">Asking…</p>

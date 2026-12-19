@@ -12,7 +12,8 @@
   {% if view.show("commands") %}{% include "settings/_commands.html" %}{% endif %}
 {% else if view.section.guild_scoped() %}
   <section id="{{ view.section.slug() }}">
-    {% if view.config_error %}{{ controls::warning(crate::pages::settings::CONFIG_ERROR) }}
+    {% if !view.message(view.section.slug()).is_empty() %}{{ controls::feedback(view, view.section.slug()) }}
+    {% else if view.config_error %}{{ controls::warning(crate::pages::settings::CONFIG_ERROR) }}
     {% else %}{{ controls::warning(crate::pages::settings::NO_SERVER) }}{% endif %}
   </section>
 {% endif %}

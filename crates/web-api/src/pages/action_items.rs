@@ -90,6 +90,7 @@ pub(super) struct ItemsRequest {
 #[derive(Default)]
 pub(super) struct Feedback {
     pub(super) error: Option<Error>,
+    pub(super) error_item: Option<i64>,
     pub(super) draft: Option<String>,
     pub(super) selected: HashSet<i64>,
     pub(super) focus_item: Option<i64>,
@@ -343,6 +344,7 @@ struct ItemList {
     filters: Vec<PersonFilter>,
     open: usize,
     open_people: usize,
+    has_items: bool,
     undo: Option<i64>,
     options: Vec<AssigneeOption>,
 }
@@ -356,6 +358,7 @@ impl ItemList {
     ) -> Self {
         let current = query.person.as_deref();
         let completed = query.completed();
+        let has_items = !todos.is_empty();
         let mut people = HashMap::new();
         let mut open_people = 0;
         let mut unassigned = 0;
@@ -430,6 +433,7 @@ impl ItemList {
             filters,
             open,
             open_people,
+            has_items,
             undo,
             options,
         }
@@ -444,6 +448,16 @@ struct Panel {
 }
 
 impl Panel {
+    fn inline_error_item(&self) -> Option<i64> {
+        let id = self.feedback.error_item?;
+        self.data
+            .as_ref()?
+            .rows
+            .iter()
+            .any(|todo| todo.id == id)
+            .then_some(id)
+    }
+
     fn focus_item(&self, items: &ItemList) -> Option<i64> {
         let id = self.feedback.focus_item?;
         if items.rows.iter().any(|row| row.id == id) {

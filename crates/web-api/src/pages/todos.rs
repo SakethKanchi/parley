@@ -76,8 +76,9 @@ async fn done(
         let mut feedback = Feedback::default();
         let result = async {
             let guild = request.write_guild()?;
-            let Form(form) = form.map_err(|_| invalid_form())?;
             let id = parse_id(&id)?;
+            feedback.error_item = Some(id);
+            let Form(form) = form.map_err(|_| invalid_form())?;
             state
                 .db(move |db| {
                     scoped_item(db, &guild, id, false)?;
@@ -230,6 +231,7 @@ async fn change_item(
     let result = async {
         let guild = request.write_guild()?;
         let id = parse_id(&id)?;
+        feedback.error_item = Some(id);
         let RawForm(form) = form.map_err(|_| invalid_form())?;
         let fields = form_urlencoded::parse(&form);
         match action.as_str() {
@@ -240,6 +242,9 @@ async fn change_item(
                 feedback.draft = Some(task.clone());
                 state.db(move |db| {
                     scoped_item(db, &guild, id, false)?;
+                    if store::javascript::js_trim(&task).is_empty() {
+                        return Err(Error::bad("Action item text cannot be empty."));
+                    }
                     apply_patch(db, id, &TodoPatch { task: Some(task), ..TodoPatch::default() })?;
                     Ok(())
                 }).await?;
@@ -310,7 +315,7 @@ async fn merge(
             feedback.selected.insert(parse_id(&id)?);
         }
         if feedback.selected.len() < 2 {
-            return Err(Error::bad("Pick at least two action items to merge."));
+            return Err(Error::bad("Select at least two action items to merge."));
         }
         let mut ids: Vec<_> = feedback.selected.iter().copied().collect();
         ids.sort_unstable();

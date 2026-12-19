@@ -5,7 +5,14 @@
   <form {{ controls::form("delivery-settings", "delivery", "delivery") }} class="group">
     <input type="hidden" name="guild" value="{{ config.guild_id }}">
     {% call controls::row() %}
-      {{ controls::label("notes-channel", "Post notes to", "Choose a text channel, or use the meeting’s own channel.") }}
+      {% if view.channels.is_empty() %}
+      <div>
+        {{ controls::label("notes-channel", "Post notes to", "") }}
+        <p id="notes-channel-hint" class="text-muted">No text channels are listed. <a class="text-accent underline" href="/settings?section=connection">Open Connection</a> to check the bot.</p>
+      </div>
+      {% else %}
+        {{ controls::label("notes-channel", "Post notes to", "Choose a text channel, or use the meeting’s own channel.") }}
+      {% endif %}
       <select class="input" id="notes-channel" name="notesChannelId" aria-describedby="notes-channel-hint">
         <option value="">Meeting’s own channel</option>
         {% if let Some(current) = config.notes_channel_id.as_deref() %}
@@ -16,10 +23,7 @@
         {% endfor %}
       </select>
     {% endcall %}
-    <label class="flex cursor-pointer items-start justify-between gap-3 border-b border-border py-3">
-      <span><span class="block font-medium">Post notes in a thread</span><span class="mt-0.5 block text-muted">Keep notes for each meeting together in their own thread.</span></span>
-      <input type="checkbox" name="useThread" class="mt-0.5 size-4 shrink-0"{% if config.use_thread == Some(true) %} checked{% endif %}>
-    </label>
+    {{ controls::toggle_row("useThread", "Post notes in a thread", "Keep notes for each meeting together in their own thread.", config.use_thread == Some(true)) }}
     {{ controls::save("Save delivery") }}
   </form>
 </section>

@@ -1,33 +1,35 @@
 {% import "people.html" as people %}
 {% import "ui.html" as ui %}
 <section id="transcript" aria-label="Transcript" class="min-w-0">
-  <div id="transcript-feedback"></div>
+  <div id="transcript-feedback" class="mb-3 empty:hidden"></div>
   {% if total == 0 %}
-  <p class="text-secondary">No transcript is available for this meeting.</p>
+  {% call ui::empty("Transcript") %}
+  <p class="text-secondary">{% if pending %}The transcript appears when processing finishes.{% else %}No transcript is available for this meeting.{% endif %}</p>
+  {% endcall %}
   {% else %}
   <form method="get" action="/meetings/{{ id }}/transcript" hx-get="/meetings/{{ id }}/transcript" hx-target="#transcript" hx-swap="outerHTML" hx-replace-url="true" hx-sync="this:replace" class="group space-y-3 border-b border-border pb-4">
     <div class="flex flex-wrap items-center gap-x-3 gap-y-2">
       <label for="transcript-query" class="sr-only">Filter transcript</label>
       <input id="transcript-query" name="q" type="search" class="input min-w-0 flex-1" placeholder="Filter transcript…" value="{{ q }}">
-      <button class="btn" name="speaker" value="{{ speaker }}" type="submit">Filter</button>
+      <button id="transcript-filter" class="btn" name="speaker" value="{{ speaker }}" type="submit">Filter</button>
       <span role="status" class="ml-auto text-xs text-muted tabular-nums"><span class="group-[.htmx-request]:hidden">{% if lines.len() == total %}{{ total }}{% else %}{{ lines.len() }} of {{ total }}{% endif %} lines</span><span class="hidden group-[.htmx-request]:inline">Filtering…</span></span>
     </div>
     <div role="group" aria-label="Speakers" class="flex flex-wrap gap-1.5">
-      <button type="submit" name="speaker" value="" {{ ui::filter_chip(speaker.is_empty()) }}>All</button>
+      <button id="speaker-all" type="submit" name="speaker" value="" {{ ui::filter_chip(speaker.is_empty()) }}>All</button>
       {% for name in speakers %}
-      <button type="submit" name="speaker" value="{{ name }}" {{ ui::filter_chip(speaker.as_str() == *name) }}>{{ people::dot(name) }} <span class="min-w-0 text-left">{{ name }}</span></button>
+      <button id="speaker-{{ loop.index }}" type="submit" name="speaker" value="{{ name }}" {{ ui::filter_chip(speaker.as_str() == *name) }}>{{ people::dot(name) }} <span class="min-w-0 text-left">{{ name }}</span></button>
       {% endfor %}
     </div>
   </form>
   {% if lines.is_empty() %}
   <p class="py-4 text-secondary">No transcript lines match these filters.</p>
   {% else %}
-  <ol class="mt-2 divide-y divide-border text-[15px] leading-6">
+  <ol class="mt-2 divide-y divide-border text-lead">
     {% for line in lines %}
     {% let name = self::speaker_name(line) %}
     <li id="line-{{ line.id }}" class="grid scroll-mt-20 grid-cols-[3.75rem_minmax(0,1fr)] gap-2 rounded-control px-1 py-3 target:bg-hover target:outline-1 target:outline-accent sm:gap-4">
-      <a href="#line-{{ line.id }}" class="timecode self-start text-right text-[13px] leading-6 whitespace-nowrap"><span class="sr-only">Link to transcript line{% if line.content.start_ms.is_some() %} at {% endif %}</span>{% if line.content.start_ms.is_some() %}{{ self::line_time(line) }}{% else %}<span aria-hidden="true">—</span>{% endif %}</a>
-      <p class="wrap-break-word"><span class="mr-2 inline-flex items-center gap-1.5 align-baseline font-label text-[16px] font-semibold">{{ people::dot(name) }}{{ name }}</span><span class="text-secondary">{{ line.content.text.as_deref().unwrap_or_default() }}</span></p>
+      <a href="#line-{{ line.id }}" class="timecode self-start text-right text-meta leading-6 whitespace-nowrap"><span class="sr-only">Link to transcript line{% if line.content.start_ms.is_some() %} at {% endif %}</span>{% if line.content.start_ms.is_some() %}{{ self::line_time(line) }}{% else %}<span aria-hidden="true">—</span>{% endif %}</a>
+      <p class="wrap-break-word"><span class="speaker mr-2 inline-flex items-center gap-1.5 align-baseline">{{ people::dot(name) }}{{ name }}</span><span class="text-secondary">{{ line.content.text.as_deref().unwrap_or_default() }}</span></p>
     </li>
     {% endfor %}
   </ol>

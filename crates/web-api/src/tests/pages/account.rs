@@ -236,8 +236,8 @@ async fn admin_can_add_change_role_reset_and_confirm_delete() {
     let path = format!("/account/users/{}", reader.id);
     let client = Client::new(&state).member(&state, reader.id);
     for (role, is_admin, message) in [
-        ("member", false, "Administrator access removed."),
-        ("admin", true, "Administrator access granted."),
+        ("member", false, "Admin access removed."),
+        ("admin", true, "Admin access granted."),
     ] {
         let response = hx_form(&admin, &format!("{path}/role"), &[("role", role)]).await;
         assert_eq!(response.status, 200);

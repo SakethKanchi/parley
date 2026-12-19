@@ -4,10 +4,7 @@
   {{ controls::feedback(view, "recording") }}
   <form {{ controls::form("recording-settings", "recording", "recording") }} class="group">
     <input type="hidden" name="guild" value="{{ config.guild_id }}">
-    <label class="flex cursor-pointer items-start justify-between gap-3 border-b border-border py-3">
-      <span><span class="block font-medium">Auto-join voice</span><span class="mt-0.5 block text-muted">Start recording when two or more people are in a voice channel.</span></span>
-      <input type="checkbox" name="autoJoin" class="mt-0.5 size-4 shrink-0"{% if config.auto_join == Some(true) %} checked{% endif %}>
-    </label>
+    {{ controls::toggle_row("autoJoin", "Auto-join voice", "Start recording when two or more people are in a voice channel.", config.auto_join == Some(true)) }}
     {{ controls::save("Save recording") }}
   </form>
 </section>

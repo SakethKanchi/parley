@@ -62,10 +62,18 @@ struct View {
 #[derive(Clone, Copy, Default, Deserialize, PartialEq)]
 #[serde(rename_all = "lowercase")]
 enum Manage {
-    #[default]
-    None,
     Merge,
     Delete,
+    #[default]
+    #[serde(other)]
+    None,
+}
+
+fn manages_panel(headers: &HeaderMap) -> bool {
+    is_htmx(headers)
+        && headers
+            .get("hx-target")
+            .is_some_and(|target| target == "div#meeting-tools")
 }
 
 impl View {
@@ -120,27 +128,30 @@ async fn transcript(
         Err(error) => return transcript_error(shell, query_error(error), &headers),
     };
     view.transcript = true;
-    if is_htmx(&headers) && !view.poll {
+    if is_htmx(&headers) && !view.poll && !manages_panel(&headers) {
         let loaded = async {
             let id = meeting_id(&id)?;
-            let lines = state
+            let (meeting, lines) = state
                 .db(move |db| {
-                    if db.get_meeting(id)?.is_none() {
-                        return Err(Error::missing("meeting not found"));
-                    }
-                    Ok(db.list_utterances(id)?)
+                    let meeting = db
+                        .get_meeting(id)?
+                        .ok_or_else(|| Error::missing("meeting not found"))?;
+                    Ok((meeting, db.list_utterances(id)?))
                 })
                 .await?;
-            render(Transcript::new(id, &view, &lines))
+            let pending =
+                lines.is_empty() && content_pending(&reader_status(&state, &meeting, &shell.clock));
+            render(Transcript::new(id, &view, &lines, pending))
         }
         .await;
         let mut response = match loaded {
             Ok(response) => response,
             Err(error) => transcript_error(shell, error, &headers)?,
         };
-        response
-            .headers_mut()
-            .append(header::VARY, "HX-Request".parse().expect("header value"));
+        response.headers_mut().append(
+            header::VARY,
+            HeaderValue::from_static("HX-Request, HX-Target"),
+        );
         return Ok(response);
     }
     let mut response = display(
@@ -152,9 +163,10 @@ async fn transcript(
         &headers,
     )
     .await?;
-    response
-        .headers_mut()
-        .append(header::VARY, "HX-Request".parse().expect("header value"));
+    response.headers_mut().append(
+        header::VARY,
+        HeaderValue::from_static("HX-Request, HX-Target"),
+    );
     Ok(response)
 }
 
@@ -264,7 +276,10 @@ struct MeetingPage<'a> {
     date: String,
     length: String,
     status: MeetingStatus,
+    pending: bool,
     can_manage: bool,
+    focus_manage: bool,
+    focus_cancel: Manage,
     retry_label: &'static str,
     retry_failure: Option<&'static str>,
     document: Document<'a>,
@@ -288,6 +303,10 @@ fn reader_status(state: &AppState, meeting: &Meeting, clock: &Clock) -> MeetingS
         live,
         meetings::is_reprocessing(state, meeting.id),
     )
+}
+
+fn content_pending(status: &MeetingStatus) -> bool {
+    status.active || status.label == "Processing"
 }
 
 async fn display(
@@ -335,7 +354,21 @@ async fn display(
     };
     let meeting = &detail.meeting;
     let status = reader_status(state, meeting, &shell.clock);
+    let pending = content_pending(&status);
     let can_manage = shell.user.is_admin && !status.active && !meeting.is_active();
+    let focus_manage = manages_panel(headers);
+    let focus_cancel = if focus_manage && view.manage == Manage::None {
+        match headers
+            .get("hx-source")
+            .and_then(|value| value.to_str().ok())
+        {
+            Some("a#cancel-merge") => Manage::Merge,
+            Some("a#cancel-delete") => Manage::Delete,
+            _ => Manage::None,
+        }
+    } else {
+        Manage::None
+    };
     if let Some(guild) = meeting.guild_id.as_deref() {
         shell.select_guild(guild, state);
     }
@@ -374,7 +407,7 @@ async fn display(
             .map_or(StatusCode::OK, |err| err.status);
         let transcript = view
             .transcript
-            .then(|| Transcript::new(meeting.id, &view, &detail.utterances));
+            .then(|| Transcript::new(meeting.id, &view, &detail.utterances, pending));
         let document = Document::new(&detail, !view.transcript);
         let response = render(MeetingPage {
             shell,
@@ -386,7 +419,10 @@ async fn display(
             date,
             length,
             status,
+            pending,
             can_manage,
+            focus_manage,
+            focus_cancel,
             retry_label: match detail.retry.action {
                 pipeline::RetryAction::Retranscribe => "Retry transcription",
                 _ => "Retry summary",
@@ -434,7 +470,14 @@ pub(super) fn inline_error(error: Error) -> Result<Response> {
 
 fn page_error(shell: Shell, error: Error, headers: &HeaderMap) -> Result<Response> {
     if is_htmx(headers) {
-        return inline_error(error);
+        let mut response = inline_error(error)?;
+        if manages_panel(headers) {
+            let headers = response.headers_mut();
+            headers.insert("hx-retarget", HeaderValue::from_static("#meeting-feedback"));
+            headers.insert("hx-reswap", HeaderValue::from_static("innerHTML"));
+            headers.insert("hx-reselect", HeaderValue::from_static(".alert"));
+        }
+        return Ok(response);
     }
     let status = error.status;
     let message = error_message(&error);
@@ -670,6 +713,7 @@ struct AskAnswer {
     question: String,
     result: Option<String>,
     error: Option<Error>,
+    focus: bool,
 }
 
 async fn ask(
@@ -694,15 +738,20 @@ async fn ask(
         Err(error) if error.status == StatusCode::NOT_FOUND => {
             return page_error(shell, error, &headers);
         }
+        Err(error) if error.message() == "question required" => {
+            (None, Some(Error::bad("Type a question first.")))
+        }
         Err(error) => (None, Some(error)),
     };
     let status = error.as_ref().map_or(StatusCode::OK, |error| error.status);
+    let focus = is_htmx(&headers);
     let ask = AskAnswer {
         question,
         result,
         error,
+        focus,
     };
-    let response = if is_htmx(&headers) {
+    let response = if focus {
         render(ask)?
     } else {
         let view = View {
@@ -1130,10 +1179,11 @@ struct Transcript<'a> {
     speakers: BTreeSet<&'a str>,
     total: usize,
     lines: Vec<&'a Utterance>,
+    pending: bool,
 }
 
 impl<'a> Transcript<'a> {
-    fn new(id: i64, view: &View, lines: &'a [Utterance]) -> Self {
+    fn new(id: i64, view: &View, lines: &'a [Utterance], pending: bool) -> Self {
         let q = view.q.trim();
         let folded = q.to_lowercase();
         let speakers = lines.iter().map(speaker_name).collect();
@@ -1158,6 +1208,7 @@ impl<'a> Transcript<'a> {
             speakers,
             total: lines.len(),
             lines: filtered,
+            pending,
         }
     }
 }

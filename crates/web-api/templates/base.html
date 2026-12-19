@@ -15,27 +15,37 @@
 {% if shell.guild().is_some() %}<script src="{{ crate::pages::asset("hx-sse.min.js") }}" defer></script>{% endif %}
 <title>{% block title %}{% endblock %} · Parley</title>
 </head>
-<body class="min-h-dvh text-[14px] leading-5">
+<body class="min-h-dvh text-sm">
 {% if let Some(guild) = shell.guild() %}
 <div hidden hx-sse:connect="/live/stream?guild={{ guild.id }}" hx-sse:close="signed-out" hx-swap="none"></div>
 {% endif %}
-<a href="#main" class="sr-only rounded-control bg-accent px-3 py-1.5 text-on-accent focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50">Skip to content</a>
+<a href="#main" class="sr-only rounded-control bg-accent text-on-accent focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:px-3 focus:py-1.5 focus:outline-text">Skip to content</a>
 <div class="dashboard-layout grid min-h-dvh w-full grid-rows-[auto_1fr]">
   <header class="sticky top-0 z-20 flex min-h-13 items-center justify-between gap-3 border-b border-border bg-bg px-4 py-2 sm:px-8">
     <button id="dashboard-menu-button" type="button" popovertarget="dashboard-menu" aria-controls="dashboard-menu" class="btn">
       {% call icons::svg("size-4") %}<path d="M4 6h16M4 12h16M4 18h16"/>{% endcall %} Menu
     </button>
     <div class="dashboard-crumb min-w-0 py-1 font-medium text-text">{% block crumb %}{% endblock %}</div>
+    {#- The Search page has its own field; a second, empty one would compete with it. -#}
+    {%- if shell.path != "/search" %}
     <form action="/search" method="get" role="search" aria-label="Global transcript search" class="relative flex min-w-0 flex-1 items-center md:max-w-72">
       {{ icons::search("pointer-events-none absolute left-3 size-4 text-muted") }}
       <input type="search" name="q" aria-label="Search transcripts" placeholder="Search transcripts…" enterkeyhint="search" class="input pr-3 pl-9">
     </form>
+    {%- endif %}
   </header>
   <aside id="dashboard-menu" popover="auto" aria-label="Workspace" class="dashboard-menu bg-rail px-3 py-4 text-text">
     <div class="flex flex-col gap-6">
       <div class="flex flex-col gap-3">
         <span class="px-2.5">{{ icons::wordmark() }}</span>
         {%- if let Some(guild) = shell.guild() %}
+        {%- if shell.guilds.len() == 1 %}
+        <div class="flex min-h-10 w-full items-center gap-2.5 rounded-control border border-border bg-surface px-2.5">
+          <span aria-hidden="true" class="flex size-6 shrink-0 items-center justify-center rounded-mark bg-secondary font-label text-sm font-semibold text-on-accent">{{ shell.initial() }}</span>
+          <span class="sr-only">Discord server: </span>
+          <span class="truncate font-medium">{{ guild.name }}</span>
+        </div>
+        {%- else %}
         <button type="button" popovertarget="guild-menu" aria-controls="guild-menu" class="flex min-h-10 w-full items-center justify-between gap-2 rounded-control border border-border bg-surface px-2.5 text-left [anchor-name:--guild-switcher] hover:border-control hover:bg-hover">
           <span class="flex min-w-0 items-center gap-2.5">
             <span aria-hidden="true" class="flex size-6 shrink-0 items-center justify-center rounded-mark bg-accent font-label text-sm font-semibold text-on-accent">{{ shell.initial() }}</span>
@@ -53,6 +63,7 @@
           </form>
           {%- endfor %}
         </div>
+        {%- endif %}
         {%- else %}
         <p class="px-2.5 text-muted">No Discord server yet</p>
         {%- endif %}

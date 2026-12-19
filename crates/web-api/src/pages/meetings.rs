@@ -21,12 +21,13 @@ use super::{
     Clock, Shell, duration,
     format::{meeting_title, named_meeting_title, parse_utc},
     is_htmx,
+    live::ordered_sessions,
     meeting::inline_error,
     offset, render,
 };
 use crate::{
     AppState, Error, Result,
-    meetings::{LiveSession, live_sessions, recent_meetings},
+    meetings::{LiveSession, recent_meetings},
 };
 
 const STALE_PROCESSING_MS: i64 = 60 * 60 * 1_000;
@@ -92,6 +93,7 @@ struct MeetingsPage<'a> {
     shell: Shell,
     data: Option<MeetingsData>,
     next: &'a str,
+    stop_error: Option<&'a str>,
 }
 
 #[derive(Default)]
@@ -116,16 +118,6 @@ struct DayGroup {
 struct Recording {
     session: LiveSession,
     elapsed: String,
-}
-
-impl Recording {
-    fn attendees(&self) -> impl Iterator<Item = &str> {
-        self.session
-            .attendees
-            .iter()
-            .filter_map(|attendee| attendee.display_name.as_deref())
-            .filter(|name| !name.trim().is_empty())
-    }
 }
 
 struct MeetingRow {
@@ -166,7 +158,16 @@ async fn meetings(
             "Could not read the channel filter.",
         )),
         (Ok(Query(filter)), Some(guild)) => {
-            load(&state, &shell, &guild.id, filter.channel.as_deref()).await
+            load(
+                &state,
+                &shell,
+                &guild.id,
+                filter
+                    .channel
+                    .as_deref()
+                    .filter(|channel| !channel.is_empty()),
+            )
+            .await
         }
         (_, None) => Ok(MeetingsData::default()),
     };
@@ -194,8 +195,30 @@ async fn meetings(
         shell,
         data,
         next: uri.path_and_query().map_or("/", |uri| uri.as_str()),
+        stop_error: None,
     })?;
     Ok((status, response).into_response())
+}
+
+pub(super) async fn render_stop_error(
+    state: &AppState,
+    mut shell: Shell,
+    next: &str,
+    channel: Option<&str>,
+    error: &Error,
+) -> Result<Response> {
+    "/".clone_into(&mut shell.path);
+    let data = match shell.guild() {
+        Some(guild) => load(state, &shell, &guild.id, channel).await.ok(),
+        None => None,
+    };
+    let response = render(MeetingsPage {
+        shell,
+        data,
+        next,
+        stop_error: Some(error.message()),
+    })?;
+    Ok((error.status, response).into_response())
 }
 
 async fn load(
@@ -204,7 +227,7 @@ async fn load(
     guild: &str,
     filter: Option<&str>,
 ) -> Result<MeetingsData> {
-    let sessions = live_sessions(state, guild).await?;
+    let sessions = ordered_sessions(state, guild).await?;
     let mut rows = recent_meetings(state, guild.to_owned(), None).await?;
     let filters = channel_filters(&rows, &sessions, filter);
 

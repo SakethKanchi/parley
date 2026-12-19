@@ -29,6 +29,7 @@ async fn settings_require_admin_for_page_and_all_actions() {
     let page = viewer.get("/settings").await;
     assert_eq!(page.status, 403);
     assert!(page.text.contains("Administrator access required"));
+    assert!(page.text.contains("Ask a server admin for access."));
     assert!(!page.text.contains("Edit credentials"));
     assert!(!viewer.get("/").await.text.contains("href=\"/settings\""));
     assert_eq!(viewer.get("/settings/models/gemini").await.status, 403);
@@ -119,6 +120,121 @@ async fn settings_manages_custom_commands_and_redeploys_them() {
         .await
         .status,
         404
+    );
+}
+
+#[tokio::test]
+async fn settings_reopens_the_submitted_command_editor_with_unsaved_fields() {
+    let state = dashboard().await;
+    let admin = Client::changed_admin(&state);
+    let saved = submit(
+        &admin,
+        "commands",
+        "guild=g1&action=create&name=standup&description=Stored+description&kind=prompt&prompt=Stored+prompt&context=none",
+    )
+    .await;
+    assert_eq!(saved.status, 200);
+    let command = state.store.list_custom_commands("g1").unwrap().remove(0);
+
+    let duplicate = submit(
+        &admin,
+        "commands",
+        "guild=g1&action=create&name=standup&description=Unsaved+description&kind=prompt&prompt=Unsaved%0Aprompt&context=meeting&privateReply=on",
+    )
+    .await;
+    assert_eq!(duplicate.status, 400);
+    assert!(duplicate.text.contains("already exists"));
+    let (before, new_form) = duplicate.text.split_once("id=\"command-new\"").unwrap();
+    assert!(before.rsplit_once("<details").unwrap().1.contains(" open>"));
+    assert!(new_form.contains("value=\"Unsaved description\""));
+    assert!(new_form.contains("Unsaved\nprompt</textarea>"));
+    assert!(new_form.contains("name=\"privateReply\" class=\"mt-0.5 size-4 shrink-0\" checked"));
+
+    let id = command.id;
+    let invalid = admin
+        .form(
+            "/settings/commands",
+            &format!("guild=g1&action=update&id={id}&name=standup&description=Edited+description&kind=webhook&webhookUrl=http%3A%2F%2Fexample.com%2Fhook&context=action_items"),
+        )
+        .await;
+    assert_eq!(invalid.status, 400);
+    assert!(invalid.text.contains("Use an https:// URL."));
+    let editor = format!("id=\"command-{id}\"");
+    let (before, edit_form) = invalid.text.split_once(&editor).unwrap();
+    assert!(before.rsplit_once("<details").unwrap().1.contains(" open>"));
+    assert!(edit_form.contains("value=\"Edited description\""));
+    assert!(edit_form.contains("value=\"http://example.com/hook\""));
+    assert!(edit_form.contains("value=\"webhook\" selected"));
+    assert!(edit_form.contains("value=\"action_items\" selected"));
+    assert_eq!(
+        state.store.get_custom_command("g1", id).unwrap(),
+        Some(command)
+    );
+}
+
+#[tokio::test]
+async fn settings_reopens_the_saved_command_when_discord_rejects_deployment() {
+    let mut state = dashboard().await;
+    state.bot = Some(Arc::new(FailingBot {
+        request_error: true,
+    }));
+    let admin = Client::changed_admin(&state);
+    let failed = submit(
+        &admin,
+        "commands",
+        "guild=g1&action=create&name=standup&description=List+blockers&kind=prompt&prompt=Focus+on+new+blockers&context=meeting",
+    )
+    .await;
+    assert_eq!(failed.status, 502);
+    assert!(
+        failed
+            .text
+            .contains("Saved, but Discord did not take the new command list.")
+    );
+    let saved = state.store.list_custom_commands("g1").unwrap();
+    assert_eq!(saved.len(), 1);
+    let editor = format!("id=\"command-{}\"", saved[0].id);
+    let (before, form) = failed.text.split_once(&editor).unwrap();
+    assert!(before.rsplit_once("<details").unwrap().1.contains(" open>"));
+    assert!(form.contains("name=\"action\" value=\"update\""));
+    assert!(form.contains("Focus on new blockers</textarea>"));
+}
+
+#[tokio::test]
+async fn settings_explains_when_the_primary_notes_provider_is_not_configured() {
+    let state = dashboard().await;
+    let admin = Client::changed_admin(&state);
+    let notes = admin.get("/settings?section=notes").await;
+    assert!(notes.text.contains("Gemini is not configured."));
+    assert!(notes.text.contains(">API keys</a>"));
+    let fallback = notes.text.split_once("id=\"fallback-provider\"").unwrap().1;
+    assert!(
+        fallback
+            .split_once("</select>")
+            .unwrap()
+            .0
+            .split_once("value=\"openai\"")
+            .unwrap()
+            .1
+            .split_once('>')
+            .unwrap()
+            .0
+            .contains("disabled hidden")
+    );
+    let invalid = submit(&admin, "notes", "guild=g1&fallbackProvider=openai").await;
+    assert_eq!(invalid.status, 400);
+    assert!(invalid.text.contains("Cannot use openai as fallback"));
+
+    let commands = admin.get("/settings?section=commands").await;
+    assert!(commands.text.contains("Gemini is not configured."));
+    assert!(commands.text.contains("disabled>Build with AI</button>"));
+    provider(&state, "g1", "ollama");
+    let commands = admin.get("/settings?section=commands").await;
+    assert!(!commands.text.contains("is not configured."));
+    assert!(
+        commands
+            .text
+            .contains("class=\"btn btn-primary\">Build with AI</button>")
     );
 }
 
@@ -400,6 +516,11 @@ async fn settings_saves_each_guild_section_and_keeps_other_servers_unchanged() {
     .await;
     assert_eq!(notes.status, 200);
     assert!(notes.text.contains("Notes settings saved."));
+    assert!(
+        notes
+            .text
+            .contains("tabindex=\"-1\" hx-on:load=\"this.focus()\">Notes settings saved.")
+    );
     assert!(!notes.text.contains("id=\"recording\""));
     assert_eq!(
         submit(
@@ -471,6 +592,11 @@ async fn settings_saves_each_guild_section_and_keeps_other_servers_unchanged() {
     assert_eq!(other.auto_join, Some(true));
 
     assert_eq!(submit(&admin, "recording", "guild=g2").await.status, 400);
+    let prompt = admin.get("/settings?section=notes").await;
+    let (before, _) = prompt.text.split_once("value=\"restore\"").unwrap();
+    let disclosure = before.rsplit_once("<details").unwrap().1;
+    assert!(disclosure.contains("Replace the saved custom prompt with Parley’s default?"));
+    assert!(!disclosure.split_once('>').unwrap().0.ends_with(" open"));
     assert_eq!(
         submit(&admin, "notes", "guild=g1&action=restore")
             .await
@@ -501,6 +627,8 @@ async fn settings_preserves_a_configured_channel_when_the_bot_cannot_list_it() {
     let admin = Client::changed_admin(&state);
     let page = admin.get("/settings?section=delivery").await;
     assert!(page.text.contains("Current channel (not listed)"));
+    assert!(page.text.contains("No text channels are listed."));
+    assert!(page.text.contains(">Open Connection</a>"));
     assert!(
         page.text
             .contains("value=\"123\" selected>Current channel (not listed)")
@@ -542,7 +670,11 @@ async fn settings_reports_shared_validation_errors_inline() {
         let response = submit(&admin, section, body).await;
         assert_eq!(response.status, 400, "{section}");
         assert!(
-            response.text.contains("role=\"alert\"") && response.text.contains(error),
+            response.text.contains("role=\"alert\"")
+                && response
+                    .text
+                    .contains("tabindex=\"-1\" hx-on:load=\"this.focus()\"")
+                && response.text.contains(error),
             "{section}"
         );
     }
@@ -686,14 +818,15 @@ async fn settings_manages_local_models_and_polls_until_downloaded() {
     assert!(
         before
             .text
-            .contains("The local service starts when you download or pick a model.")
+            .contains("Start the local transcription service to see which models are on disk.")
     );
     assert!(
         before
             .text
             .contains("Use this model: Moonshine Tiny (English)")
     );
-    assert!(before.text.contains("Remove Moonshine Tiny (English)"));
+    assert!(!before.text.contains("Remove Moonshine Tiny (English)"));
+    assert!(before.text.contains("Download Moonshine Tiny (English)"));
     assert!(!before.text.contains("Status unavailable"));
     assert!(!before.text.contains("hx-trigger=\"every 1s\""));
     assert_eq!(list_calls.load(Ordering::Relaxed), 0);
@@ -717,11 +850,20 @@ async fn settings_manages_local_models_and_polls_until_downloaded() {
     assert!(poll.text.contains("hx-trigger=\"every 1s\""));
     assert!(poll.text.contains("Downloading"));
     assert!(poll.text.contains("50%"));
+    let before_progress = poll.text.split_once("<p>Downloading").unwrap().0;
+    assert!(
+        !before_progress
+            .rsplit_once("<div")
+            .unwrap()
+            .1
+            .contains("role=\"status\"")
+    );
     assert_eq!(*sidecar.0.lock().unwrap(), ["start", "stop", "start"]);
 
     download.store(2, Ordering::Relaxed);
     let poll = admin.raw("GET", path, None, &[HX]).await;
-    assert!(poll.text.contains("Downloaded"));
+    assert!(poll.text.contains("role=\"status\">Downloaded"));
+    assert!(poll.text.contains("Remove Moonshine Tiny (English)"));
     assert!(poll.text.contains("Use this model"));
     assert!(!poll.text.contains("hx-trigger=\"every 1s\""));
     sidecar.stop().await.unwrap();
@@ -754,7 +896,11 @@ async fn settings_manages_local_models_and_polls_until_downloaded() {
 
     download.store(3, Ordering::Relaxed);
     let failed = admin.raw("GET", path, None, &[HX]).await;
-    assert!(failed.text.contains("Failed: Download interrupted."));
+    assert!(
+        failed
+            .text
+            .contains("role=\"status\">Failed: Download interrupted.")
+    );
     assert!(!failed.text.contains("hx-trigger=\"every 1s\""));
 }
 
@@ -908,7 +1054,16 @@ async fn settings_pulls_ollama_models_and_refreshes_the_catalog() {
             .expect("Ollama pull did not reach the expected state")
         }
     };
-    assert!(wait_for("30%").await.text.contains("Downloading"));
+    let progress = wait_for("30%").await;
+    assert!(progress.text.contains("Downloading"));
+    let before_progress = progress.text.split_once("<p>Downloading").unwrap().0;
+    assert!(
+        !before_progress
+            .rsplit_once("<div")
+            .unwrap()
+            .1
+            .contains("role=\"status\"")
+    );
     complete.notify_one();
     let finished = wait_for("Pull complete").await;
     assert!(!finished.text.contains("hx-trigger=\"every 1s\""));
@@ -950,9 +1105,15 @@ async fn settings_controls_bot_and_sidecar_and_reports_unmanaged_services() {
         let bot = submit(&admin, "bot", &button).await;
         assert_eq!(bot.status, 200);
         assert!(bot.text.contains(bot_status));
+        assert!(!bot.text.contains("value=\"start\" class=\"btn\">Start"));
+        assert!(bot.text.contains("value=\"stop\" class=\"btn\">Stop"));
         let sidecar = submit(&admin, "sidecar", &button).await;
         assert_eq!(sidecar.status, 200);
         assert!(sidecar.text.contains(sidecar_status));
+        assert_eq!(
+            sidecar.text.contains("value=\"restart\">Restart"),
+            sidecar_status == "Running"
+        );
     }
     assert_eq!(*sidecar.0.lock().unwrap(), ["start", "restart", "stop"]);
 
@@ -976,7 +1137,7 @@ async fn settings_reports_service_action_success_after_a_plain_form_post() {
 
     for (service, section, name) in [
         ("bot", "connection", "Bot"),
-        ("sidecar", "transcription", "Sidecar"),
+        ("sidecar", "transcription", "Local transcription service"),
     ] {
         for action in ["start", "restart", "stop"] {
             let post = admin
@@ -1045,7 +1206,7 @@ impl BotControl for FailingBot {
     }
 
     async fn deploy_commands(&self, _: &str) -> Result<(), String> {
-        Ok(())
+        Err("Discord rejected the new command list".into())
     }
 
     async fn deliver(

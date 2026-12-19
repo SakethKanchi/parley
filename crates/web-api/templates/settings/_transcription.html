@@ -2,7 +2,8 @@
 <section id="transcription" aria-labelledby="transcription-title">
   {{ controls::heading("transcription", "Transcription", "Choose how Parley turns spoken audio into text.") }}
   {{ controls::feedback(view, "transcription") }}
-  {% if let Some(provider) = view.stage("transcription") %}
+  {% let stage = view.stage("transcription") %}
+  {% if let Some(provider) = stage %}
     {{ controls::staged_key(config, "transcription", provider, "sttProvider") }}
   {% endif %}
   {% let mode = config.stt_provider.as_deref().unwrap_or("sidecar") %}
@@ -12,7 +13,12 @@
       {{ controls::label("stt-provider", "Mode", "Transcribe locally or send audio to an OpenAI-compatible endpoint.") }}
       <select class="input" id="stt-provider" name="sttProvider" aria-describedby="stt-provider-hint">
         {% for item in view.sys.stt_providers %}
-        <option value="{{ item.provider }}" data-label="{{ item.label }}"{% if mode == item.provider %} selected{% endif %}>{{ item.label }}{% if !item.ok %} (not configured){% endif %}</option>
+        {% if item.provider == "sidecar" %}
+        <option value="sidecar"{% if mode == "sidecar" %} selected{% endif %}>Local transcription service</option>
+        {% else %}
+        {% let unconfigured = "OpenAI (cloud, not configured)" %}
+        <option value="{{ item.provider }}" data-label="{{ item.label }}" data-unavailable-label="{{ unconfigured }}"{% if mode == item.provider %} selected{% endif %}>{% if item.ok %}{{ item.label }}{% else %}{{ unconfigured }}{% endif %}</option>
+        {% endif %}
         {% endfor %}
       </select>
     {% endcall %}
@@ -34,7 +40,7 @@
       </div>
       {% endif %}
     {% endfor %}
-    {{ controls::save("Save transcription") }}
+    {{ controls::save("Save transcription", stage.is_none()) }}
   </form>
   {% if view.show_sidecar(config) %}
     {% let status = view.sidecar_state() %}
@@ -47,13 +53,13 @@
         {% else if view.sidecar_idle() %}
           <p class="mt-1 text-muted">Starts for model downloads and transcription, then stops when idle.</p>
         {% endif %}
-        {% if status == "Running" && view.sidecar_device() == "CPU" %}{{ controls::warning("Running on CPU. Longer meetings can take more time to transcribe.") }}{% endif %}
-        {% if view.sidecar_has_error() %}{{ controls::warning("Check the transcription service logs for details.") }}{% endif %}
+        {% if status == "Running" && view.sidecar_device() == "CPU" %}<p class="mt-1 text-muted">Running on CPU. Longer meetings can take more time to transcribe.</p>{% endif %}
+        {% if view.sidecar_has_error() %}{{ controls::warning("Check the local transcription service logs for details.") }}{% endif %}
       </div>
       {% if view.sidecar_managed() %}
       <form {{ controls::form("sidecar-actions", "sidecar", "transcription") }} class="group flex flex-wrap items-center gap-2">
         {% if status != "Running" && status != "Starting…" %}<button class="btn" type="submit" name="action" value="start">Start</button>{% endif %}
-        <button class="btn" type="submit" name="action" value="restart">Restart</button>
+        {% if status == "Running" %}<button class="btn" type="submit" name="action" value="restart">Restart</button>{% endif %}
         {% if status == "Running" || status == "Starting…" %}<button class="btn" type="submit" name="action" value="stop">Stop</button>{% endif %}
         {{ controls::pending("Working…") }}
       </form>

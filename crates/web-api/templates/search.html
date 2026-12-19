@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% import "icons.html" as icons %}
 {% import "people.html" as people %}
+{% import "ui.html" as ui %}
 {% block title %}Search{% endblock %}
 {% block content %}
 <h1 id="search-title" class="page-title">Search</h1>
@@ -15,24 +16,22 @@
           {{ icons::search("pointer-events-none absolute left-3 size-4 text-muted") }}
           <label for="transcript-query" class="sr-only">Search this server’s transcripts</label>
           <input type="search" id="transcript-query" name="q" value="{{ query }}" placeholder="Search words or phrases…"
-            class="input h-12 pl-10 text-[16px]" enterkeyhint="search" spellcheck="false"
+            class="input pl-10" enterkeyhint="search" spellcheck="false"
             {% if invalid %}aria-invalid="true" aria-describedby="search-error"{% endif %}>
         </div>
-        <button class="btn btn-primary h-12" type="submit">Search</button>
+        <button class="btn btn-primary" type="submit">Search</button>
       </form>
     </search>
 
     {% if let Some(message) = error %}
-      <p id="search-error" role="alert" class="mt-5 flex items-start gap-2">
-        {{ icons::warning("size-4 shrink-0") }} {{ message }}
-      </p>
+      <div class="mt-3">{{ ui::alert(message, id = "search-error") }}</div>
     {% else if query.is_empty() %}
       <p class="mt-5 text-secondary">Enter a word or phrase to search this server’s transcripts.</p>
     {% else %}
-      <p class="mt-3 text-right text-muted tabular-nums">{% if count == 50 %}Showing {% endif %}{{ count }} {% if count == 1 %}result{% else %}results{% endif %}</p>
       {% if groups.is_empty() %}
-        <p class="mt-4 text-secondary">No matching transcript lines. Try one distinctive word or a shorter phrase.</p>
+        <p class="mt-4 text-secondary">No matching transcript lines. Try a shorter phrase.</p>
       {% else %}
+        <p class="mt-3 text-right text-meta text-muted tabular-nums">{% if capped %}Showing the first {{ count }} results. Add a word to narrow them.{% else %}{{ count }} {% if count == 1 %}result{% else %}results{% endif %}{% endif %}</p>
         <div class="mt-4 space-y-5">
           {% for group in groups %}
             <section class="panel overflow-hidden">
@@ -45,10 +44,10 @@
               <ul role="list" class="divide-y divide-border">
                 {% for line in group.lines %}
                   <li>
-                    <a href="/meetings/{{ group.id }}/transcript#line-{{ line.id }}" class="group/line grid grid-cols-[3.75rem_minmax(0,1fr)] gap-3 px-4 py-3 hover:bg-hover">
-                      <span class="text-right text-[13px] leading-6 text-muted tabular-nums group-hover/line:text-accent">{% if let Some(time) = line.timestamp %}<span class="sr-only">Transcript at </span>{{ time }}{% endif %}</span>
-                      <span class="min-w-0 leading-6 [overflow-wrap:anywhere]">
-                        <span class="mr-2 inline-flex items-center gap-1.5 align-baseline font-label text-[16px] font-semibold">{{ people::dot(line.speaker) }}{{ line.speaker }}</span>
+                    <a href="/meetings/{{ group.id }}/transcript#line-{{ line.id }}" class="group/line grid grid-cols-[3.75rem_minmax(0,1fr)] gap-3 px-4 py-3 hover:bg-hover focus-visible:bg-hover focus-visible:-outline-offset-2">
+                      <span class="pt-0.5 text-right text-meta text-muted tabular-nums group-hover/line:text-accent">{% if let Some(time) = line.timestamp %}<span class="sr-only">Transcript at </span>{{ time }}{% endif %}</span>
+                      <span class="min-w-0 text-lead [overflow-wrap:anywhere]">
+                        <span class="speaker mr-2 inline-flex items-center gap-1.5 align-baseline">{{ people::dot(line.speaker) }}{{ line.speaker }}</span>
                         <span class="text-secondary">
                         {%- for (marked, text) in line.parts() -%}
                           {%- if marked -%}<mark class="rounded-mark bg-accent/25 px-0.5 text-text">{{ text }}</mark>{%- else -%}{{ text }}{%- endif -%}

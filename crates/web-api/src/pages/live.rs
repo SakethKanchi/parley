@@ -16,13 +16,16 @@ use axum::{
 use futures_util::stream;
 
 use super::{
-    Clock, Shell, duration, format::parse_utc, htmx_current_url, is_htmx, local_path, render,
+    Clock, Shell, duration, format::parse_utc, htmx_current_url, is_htmx, local_path,
+    meeting::Admin, meetings::render_stop_error, render,
 };
 use crate::{
     AppState, Error, Result,
     auth::SessionUser,
     meetings::{LiveSession, is_recording, live_sessions, retrying, stop_recording},
 };
+
+const STREAM_ID: &str = "dashboard";
 
 const POLL_INTERVAL: Duration = if cfg!(test) {
     Duration::from_millis(20)
@@ -66,6 +69,17 @@ impl View {
     }
 }
 
+pub(super) async fn ordered_sessions(state: &AppState, guild: &str) -> Result<Vec<LiveSession>> {
+    let mut sessions = live_sessions(state, guild).await?;
+    sessions.sort_unstable_by_key(|session| session.meeting.meeting_id);
+    for session in &mut sessions {
+        session
+            .attendees
+            .sort_unstable_by(|a, b| (&a.display_name, &a.id).cmp(&(&b.display_name, &b.id)));
+    }
+    Ok(sessions)
+}
+
 #[derive(Default, PartialEq)]
 struct Snapshot {
     recording: bool,
@@ -86,13 +100,7 @@ impl Snapshot {
                 ..Self::default()
             });
         }
-        let mut sessions = live_sessions(state, guild).await?;
-        sessions.sort_unstable_by_key(|session| session.meeting.meeting_id);
-        for session in &mut sessions {
-            session
-                .attendees
-                .sort_unstable_by(|a, b| (&a.display_name, &a.id).cmp(&(&b.display_name, &b.id)));
-        }
+        let sessions = ordered_sessions(state, guild).await?;
         let mut snapshot = Self {
             recording: sessions.iter().any(LiveSession::is_recording),
             sessions,
@@ -208,6 +216,7 @@ struct Update<'a> {
     next: &'a str,
     channel: Option<&'a str>,
     view: View,
+    can_stop: bool,
     stopped: bool,
     error: Option<&'a str>,
 }
@@ -230,30 +239,11 @@ impl Update<'_> {
 
 async fn stop(
     State(state): State<AppState>,
-    shell: Shell,
+    Admin(mut shell): Admin,
     headers: HeaderMap,
     Form(form): Form<Stop>,
 ) -> Result<Response> {
     let next = local_path(&form.next);
-    let stale = shell.guild().is_none_or(|guild| guild.id != form.guild);
-    let halted = if stale {
-        Err(Error::new(
-            StatusCode::FORBIDDEN,
-            "This page is for another server. Reload to continue.",
-        ))
-    } else {
-        stop_recording(&state, &form.guild, &form.channel).await
-    };
-    if !is_htmx(&headers) {
-        return match halted {
-            Ok(()) => Ok(Redirect::to(next).into_response()),
-            Err(error) => {
-                let mut response = render_page(&state, shell, Some(error.message())).await?;
-                *response.status_mut() = error.status;
-                Ok(response)
-            }
-        };
-    }
     let path_query = next.split_once('#').map_or(next, |(path, _)| path);
     let (path, query) = path_query
         .split_once('?')
@@ -268,6 +258,29 @@ async fn stop(
     } else {
         None
     };
+    let stale = shell.guild().is_none_or(|guild| guild.id != form.guild);
+    let halted = if stale {
+        Err(Error::new(
+            StatusCode::FORBIDDEN,
+            "This page is for another server. Reload to continue.",
+        ))
+    } else {
+        stop_recording(&state, &form.guild, &form.channel).await
+    };
+    if !is_htmx(&headers) {
+        return match halted {
+            Ok(()) => Ok(Redirect::to(next).into_response()),
+            Err(error) if view == View::Meetings => {
+                render_stop_error(&state, shell, path_query, channel.as_deref(), &error).await
+            }
+            Err(error) => {
+                "/live".clone_into(&mut shell.path);
+                let mut response = render_page(&state, shell, Some(error.message())).await?;
+                *response.status_mut() = error.status;
+                Ok(response)
+            }
+        };
+    }
     let snapshot = if halted.is_ok() {
         Snapshot::load(&state, Some(&form.guild), view).await.ok()
     } else {
@@ -280,11 +293,18 @@ async fn stop(
         next,
         channel: channel.as_deref(),
         view,
+        can_stop: true,
         stopped: halted.is_ok(),
         error: halted.as_ref().err().map(|error| error.message()),
     })?;
     if stale {
         *response.status_mut() = StatusCode::FORBIDDEN;
+    }
+    if halted.is_ok() {
+        response.headers_mut().insert(
+            "hx-retarget",
+            header::HeaderValue::from_static("#live-stop-feedback"),
+        );
     }
     Ok(response)
 }
@@ -292,6 +312,7 @@ async fn stop(
 fn recording_channel(query: Option<&str>) -> Option<Cow<'_, str>> {
     url::form_urlencoded::parse(query?.as_bytes())
         .find_map(|(key, value)| (key == "channel").then_some(value))
+        .filter(|channel| !channel.is_empty())
 }
 
 #[derive(serde::Deserialize)]
@@ -309,6 +330,8 @@ struct SubscriptionState {
     view: View,
     interval: tokio::time::Interval,
     previous: Option<Snapshot>,
+    can_stop: bool,
+    resumed: bool,
     refresh: bool,
     signed_out: bool,
 }
@@ -325,19 +348,20 @@ impl SubscriptionState {
             self.interval.tick().await;
             // Check even when the snapshot is unchanged so idle tabs also stop reconnecting.
             let token = self.token.clone();
-            if !self
+            let Some(can_stop) = self
                 .app
                 .db(move |db| {
                     Ok(db
                         .get_session_user(&token)?
-                        .is_some_and(|user| !user.must_change_password))
+                        .filter(|user| !user.must_change_password)
+                        .map(|user| user.is_admin))
                 })
                 .await
                 .ok()?
-            {
+            else {
                 self.signed_out = true;
                 return Some(Event::default().event("signed-out"));
-            }
+            };
             let snapshot = match Snapshot::load(&self.app, self.guild.as_deref(), self.view).await {
                 Ok(snapshot) => snapshot,
                 Err(_) if self.view == View::Live => Snapshot {
@@ -347,7 +371,9 @@ impl SubscriptionState {
                 Err(_) => continue,
             };
             let previous = self.previous.as_ref();
-            if previous == Some(&snapshot) {
+            let role_changed = self.can_stop != can_stop;
+            self.can_stop = can_stop;
+            if previous == Some(&snapshot) && !role_changed {
                 continue;
             }
             let dot_changed =
@@ -355,19 +381,24 @@ impl SubscriptionState {
             let content_changed = match self.view {
                 View::Sidebar => false,
                 View::Live => true,
-                View::Meetings => previous.is_none_or(|previous| {
-                    let channel = self.channel.as_deref();
-                    !previous
-                        .recordings_in(channel)
-                        .eq(snapshot.recordings_in(channel))
-                }),
+                View::Meetings => {
+                    role_changed
+                        || previous.is_none_or(|previous| {
+                            let channel = self.channel.as_deref();
+                            !previous
+                                .recordings_in(channel)
+                                .eq(snapshot.recordings_in(channel))
+                        })
+                }
             };
-            // Reconcile on connect as well: processing may have finished while the tab was away.
+            // A resumed stream may have missed processing changes while it was disconnected.
             let refresh = self.view == View::Meetings
-                && previous.is_none_or(|previous| {
-                    previous.retrying != snapshot.retrying
-                        || !previous.phases().eq(snapshot.phases())
-                });
+                && (std::mem::take(&mut self.resumed)
+                    || role_changed
+                    || previous.is_some_and(|previous| {
+                        previous.retrying != snapshot.retrying
+                            || !previous.phases().eq(snapshot.phases())
+                    }));
             if !dot_changed && !content_changed && !refresh {
                 self.previous = Some(snapshot);
                 continue;
@@ -381,13 +412,14 @@ impl SubscriptionState {
                     next: &self.next,
                     channel: self.channel.as_deref(),
                     view: self.view,
+                    can_stop,
                     stopped: false,
                     error: None,
                 }
                 .render()
                 .ok()?;
                 self.refresh = refresh;
-                Event::default().data(fragment)
+                Event::default().id(STREAM_ID).data(fragment)
             } else {
                 refresh_event()
             };
@@ -454,6 +486,10 @@ async fn subscribe(
         view,
         interval,
         previous: None,
+        can_stop: user.is_admin,
+        resumed: headers
+            .get("last-event-id")
+            .is_some_and(|id| id == STREAM_ID),
         refresh: false,
         signed_out: false,
     };

@@ -82,6 +82,7 @@ async fn search_groups_matching_lines_in_the_selected_server() {
         .await;
     assert_eq!(res.status, 200);
     assert!(res.text.contains("3 results"));
+    assert!(!res.text.contains("Showing the first"));
     assert!(res.text.contains(r#"value="orbital sensor""#));
     assert_eq!(res.text.matches("Launch briefing").count(), 1);
     assert_eq!(res.text.matches("Lab review").count(), 1);
@@ -176,7 +177,10 @@ async fn search_limits_to_the_first_fifty_lines_in_meeting_order() {
     let res = Client::changed_admin(&state).get("/search?q=sensor").await;
     assert_eq!(res.status, 200);
     assert!(res.text.contains("<title>Search · Parley</title>"));
-    assert!(res.text.contains("Showing 50 results"));
+    assert!(
+        res.text
+            .contains("Showing the first 50 results. Add a word to narrow them.")
+    );
     assert_eq!(res.text.matches(">sensor</mark>").count(), 50);
     assert!(!res.text.contains("reading-49."));
     let mut previous = res.text.find("reading-00.").unwrap();
@@ -216,7 +220,7 @@ async fn search_shows_empty_and_no_server_states() {
     }
     let res = client.get("/search?q=nonexistent").await;
     assert_eq!(res.status, 200);
-    assert!(res.text.contains("0 results"));
+    assert!(!res.text.contains("0 results"));
     assert!(res.text.contains("No matching transcript lines"));
 
     let state = super::state().await;

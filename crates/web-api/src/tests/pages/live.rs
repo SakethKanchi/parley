@@ -116,7 +116,7 @@ async fn sidebar_dot_only_appears_while_selected_server_is_recording() {
 }
 
 #[tokio::test]
-async fn member_can_stop_with_htmx_or_redirect_and_cannot_stop_another_server() {
+async fn only_admins_can_stop_with_htmx_or_redirect_and_cannot_stop_another_server() {
     let mut state = dashboard().await;
     let bot = Arc::new(FakeBot {
         sessions: Mutex::new(vec![
@@ -128,14 +128,26 @@ async fn member_can_stop_with_htmx_or_redirect_and_cannot_stop_another_server() 
     });
     state.bot = Some(bot.clone());
     let id = member(&state, "reader", &PASSWORD, false);
-    let client = Client::new(&state).member(&state, id);
-    assert!(
-        client
-            .get("/live")
-            .await
-            .text
-            .contains("Stop and post notes")
-    );
+    let reader = Client::new(&state).member(&state, id);
+    let page = reader.get("/live").await.text;
+    assert!(page.contains("#standup"));
+    assert!(!page.contains("Stop recording"));
+    let mut stream = subscribe(&reader, "/live").await;
+    let fragment = next_event(&mut stream).await;
+    assert!(fragment.contains("#standup"));
+    assert!(!fragment.contains("Stop recording"));
+    let mut stream = subscribe(&reader, "/").await;
+    let fragment = next_event(&mut stream).await;
+    assert!(fragment.contains("#standup"));
+    assert!(!fragment.contains("Stop recording"));
+    let refused = reader
+        .form("/live/stop", "guild=g1&channel=c1&next=/live")
+        .await;
+    assert_eq!(refused.status, 403);
+    assert_eq!(bot.live_meetings().len(), 3);
+
+    let client = Client::changed_admin(&state);
+    assert!(client.get("/live").await.text.contains("Stop recording"));
     assert_eq!(
         client
             .form("/live/stop", "guild=g2&channel=c3")
@@ -176,6 +188,17 @@ async fn stop_errors_are_inline_with_and_without_htmx() {
     assert!(disconnected.text.contains(r#"role="alert""#));
     assert!(
         disconnected
+            .text
+            .contains("Live recording is not managed by this server.")
+    );
+    let meetings = client
+        .form("/live/stop", "guild=g1&channel=c1&next=/%3Fchannel%3Dc1")
+        .await;
+    assert_eq!(meetings.status, 400);
+    assert!(meetings.text.contains("<title>Meetings · Parley</title>"));
+    assert!(meetings.text.contains(r#"hx-get="/?channel=c1""#));
+    assert!(
+        meetings
             .text
             .contains("Live recording is not managed by this server.")
     );
@@ -220,13 +243,24 @@ async fn subscribe(client: &Client, from: &str) -> Body {
 }
 
 async fn subscribe_to(client: &Client, from: &str, stream: &str) -> Body {
-    let req = Request::builder()
+    subscribe_with_event_id(client, from, stream, None).await
+}
+
+async fn subscribe_with_event_id(
+    client: &Client,
+    from: &str,
+    stream: &str,
+    last_id: Option<&str>,
+) -> Body {
+    let mut req = Request::builder()
         .uri(stream)
         .header(header::HOST, "test.local")
         .header(header::COOKIE, client.cookie.as_ref().unwrap())
-        .header("hx-current-url", format!("http://test.local{from}"))
-        .body(Body::empty())
-        .unwrap();
+        .header("hx-current-url", format!("http://test.local{from}"));
+    if let Some(last_id) = last_id {
+        req = req.header("last-event-id", last_id);
+    }
+    let req = req.body(Body::empty()).unwrap();
     let res = client.app.clone().oneshot(req).await.unwrap();
     assert_eq!(res.status(), 200);
     assert_eq!(res.headers()[header::CONTENT_TYPE], "text/event-stream");
@@ -272,6 +306,34 @@ async fn revoked_session_closes_an_idle_stream_with_signed_out_event() {
     .unwrap();
     assert!(end.is_none());
     assert_eq!(client.get("/live/stream").await.status, 401);
+}
+
+#[tokio::test]
+async fn an_open_live_stream_removes_stop_when_admin_access_changes() {
+    let mut state = dashboard().await;
+    state.bot = Some(Arc::new(FakeBot {
+        sessions: Mutex::new(vec![live_session(1, "g1", "c1", "standup", "recording")]),
+        ..Default::default()
+    }));
+    let id = member(&state, "recording-admin", &PASSWORD, true);
+    let client = Client::new(&state).member(&state, id);
+    let mut body = subscribe(&client, "/live").await;
+    let initial = next_event(&mut body).await;
+    assert!(initial.contains("Stop recording"));
+
+    state
+        .store
+        .update_user(
+            id,
+            store::UserPatch {
+                is_admin: Some(false),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    let update = next_event(&mut body).await;
+    assert!(update.contains("#standup"));
+    assert!(!update.contains("Stop recording"));
 }
 
 #[tokio::test]
@@ -364,11 +426,13 @@ async fn meetings_recording_updates_keep_the_channel_filter() {
     let page = client.get(path).await;
     assert!(page.text.contains("wanted room"));
     let mut body = subscribe(&client, path).await;
-    assert!(next_event(&mut body).await.contains("wanted room"));
+    let initial = next_event(&mut body).await;
+    assert!(initial.contains("wanted room") && initial.contains("id: dashboard\n"));
     assert!(
-        next_event(&mut body)
+        tokio::time::timeout(Duration::from_millis(60), event(&mut body))
             .await
-            .contains("event: meetings-refresh")
+            .is_err(),
+        "a new stream should not reload the history"
     );
 
     bot.sessions
@@ -413,11 +477,6 @@ async fn dashboard_retry_lifecycle_refreshes_meetings_without_bot_phases() {
     let client = Client::changed_admin(&state);
     let mut body = subscribe(&client, "/").await;
     assert!(next_event(&mut body).await.contains("#meeting-recordings"));
-    assert!(
-        next_event(&mut body)
-            .await
-            .contains("event: meetings-refresh")
-    );
 
     state.retrying.lock().unwrap().insert(id);
     assert!(
@@ -455,7 +514,7 @@ async fn processing_completion_refreshes_filtered_meetings_history() {
     assert!(before.contains(">Processing<"));
     assert!(before.contains(r#"hx-trigger="meetings-refresh from:body""#));
     assert!(before.contains(r#"hx-get="/?channel=c1""#));
-    let mut body = subscribe(&client, path).await;
+    let mut body = subscribe_with_event_id(&client, path, "/live/stream", Some("dashboard")).await;
     assert!(
         next_event(&mut body)
             .await

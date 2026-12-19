@@ -1,6 +1,6 @@
 {% import "live/_controls.html" as controls %}
-{% import "people.html" as people %}
 {% import "meetings/_recording.html" as recording_row %}
+{% import "ui.html" as ui %}
 
 {% if let Some(recording) = recording %}
 <span hx-swap-oob="innerHTML:#sidebar-live-dot">{{ controls::dot(recording) }}</span>
@@ -14,13 +14,13 @@
 <div hx-swap-oob="innerMorph:#meeting-recordings">
   {% for session in self.meeting_recordings() %}
     {% let elapsed = crate::pages::offset(clock.elapsed_ms(session.meeting.started_at)) %}
-    {{ recording_row::row(session.meeting, session.attendee_names(), session.attendee_names().take(4), elapsed, next) }}
+    {{ recording_row::row(session, elapsed, next, can_stop) }}
   {% endfor %}
 </div>
 {% endif %}
 {% endif %}
 {% if let Some(message) = error %}
-  {{ controls::error(message) }}
+  {{ ui::alert(message, focus = true) }}
 {% else if stopped %}
-  <p role="status" class="mt-4 text-secondary">Recording stopped. Parley will post the notes when they’re ready.</p>
+  {{ ui::status("Recording stopped. Parley will post the notes when they’re ready.", focus = true) }}
 {% endif %}

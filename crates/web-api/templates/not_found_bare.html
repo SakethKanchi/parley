@@ -1,5 +1,6 @@
 {% extends "bare.html" %}
+{% import "not_found/_content.html" as not_found %}
 {% block title %}Page not found{% endblock %}
 {% block content %}
-{% include "not_found/_content.html" %}
+{{ not_found::content("Page not found", "/login", "Sign in", path) }}
 {% endblock %}

@@ -113,6 +113,13 @@ struct Feedback {
     draft_request: String,
     /// A command the AI built from `draft_request`, shown for review and not yet saved.
     draft: Option<CommandSpec>,
+    command_edit: Option<CommandEdit>,
+}
+
+struct CommandEdit {
+    /// Zero is the new-command form. A saved command reopens its own editor.
+    id: i64,
+    spec: CommandSpec,
 }
 
 struct View {
@@ -138,7 +145,7 @@ impl View {
         state: &AppState,
         shell: &Shell,
         section: Section,
-        feedback: Feedback,
+        mut feedback: Feedback,
     ) -> Result<Self> {
         let mut cfg = None;
         let mut config_error = false;
@@ -150,6 +157,11 @@ impl View {
         {
             let (store, guild) = (state.store.clone(), guild.id.clone());
             commands = pipeline_task(move || Ok(store.list_custom_commands(&guild)?)).await?;
+            if let Some(edit) = feedback.command_edit.as_mut()
+                && !commands.iter().any(|command| command.id == edit.id)
+            {
+                edit.id = 0;
+            }
         }
         if section.guild_scoped()
             && let Some(guild) = shell.guild()
@@ -207,6 +219,23 @@ impl View {
 
     fn show(&self, slug: &str) -> bool {
         self.section.slug() == slug
+    }
+
+    fn command_edit(&self, id: impl std::borrow::Borrow<i64>) -> Option<&CommandSpec> {
+        self.feedback
+            .command_edit
+            .as_ref()
+            .filter(|edit| edit.id == *id.borrow())
+            .map(|edit| &edit.spec)
+    }
+
+    fn unconfigured_notes_provider(&self, config: &GuildConfig) -> Option<&'static str> {
+        let primary = config.summarizer_provider.as_deref().unwrap_or("gemini");
+        self.sys
+            .providers
+            .iter()
+            .find(|entry| entry.provider == primary && !entry.ok)
+            .map(|entry| entry.provider)
     }
 
     /// The starting values of the "Add command" form.
@@ -558,7 +587,10 @@ async fn apply(
                 system::control_sidecar(state, &action)
                     .await
                     .map_err(|error| {
-                        service_error(error, "Sidecar action failed. Check the service logs.")
+                        service_error(
+                            error,
+                            "Local transcription service action failed. Check the service logs.",
+                        )
                     })?;
             }
             return Ok(notice);
@@ -597,7 +629,10 @@ async fn apply(
                         return Err(Error::bad("Keep the description to 1000 characters."));
                     }
                     feedback.draft = Some(draft_command(state, &guild, request).await?);
-                    return Ok((section.slug(), ""));
+                    return Ok((
+                        section.slug(),
+                        "Command preview ready. Review it before adding it to Discord.",
+                    ));
                 }
                 "secret" | "remove-secret" => {
                     let secret = if action == "secret" {
@@ -622,11 +657,15 @@ async fn apply(
                         .then(|| command_id(&form))
                         .transpose()?;
                     let mut spec = command_spec(&mut form)?;
+                    feedback.command_edit = Some(CommandEdit {
+                        id: id.unwrap_or_default(),
+                        spec: spec.clone(),
+                    });
                     validate_custom_command(&mut spec).map_err(Error::bad)?;
                     let (store, guild) = (state.store.clone(), guild.clone());
-                    pipeline_task(move || {
+                    let saved_id = pipeline_task(move || {
                         match id {
-                            Some(id) => store.update_custom_command(&guild, id, &spec),
+                            Some(id) => store.update_custom_command(&guild, id, &spec).map(|()| id),
                             None if store.list_custom_commands(&guild)?.len()
                                 >= MAX_CUSTOM_COMMANDS =>
                             {
@@ -634,11 +673,13 @@ async fn apply(
                                     "A server can have at most {MAX_CUSTOM_COMMANDS} custom commands."
                                 )));
                             }
-                            None => store.create_custom_command(&guild, &spec).map(drop),
+                            None => store.create_custom_command(&guild, &spec),
                         }
                         .map_err(command_error)
                     })
                     .await?;
+                    // If Discord rejects the deployment, the command is already in the store.
+                    feedback.command_edit.as_mut().unwrap().id = saved_id;
                     if id.is_some() {
                         "Command saved."
                     } else {
@@ -665,6 +706,7 @@ async fn apply(
                     )
                 })?;
             }
+            feedback.command_edit = None;
             return Ok((section.slug(), message));
         }
         "updates" => {
@@ -883,9 +925,18 @@ fn service_feedback(path: &str, action: &str) -> Option<(&'static str, &'static 
         ("bot", "start") => ("bot-start", "Bot start requested."),
         ("bot", "restart") => ("bot-restart", "Bot restart requested."),
         ("bot", "stop") => ("bot-stop", "Bot stop requested."),
-        ("sidecar", "start") => ("sidecar-start", "Sidecar start requested."),
-        ("sidecar", "restart") => ("sidecar-restart", "Sidecar restart requested."),
-        ("sidecar", "stop") => ("sidecar-stop", "Sidecar stop requested."),
+        ("sidecar", "start") => (
+            "sidecar-start",
+            "Local transcription service start requested.",
+        ),
+        ("sidecar", "restart") => (
+            "sidecar-restart",
+            "Local transcription service restart requested.",
+        ),
+        ("sidecar", "stop") => (
+            "sidecar-stop",
+            "Local transcription service stop requested.",
+        ),
         ("updates", "check") => ("updates-check", "Checked GitHub for a new release."),
         _ => return None,
     })

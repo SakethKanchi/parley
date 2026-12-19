@@ -116,6 +116,7 @@ const meetings = [
       ['RespawnRita', 'QA caught the input lag regression before it shipped, good catch.'],
       ['ByteBard', 'We should keep the nightly perf budget gate, it paid off.'],
       ['PixelPaladin', 'Agreed. Let us make the perf gate a hard CI check.'],
+      ['LootGoblin', 'I can help document the new budget thresholds.'],
     ],
     notes: {
       title: 'Sprint retro after the demo weekend',
@@ -244,11 +245,26 @@ for (const m of meetings) {
   const endedAt = tsFor(m.daysAgo, m.startHour, m.minutes);
   const { lastInsertRowid: id } = insertMeeting.run(GUILD, 'c_' + m.channel, m.channel, startedAt, endedAt);
   for (const h of m.attendees) insertAttendee.run(id, cast[h].id, cast[h].name);
-  let t = 1500;
-  for (const [h, text] of m.beats) {
-    const dur = 2200 + text.length * 45;
-    insertUtterance.run(id, cast[h].id, cast[h].name, t, t + dur, text);
-    t += dur + 700;
+  const tracks = new Map(m.talk.map(([h, ms]) => [h, {
+    ms,
+    beats: m.beats.filter(([speaker]) => speaker === h).length,
+  }]));
+  const span = m.minutes * 60_000;
+  const spoken = m.talk.reduce((sum, [, ms]) => sum + ms, 0);
+  // Distribute time between beats; negative spacing represents overlapping voices.
+  const spacing = (span - spoken) / Math.max(1, m.beats.length - 1);
+  let elapsed = 0;
+  for (const [index, [h, text]] of m.beats.entries()) {
+    const track = tracks.get(h);
+    const duration = Math.round(track.ms / track.beats);
+    const start = elapsed + Math.round(index * spacing);
+    insertUtterance.run(id, cast[h].id, cast[h].name, start, start + duration, text);
+    elapsed += duration;
+    track.ms -= duration;
+    track.beats -= 1;
+  }
+  for (const [speaker, { ms }] of tracks) {
+    if (ms !== 0) throw new Error(`Talk time has no utterance for ${speaker} in ${m.channel}`);
   }
   const tt = talktime(m.talk.map(([h, ms]) => ({ name: cast[h].name, ms })));
   insertSummary.run(id, JSON.stringify(m.notes), JSON.stringify(tt), endedAt);

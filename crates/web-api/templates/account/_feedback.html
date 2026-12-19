@@ -1,4 +1,4 @@
 {% import "icons.html" as icons %}
 {% macro pending(message) %}<span role="status" class="hidden text-muted group-[.htmx-request]:inline">{{ message }}</span>{% endmacro %}
 {% macro success(message, focus) %}<p class="text-secondary group-[.htmx-request]:hidden"{% if focus %} tabindex="-1" hx-on:load="this.focus()"{% endif %}>{{ message }}</p>{% endmacro %}
-{% macro error(message, id, focus) %}<p id="{{ id }}" role="alert" class="flex items-start gap-2"{% if focus %} tabindex="-1" hx-on:load="this.focus()"{% endif %}>{{ icons::warning("size-4 shrink-0") }}<span>{{ message }}</span></p>{% endmacro %}
+{% macro error(message, id, focus) %}<p id="{{ id }}" role="alert" class="alert"{% if focus %} tabindex="-1" hx-on:load="this.focus()"{% endif %}>{{ icons::warning("size-4 shrink-0") }}<span>{{ message }}</span></p>{% endmacro %}

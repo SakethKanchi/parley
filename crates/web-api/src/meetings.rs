@@ -929,9 +929,12 @@ pub(crate) async fn ask_recording(
             if question.is_empty() {
                 return Err(Error::bad("question required"));
             }
+            let utterances = db.list_utterances(id)?;
+            if utterances.is_empty() {
+                return Err(Error::bad("No transcript is available for this meeting."));
+            }
             let cfg = config(db, &meeting)?;
-            let transcript = db
-                .list_utterances(id)?
+            let transcript = utterances
                 .iter()
                 .map(|u| {
                     format!(

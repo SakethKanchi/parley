@@ -92,6 +92,9 @@ impl Utterance {
     }
 }
 
+/// Maximum number of transcript lines returned per search.
+pub const SEARCH_LIMIT: usize = 50;
+
 /// Start and end markers in search hits returned with highlights.
 pub const SEARCH_HIGHLIGHT_MARKERS: [char; 2] = ['\u{e000}', '\u{e001}'];
 
@@ -399,8 +402,9 @@ impl Store {
     ) -> Result<Vec<SearchHit>> {
         let safe = format!("\"{}\"", keyword.replace('"', "\"\""));
         let [start, end] = SEARCH_HIGHLIGHT_MARKERS.map(u32::from);
-        let highlighted_params = params![guild_id, safe, start, end];
-        let plain_params = params![guild_id, safe];
+        let limit = SEARCH_LIMIT as i64;
+        let highlighted_params = params![guild_id, safe, start, end, limit];
+        let plain_params = params![guild_id, safe, limit];
         let (sql, bindings) = if highlight {
             // shortcut: omit highlights on marker collisions; use per-row delimiters if collisions become common.
             // Drive highlighting from the limited IDs; FTS needs MATCH again to locate the spans.
@@ -412,7 +416,7 @@ impl Store {
                     JOIN meetings m ON m.id = u.meeting_id
                     WHERE m.guild_id = ?1 AND utterances_fts MATCH ?2
                     ORDER BY meeting_day DESC, u.meeting_id DESC, u.start_ms, u.id
-                    LIMIT 50
+                    LIMIT ?5
                 )
                 SELECT u.id, u.meeting_id, u.user_id, u.display_name, u.start_ms, u.end_ms,
                     CASE
@@ -441,7 +445,7 @@ impl Store {
                 LEFT JOIN summaries s ON s.meeting_id = m.id
                 WHERE m.guild_id = ?1 AND utterances_fts MATCH ?2
                 ORDER BY u.meeting_id DESC
-                LIMIT 50",
+                LIMIT ?3",
                 plain_params,
             )
         };

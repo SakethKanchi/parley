@@ -1,6 +1,6 @@
 //! Meeting cadence, conversation volume, and participation for the selected server.
 
-use std::{cmp::Reverse, collections::HashMap};
+use std::collections::HashMap;
 
 use askama::Template;
 use axum::{Router, extract::State, http::StatusCode, response::Response, routing::get};
@@ -37,9 +37,9 @@ struct Analytics {
     tasks_open: i64,
     tasks_done_percent: i64,
     bars: [Day; 30],
+    recent_meetings: i64,
     people: Vec<Participant>,
     talk_leaders: usize,
-    word_leaders: Vec<usize>,
 }
 
 struct Day {
@@ -105,9 +105,7 @@ fn load_analytics(db: &Store, guild: &str, clock: &Clock) -> store::Result<Analy
     };
     let total_ms = metric(&stats.total_talk_ms);
     let (people, talk_leaders) = participation(db, guild, leaderboard, total_ms)?;
-    let mut word_leaders: Vec<_> = (0..people.len()).filter(|&i| people[i].words > 0).collect();
-    word_leaders.sort_by_key(|&i| Reverse(people[i].words));
-    word_leaders.truncate(8);
+    let bars = recent_days(clock, &counts);
 
     Ok(Analytics {
         total_meetings: stats.total_meetings,
@@ -118,10 +116,10 @@ fn load_analytics(db: &Store, guild: &str, clock: &Clock) -> store::Result<Analy
         tasks_total: stats.todos.total,
         tasks_open: stats.todos.open,
         tasks_done_percent: percent(stats.todos.done, stats.todos.total),
-        bars: recent_days(clock, &counts),
+        recent_meetings: bars.iter().map(|day| day.count).sum(),
+        bars,
         people,
         talk_leaders,
-        word_leaders,
     })
 }
 

@@ -1,4 +1,5 @@
 {% import "settings/_controls.html" as controls %}
+{% import "ui.html" as ui %}
 <section id="keys" aria-labelledby="keys-title"{% if !view.show("keys") %} hx-swap-oob="true"{% endif %}>
   {{ controls::heading("keys", "API keys", "Keys are stored in the Parley environment and never shown here.") }}
   {{ controls::feedback(view, "keys") }}
@@ -10,9 +11,9 @@
     {% let input_id = "key-value-" ~ provider %}
     <div class="border-b border-border py-3" data-provider-key="{{ provider }}" data-present="{{ present }}">
       <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
-        <p class="mr-auto flex items-center gap-3 font-medium">{{ name }} <span class="inline-flex items-center gap-1.5 text-[13px] font-normal {% if present %}text-secondary{% else %}text-muted{% endif %}"><span aria-hidden="true" class="size-2 rounded-full {% if present %}bg-accent{% else %}border border-control{% endif %}"></span>{% if present %}Key set{% else %}No key{% endif %}</span></p>
+        <p class="mr-auto flex items-center gap-3 font-medium">{{ name }} <span class="inline-flex items-center gap-1.5 text-meta font-normal {% if present %}text-secondary{% else %}text-muted{% endif %}">{{ ui::status_dot(present) }}{% if present %}Key set{% else %}No key{% endif %}</span></p>
         <details class="group min-w-0 open:w-full" name="key-editor">
-          <summary class="w-fit cursor-pointer rounded-mark px-2 py-1 font-medium hover:bg-hover">
+          <summary class="btn">
             <span class="group-open:hidden">{% if present %}Replace <span class="sr-only">{{ name }} API key</span>{% else %}Add key <span class="sr-only">for {{ name }}</span>{% endif %}</span>
             <span class="hidden group-open:inline">Cancel <span class="sr-only">editing the {{ name }} API key</span></span>
           </summary>
@@ -26,7 +27,7 @@
         </details>
         {% if present %}
         <details class="group min-w-0 open:w-full" name="key-editor">
-          <summary class="w-fit cursor-pointer rounded-mark px-2 py-1 font-medium hover:bg-hover">
+          <summary class="btn btn-danger">
             <span class="group-open:hidden">Remove <span class="sr-only">{{ name }} API key</span></span>
             <span class="hidden group-open:inline">Cancel <span class="sr-only">removing the {{ name }} API key</span></span>
           </summary>

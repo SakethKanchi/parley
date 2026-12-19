@@ -2,15 +2,17 @@
 {% import "icons.html" as icons %}
 {% import "live/_controls.html" as controls %}
 {% import "people.html" as people %}
+{% import "ui.html" as ui %}
 
 {% block title %}Live{% endblock %}
 {% block content %}
 <h1 class="page-title">Live</h1>
 {% if shell.guild().is_some() %}
-<p class="mt-1.5 text-secondary">Start a recording with <span class="font-medium text-text">/join</span> in Discord or join a voice channel with auto-join enabled.</p>
-<div id="live-stop-feedback" class="empty:hidden" aria-live="polite">{%- if let Some(message) = error -%}{{ controls::error(message) }}{%- endif -%}</div>
+<p class="mt-1.5 text-secondary">Start a recording with <span class="rounded-mark bg-hover px-1.5 py-0.5 font-medium text-text">/join</span> in Discord or join a voice channel with auto-join enabled.</p>
+<div id="live-stop-feedback" class="mt-4 empty:hidden">{%- if let Some(message) = error -%}{{ ui::alert(message) }}{%- endif -%}</div>
 <div id="live-lists">
   {% let clock = shell.clock %}
+  {% let can_stop = shell.user.is_admin %}
   {% include "live/_lists.html" %}
 </div>
 {% else %}

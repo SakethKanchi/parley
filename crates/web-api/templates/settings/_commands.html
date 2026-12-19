@@ -1,17 +1,21 @@
 {% import "settings/_controls.html" as controls %}
 {% import "settings/_command_form.html" as command_form %}
+{% import "ui.html" as ui %}
 <section id="commands" aria-labelledby="commands-title">
   {{ controls::heading("commands", "Commands", "Describe a slash command and this server's AI provider builds it. You review it before it reaches Discord.") }}
-  {{ controls::feedback(view, "commands") }}
+  {% let new_edit = view.command_edit(0) %}
+  {% if view.feedback.command_edit.is_none() && view.feedback.draft.is_none() %}{{ controls::feedback(view, "commands") }}{% endif %}
   {% if view.commands.len() < setup::commands::MAX_CUSTOM_COMMANDS %}
   <form {{ controls::form("command-draft", "commands", "commands") }} class="group border-b border-border py-4">
     <input type="hidden" name="guild" value="{{ config.guild_id }}">
     <input type="hidden" name="action" value="draft">
+    {% let unconfigured = view.unconfigured_notes_provider(config) %}
+    {% if let Some(provider) = unconfigured %}{{ controls::provider_warning(provider) }}{% endif %}
     <label class="field-label" for="command-request">Describe a command</label>
     <p id="command-request-hint" class="text-muted">Say what it does, what it reads, and who sees the answer.</p>
     <textarea class="input mt-2 min-h-24" id="command-request" name="request" maxlength="1000" required aria-describedby="command-request-hint" placeholder="/blockers lists everyone's blockers from the last standup, only visible to me">{{ view.feedback.draft_request }}</textarea>
     <div class="flex flex-wrap items-center gap-3 pt-3">
-      <button type="submit" class="btn btn-primary">{% if view.feedback.draft.is_some() %}Build again{% else %}Build with AI{% endif %}</button>
+      <button type="submit" class="btn{% if view.feedback.draft.is_none() && unconfigured.is_none() %} btn-primary{% endif %}"{% if unconfigured.is_some() %} disabled{% endif %}>{% if view.feedback.draft.is_some() %}Build again{% else %}Build with AI{% endif %}</button>
       {{ controls::pending("Building the command…") }}
     </div>
   </form>
@@ -19,12 +23,13 @@
   <p class="border-b border-border py-3 text-secondary">This server has the most custom commands Discord allows Parley to add ({{ setup::commands::MAX_CUSTOM_COMMANDS }}). Delete one to add another.</p>
   {% endif %}
   {% if let Some(draft) = view.feedback.draft %}
-  <div class="mt-4 rounded-control border border-accent/40 bg-accent/10 px-4 py-4" role="region" aria-label="Command preview">
-    <p class="text-[13px] font-medium text-secondary">Preview: not in Discord yet</p>
+  <div class="mt-4 rounded-control border border-border bg-surface p-4" role="region" aria-label="Command preview">
+    {{ controls::feedback(view, "commands") }}
+    <p class="text-meta font-medium text-secondary">Preview: not in Discord yet</p>
     <p class="mt-1 font-medium">/{{ draft.name }}</p>
     <p class="mt-0.5 text-secondary">{{ draft.description }}</p>
-    <p class="mt-0.5 text-[13px] text-muted">Reads: {{ crate::pages::settings::context_label(draft.context) }} · {% if draft.admin_only %}Admins only{% else %}Everyone{% endif %} · {% if draft.private_reply %}Private reply{% else %}Reply in channel{% endif %}{% if let Some(label) = draft.input_description %} · Input: {{ label }}{% endif %}</p>
-    <p class="mt-3 text-[13px] font-medium text-secondary">Instructions it follows</p>
+    <p class="mt-0.5 text-meta text-muted">Reads: {{ crate::pages::settings::context_label(draft.context) }} · {% if draft.admin_only %}Admins only{% else %}Everyone{% endif %} · {% if draft.private_reply %}Private reply{% else %}Reply in channel{% endif %}{% if let Some(label) = draft.input_description %} · Input: {{ label }}{% endif %}</p>
+    <p class="mt-3 text-meta font-medium text-secondary">Instructions it follows</p>
     <p class="mt-1 whitespace-pre-line rounded-control border border-border bg-bg px-3 py-2">{% if let Some(prompt) = draft.prompt %}{{ prompt }}{% endif %}</p>
     <form {{ controls::form("command-draft-add", "commands", "commands") }} class="group mt-4 flex flex-wrap items-center gap-3">
       <input type="hidden" name="guild" value="{{ config.guild_id }}">
@@ -44,25 +49,27 @@
   </div>
   {% endif %}
   {% if !view.commands.is_empty() %}
-  <h3 class="mt-6 font-label text-[17px] font-semibold">Your commands</h3>
+  <h3 class="section-title mt-6">Your commands</h3>
   {% endif %}
   {% for command in view.commands %}
     {% let prefix = "command-" ~ command.id %}
+    {% let editing = view.command_edit(command.id) %}
     <div class="border-b border-border py-3">
       <div class="flex flex-wrap items-start gap-x-3 gap-y-2">
         <div class="mr-auto min-w-0">
           <p class="flex flex-wrap items-center gap-2 font-medium">/{{ command.spec.name }}
-            <span class="rounded-mark bg-hover px-1.5 py-0.5 text-[13px] font-normal text-secondary">{% if command.spec.kind.slug() == "webhook" %}Webhook{% else %}AI prompt{% endif %}</span>
+            <span class="rounded-mark bg-hover px-1.5 py-0.5 text-meta font-normal text-secondary">{% if command.spec.kind.slug() == "webhook" %}Webhook{% else %}AI prompt{% endif %}</span>
           </p>
           <p class="mt-0.5 text-secondary">{{ command.spec.description }}</p>
-          <p class="mt-0.5 text-[13px] text-muted">Reads: {{ crate::pages::settings::context_label(command.spec.context) }} · {% if command.spec.admin_only %}Admins only{% else %}Everyone{% endif %} · {% if command.spec.private_reply %}Private reply{% else %}Reply in channel{% endif %}</p>
+          <p class="mt-0.5 text-meta text-muted">Reads: {{ crate::pages::settings::context_label(command.spec.context) }} · {% if command.spec.admin_only %}Admins only{% else %}Everyone{% endif %} · {% if command.spec.private_reply %}Private reply{% else %}Reply in channel{% endif %}</p>
         </div>
-        <details class="group min-w-0 open:w-full" name="command-editor">
-          <summary class="w-fit cursor-pointer rounded-mark px-2 py-1 font-medium hover:bg-hover"><span class="group-open:hidden">Edit <span class="sr-only">/{{ command.spec.name }}</span></span><span class="hidden group-open:inline">Cancel <span class="sr-only">editing /{{ command.spec.name }}</span></span></summary>
-          {{ command_form::command_form(config.guild_id, prefix, command.id, command.spec) }}
+        <details class="group min-w-0 open:w-full" name="command-editor"{% if editing.is_some() %} open{% endif %}>
+          <summary class="btn"><span class="group-open:hidden">Edit <span class="sr-only">/{{ command.spec.name }}</span></span><span class="hidden group-open:inline">Cancel <span class="sr-only">editing /{{ command.spec.name }}</span></span></summary>
+          {% if editing.is_some() %}{{ controls::feedback(view, "commands") }}{% endif %}
+          {{ command_form::command_form(config.guild_id, prefix, command.id, editing.unwrap_or(&command.spec)) }}
         </details>
         <details class="group min-w-0 open:w-full" name="command-editor">
-          <summary class="w-fit cursor-pointer rounded-mark px-2 py-1 font-medium hover:bg-hover"><span class="group-open:hidden">Delete <span class="sr-only">/{{ command.spec.name }}</span></span><span class="hidden group-open:inline">Cancel <span class="sr-only">deleting /{{ command.spec.name }}</span></span></summary>
+          <summary class="btn btn-danger"><span class="group-open:hidden">Delete <span class="sr-only">/{{ command.spec.name }}</span></span><span class="hidden group-open:inline">Cancel <span class="sr-only">deleting /{{ command.spec.name }}</span></span></summary>
           <form {{ controls::form(prefix ~ "-delete", "commands", "commands") }} class="group mt-2 space-y-2">
             <input type="hidden" name="guild" value="{{ config.guild_id }}">
             <input type="hidden" name="action" value="delete">
@@ -75,33 +82,40 @@
       </div>
     </div>
   {% endfor %}
-  <details class="group/advanced mt-6 rounded-control border border-border px-4 py-2">
+  <details class="mt-6 rounded-control border border-border px-4 py-2"{% if new_edit.is_some() %} open{% endif %}>
     <summary class="w-fit cursor-pointer rounded-mark py-1 font-medium">Advanced: write a command yourself or connect a webhook</summary>
-  {% if view.commands.len() < setup::commands::MAX_CUSTOM_COMMANDS %}
-  <details class="group border-b border-border py-3">
-    <summary class="w-fit cursor-pointer rounded-mark py-1 font-medium"><span class="group-open:hidden">Write a command by hand</span><span class="hidden group-open:inline">New command</span></summary>
-    {{ command_form::command_form(config.guild_id, "command-new", 0, view.blank_command()) }}
+  {% if new_edit.is_some() || view.commands.len() < setup::commands::MAX_CUSTOM_COMMANDS %}
+  <details class="group border-b border-border py-3"{% if new_edit.is_some() %} open{% endif %}>
+    <summary class="btn"><span class="group-open:hidden">Write a command by hand</span><span class="hidden group-open:inline">New command</span></summary>
+    {% if new_edit.is_some() %}{{ controls::feedback(view, "commands") }}{% endif %}
+    {% let blank = view.blank_command() %}
+    {{ command_form::command_form(config.guild_id, "command-new", 0, new_edit.unwrap_or(&blank)) }}
   </details>
   {% endif %}
   <div class="py-3">
     <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
-      <p class="mr-auto flex items-center gap-3 font-medium">Webhook signing secret <span class="inline-flex items-center gap-1.5 text-[13px] font-normal {% if view.webhook_secret_set %}text-secondary{% else %}text-muted{% endif %}"><span aria-hidden="true" class="size-2 rounded-full {% if view.webhook_secret_set %}bg-accent{% else %}border border-control{% endif %}"></span>{% if view.webhook_secret_set %}Set{% else %}Not set{% endif %}</span></p>
+      <p class="mr-auto flex items-center gap-3 font-medium">Webhook signing secret <span class="inline-flex items-center gap-1.5 text-meta font-normal {% if view.webhook_secret_set %}text-secondary{% else %}text-muted{% endif %}">{{ ui::status_dot(view.webhook_secret_set) }}{% if view.webhook_secret_set %}Set{% else %}Not set{% endif %}</span></p>
       <details class="group min-w-0 open:w-full" name="secret-editor">
-        <summary class="w-fit cursor-pointer rounded-mark px-2 py-1 font-medium hover:bg-hover"><span class="group-open:hidden">{% if view.webhook_secret_set %}Replace{% else %}Add{% endif %} <span class="sr-only">webhook signing secret</span></span><span class="hidden group-open:inline">Cancel</span></summary>
+        <summary class="btn"><span class="group-open:hidden">{% if view.webhook_secret_set %}Replace secret{% else %}Add secret{% endif %}</span><span class="hidden group-open:inline">Cancel</span></summary>
         <form {{ controls::form("command-secret", "commands", "commands") }} class="group mt-2 max-w-sm">
           <input type="hidden" name="guild" value="{{ config.guild_id }}">
           <input type="hidden" name="action" value="secret">
           <label for="command-secret-value" class="field-label">New signing secret</label>
           {{ controls::key_input("command-secret-value") }}
-          {{ controls::save("Save secret") }}
+          {{ controls::save("Save secret", false) }}
         </form>
       </details>
       {% if view.webhook_secret_set %}
-      <form {{ controls::form("command-secret-remove", "commands", "commands") }} class="group">
-        <input type="hidden" name="guild" value="{{ config.guild_id }}">
-        <input type="hidden" name="action" value="remove-secret">
-        <button class="rounded-mark px-2 py-1 font-medium hover:bg-hover" type="submit">Remove <span class="sr-only">webhook signing secret</span></button>
-      </form>
+      <details class="group min-w-0 open:w-full" name="secret-editor">
+        <summary class="btn btn-danger"><span class="group-open:hidden">Remove secret</span><span class="hidden group-open:inline">Cancel</span></summary>
+        <form {{ controls::form("command-secret-remove", "commands", "commands") }} class="group mt-2 space-y-2">
+          <input type="hidden" name="guild" value="{{ config.guild_id }}">
+          <input type="hidden" name="action" value="remove-secret">
+          <p class="text-secondary">Remove the signing secret? Webhook commands need a new secret before they can run.</p>
+          <button class="btn btn-danger" type="submit">Remove signing secret</button>
+          {{ controls::pending("Removing…") }}
+        </form>
+      </details>
       {% endif %}
     </div>
     <p class="mt-1 text-muted">Webhook commands need it. Parley signs each request with it, and your endpoint checks the <code>x-parley-signature</code> header. It is stored in <code>.env</code> and never shown here.</p>

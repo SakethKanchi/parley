@@ -6,7 +6,7 @@
   {% if id == 0 %}<input type="hidden" name="action" value="create">
   {% else %}<input type="hidden" name="action" value="update"><input type="hidden" name="id" value="{{ id }}">{% endif %}
   {% call controls::row() %}
-    {{ controls::label(prefix ~ "-name", "Name", "Members type /name. Lowercase letters, digits, - and _.") }}
+    {{ controls::label(prefix ~ "-name", "Name", "Members type /name. Use lowercase letters, digits, hyphens and underscores.") }}
     <input class="input" id="{{ prefix }}-name" name="name" value="{{ spec.name }}" required maxlength="32" pattern="[a-z0-9_\-]+" autocomplete="off" spellcheck="false" aria-describedby="{{ prefix }}-name-hint">
   {% endcall %}
   {% call controls::row() %}
@@ -21,9 +21,9 @@
     </select>
   {% endcall %}
   <div data-kind-field="prompt" class="grid gap-2 border-b border-border py-4">
-    <label class="field-label" for="{{ prefix }}-prompt">Prompt</label>
-    <p id="{{ prefix }}-prompt-hint" class="text-muted">What the AI should do. Parley adds the member's input and the data you choose below.</p>
-    <textarea class="input min-h-28" id="{{ prefix }}-prompt" name="prompt" maxlength="4000" aria-describedby="{{ prefix }}-prompt-hint">{% if let Some(prompt) = spec.prompt %}{{ prompt }}{% endif %}</textarea>
+    {{ controls::label(prefix ~ "-prompt", "Prompt", "What the AI should do. Parley adds the member's input and the data you choose below.") }}
+    <textarea class="input min-h-28" id="{{ prefix }}-prompt" name="prompt" maxlength="4000" aria-describedby="{{ prefix }}-prompt-hint">
+{% if let Some(prompt) = spec.prompt %}{{ prompt }}{% endif %}</textarea>
   </div>
   <div data-kind-field="webhook">
   {% call controls::row() %}
@@ -43,14 +43,8 @@
     {{ controls::label(prefix ~ "-input", "Text input", "Optional. Describe the text members can add, for example \"Your question\".") }}
     <input class="input" id="{{ prefix }}-input" name="inputDescription" value="{% if let Some(label) = spec.input_description %}{{ label }}{% endif %}" maxlength="100" aria-describedby="{{ prefix }}-input-hint">
   {% endcall %}
-  <label class="flex cursor-pointer items-start justify-between gap-3 border-b border-border py-3">
-    <span><span class="block font-medium">Admins only</span><span class="mt-0.5 block text-muted">Only members with Manage Server can run it.</span></span>
-    <input type="checkbox" name="adminOnly" class="mt-0.5 size-4 shrink-0"{% if spec.admin_only %} checked{% endif %}>
-  </label>
-  <label class="flex cursor-pointer items-start justify-between gap-3 border-b border-border py-3">
-    <span><span class="block font-medium">Private reply</span><span class="mt-0.5 block text-muted">Only the member who ran it sees the answer.</span></span>
-    <input type="checkbox" name="privateReply" class="mt-0.5 size-4 shrink-0"{% if spec.private_reply %} checked{% endif %}>
-  </label>
-  {% if id == 0 %}{{ controls::save("Add command") }}{% else %}{{ controls::save("Save command") }}{% endif %}
+  {{ controls::toggle_row("adminOnly", "Admins only", "Only members with Manage Server can run it.", spec.admin_only) }}
+  {{ controls::toggle_row("privateReply", "Private reply", "Only the member who ran it sees the answer.", spec.private_reply) }}
+  {% if id == 0 %}{{ controls::save("Add command", false) }}{% else %}{{ controls::save("Save command", false) }}{% endif %}
 </form>
 {% endmacro %}

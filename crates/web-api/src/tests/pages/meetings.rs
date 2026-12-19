@@ -194,6 +194,10 @@ async fn channel_filter_uses_ids_and_keeps_other_servers_out() {
     assert!(!page.contains(&format!(r#"href="/meetings/{other_server}""#)));
     let all = client.get("/").await.text;
     assert!(all.contains("Same name, other channel"));
+    let blank = client.get("/?channel=").await.text;
+    assert!(blank.contains(r#"href="/" aria-current="page""#));
+    assert!(blank.contains("The chosen meeting") && blank.contains("Same name, other channel"));
+    assert!(!blank.contains("No meetings in this channel"));
     let second_server = client
         .raw("GET", "/", None, &[("cookie", "parley_guild=g2")])
         .await
@@ -221,7 +225,8 @@ async fn zero_utterance_failures_show_status_and_retry_when_audio_remains() {
         .store
         .set_meeting_status(unrecoverable, "transcription_failed", None)
         .unwrap();
-    let page = Client::changed_admin(&state).get("/?channel=c1").await.text;
+    let client = Client::changed_admin(&state);
+    let page = client.get("/?channel=c1").await.text;
     assert!(page.contains("Summary failed"));
     assert!(page.contains("Transcription failed"));
     assert!(page.contains("Jan 2, 10:00 AM"));
@@ -239,6 +244,22 @@ async fn zero_utterance_failures_show_status_and_retry_when_audio_remains() {
         page.matches("Open / total action items: </span>—").count(),
         2
     );
+
+    let retry_slot = format!("retry-feedback-{failed}");
+    assert!(page.contains(&format!(r##"hx-target="#{retry_slot}""##)));
+    assert!(page.contains(&format!(r#"id="{retry_slot}""#)));
+    fs::remove_file(audio.join("1_0.pcm")).unwrap();
+    let failed_retry = client
+        .raw(
+            "POST",
+            &format!("/meetings/{failed}/retry"),
+            Some("next=%2F%3Fchannel%3Dc1"),
+            &[FORM, ("hx-request", "true")],
+        )
+        .await;
+    assert!(failed_retry.text.contains("cannot be retried"));
+    assert!(failed_retry.text.contains(r#"role="alert""#));
+    assert!(!failed_retry.headers.contains_key("hx-retarget"));
 }
 
 #[tokio::test]
@@ -358,7 +379,7 @@ async fn detached_states_agree_with_reader_and_never_poll() {
 }
 
 #[tokio::test]
-async fn recording_and_stop_are_server_scoped_and_available_to_members() {
+async fn recordings_are_server_scoped_and_only_admins_see_stop() {
     let now = chrono::DateTime::parse_from_rfc3339("2026-01-02T10:14:02Z").unwrap();
     let mut state = dashboard()
         .await
@@ -387,17 +408,50 @@ async fn recording_and_stop_are_server_scoped_and_available_to_members() {
     let admin = Client::changed_admin(&state);
     let member_id = member(&state, "reader", &PASSWORD, false);
     let reader = Client::new(&state).member(&state, member_id);
-    for client in [admin, reader] {
+    for (client, can_stop) in [(admin, true), (reader, false)] {
         let page = client.get("/").await.text;
         assert!(page.find("Recording · 14:02").unwrap() < page.find("Completed notes").unwrap());
         assert!(page.contains("Maya Chen") && !page.contains("Voice bot"));
         assert!(!page.contains("other server recording"));
         assert!(!page.contains(&format!(r#"href="/meetings/{recording}""#)));
         assert!(page.contains(&format!(r#"href="/meetings/{recorded}""#)));
-        assert!(page.contains(r#"method="post" action="/live/stop""#));
-        assert!(page.contains(r#"name="guild" value="g1""#));
-        assert!(page.contains(r#"name="channel" value="c1""#));
+        assert_eq!(
+            page.contains(r#"method="post" action="/live/stop""#),
+            can_stop
+        );
+        assert_eq!(page.contains(r#"name="channel" value="c1""#), can_stop);
+        if can_stop {
+            assert!(page.contains(r#"aria-label="Stop recording in #live room""#));
+            assert!(page.contains(r#"name="guild" value="g1""#));
+        }
     }
+}
+
+#[tokio::test]
+async fn recording_rows_and_attendees_have_a_stable_order_and_show_overflow() {
+    let mut state = dashboard().await;
+    state.bot = Some(Arc::new(FakeBot {
+        sessions: Mutex::new(vec![
+            live_session(2, "g1", "c2", "Second room", "recording"),
+            live_session(1, "g1", "c1", "First room", "recording"),
+        ]),
+        members: ["Will", "Val", "Tess", "May", "Ada"]
+            .into_iter()
+            .map(|name| VoiceMember {
+                id: name.into(),
+                display_name: name.into(),
+                bot: false,
+            })
+            .collect(),
+        ..Default::default()
+    }));
+
+    let page = Client::changed_admin(&state).get("/").await.text;
+    assert!(page.find("#First room").unwrap() < page.find("#Second room").unwrap());
+    assert!(page.find(r#"title="Ada""#).unwrap() < page.find(r#"title="Val""#).unwrap());
+    assert!(!page.contains(r#"title="Will""#));
+    assert!(page.contains(">+1<"));
+    assert!(page.contains("Will"));
 }
 
 #[tokio::test]
@@ -458,11 +512,12 @@ async fn empty_states_distinguish_no_server_no_history_and_no_channel_matches() 
         let page = admin.get(path).await;
         assert_eq!(page.status, 200, "{path}");
         assert!(page.text.contains(">No Discord server yet</h2>"), "{path}");
-        assert!(page.text.contains(">Open Settings</a>"), "{path}");
+        assert!(page.text.contains(">Invite the bot</a>"), "{path}");
         let page = reader.get(path).await;
         assert_eq!(page.status, 200, "{path}");
         assert!(page.text.contains(">No Discord server yet</h2>"), "{path}");
-        assert!(!page.text.contains(">Open Settings</a>"), "{path}");
+        assert!(!page.text.contains(">Invite the bot</a>"), "{path}");
+        assert!(page.text.contains("Ask a Parley admin"), "{path}");
     }
 
     let state = dashboard().await;

@@ -1,12 +1,21 @@
+{% import "ui.html" as ui %}
+{% macro swap(url) -%}
+hx-get="{{ url }}" hx-target="#meeting-tools" hx-select="#meeting-tools" hx-swap="outerHTML swapEmpty:false" hx-sync="#meeting-tools:replace"
+{%- endmacro %}
+
 {% if view.manage == self::Manage::Merge %}
+{% let cancel = "{}#merge-meeting"|format(path) %}
 <section aria-labelledby="manage-heading" class="panel mt-6 px-5 py-5">
-  <h2 id="manage-heading" class="section-title">Merge into this meeting</h2>
+  <h2 id="manage-heading" tabindex="-1"{% if focus_manage %} autofocus{% endif %} class="section-title">Merge into this meeting</h2>
   {% if related.sources.is_empty() %}
   <p class="mt-2 text-secondary">There are no other finished meetings in this server to merge.</p>
-  <a href="{{ path }}" class="btn mt-3">Cancel</a>
+  {% if let Some(error) = feedback.error %}
+  <div id="merge-feedback" class="mt-3">{{ ui::alert(error.message()) }}</div>
+  {% endif %}
+  <a id="cancel-merge" href="{{ cancel }}" {{ swap(cancel) }} class="btn mt-3">Cancel</a>
   {% else %}
-  <p class="mt-2 text-secondary">The selected meetings will be removed after their transcripts and attendees move here.</p>
-  <form class="group mt-3 max-w-[680px]" method="post" action="/meetings/{{ id }}/merge" hx-post="/meetings/{{ id }}/merge" hx-target="#meeting-feedback" hx-disable="find fieldset, find button">
+  <p class="mt-2 text-secondary">Transcripts and attendees move here from the selected meetings. Parley deletes their notes and untouched action items and regenerates the notes for this meeting. This cannot be undone.</p>
+  <form class="group mt-3 max-w-xl" method="post" action="/meetings/{{ id }}/merge" hx-post="/meetings/{{ id }}/merge" hx-target="#merge-feedback" hx-disable="find fieldset, find button">
     <input type="hidden" name="tab" value="{{ tab }}">
     <fieldset class="max-h-60 overflow-y-auto">
       <legend class="sr-only">Meetings to merge</legend>
@@ -20,24 +29,29 @@
       </label>
       {% endfor %}
     </fieldset>
-    <div class="mt-3 flex items-center gap-2">
-      <button type="submit" class="btn btn-primary">Merge selected meetings</button>
-      <a class="btn" href="{{ path }}">Cancel</a>
+    <div id="merge-feedback" class="mt-3 empty:hidden">{% if let Some(error) = feedback.error %}{{ ui::alert(error.message()) }}{% endif %}</div>
+    <div class="mt-3 flex flex-wrap items-center gap-2">
+      <button type="submit" class="btn btn-danger">Merge selected meetings</button>
+      <a id="cancel-merge" href="{{ cancel }}" {{ swap(cancel) }} class="btn">Cancel</a>
       <span role="status" class="hidden text-muted group-[.htmx-request]:inline">Merging…</span>
     </div>
   </form>
   {% endif %}
 </section>
 {% else if view.manage == self::Manage::Delete %}
+{% let cancel = "{}#delete-meeting"|format(path) %}
 <section aria-labelledby="manage-heading" class="panel mt-6 border-live/50 px-5 py-5">
-  <h2 id="manage-heading" class="section-title">Delete this meeting?</h2>
+  <h2 id="manage-heading" tabindex="-1"{% if focus_manage %} autofocus{% endif %} class="section-title">Delete this meeting?</h2>
   <p class="mt-2 text-secondary">Delete the meeting, transcript, notes, action items and saved audio. This cannot be undone.</p>
-  <form class="group mt-3 flex items-center gap-2" method="post" action="/meetings/{{ id }}/delete" hx-post="/meetings/{{ id }}/delete" hx-target="#meeting-feedback" hx-disable="find button">
+  <form class="group mt-3 max-w-xl" method="post" action="/meetings/{{ id }}/delete" hx-post="/meetings/{{ id }}/delete" hx-target="#delete-feedback" hx-disable="find button">
     <input type="hidden" name="tab" value="{{ tab }}">
     <input type="hidden" name="confirm" value="yes">
-    <button type="submit" class="btn btn-danger">Delete meeting</button>
-    <a class="btn" href="{{ path }}">Cancel</a>
-    <span role="status" class="hidden text-muted group-[.htmx-request]:inline">Deleting…</span>
+    <div id="delete-feedback" class="mb-3 empty:hidden">{% if let Some(error) = feedback.error %}{{ ui::alert(error.message()) }}{% endif %}</div>
+    <div class="flex flex-wrap items-center gap-2">
+      <button type="submit" class="btn btn-danger">Delete meeting</button>
+      <a id="cancel-delete" href="{{ cancel }}" {{ swap(cancel) }} class="btn">Cancel</a>
+      <span role="status" class="hidden text-muted group-[.htmx-request]:inline">Deleting…</span>
+    </div>
   </form>
 </section>
 {% endif %}

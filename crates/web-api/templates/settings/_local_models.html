@@ -4,7 +4,7 @@
   {{ controls::notice(feedback.message, feedback.error) }}
   {% if let Some(warning) = downloads.warning.as_deref() %}{{ controls::warning(warning) }}{% endif %}
   {% if let Some(error) = downloads.unavailable.as_deref() %}{{ controls::warning(error) }}{% endif %}
-  {% if downloads.idle %}<p class="mt-1 text-muted">The local service starts when you download or pick a model.</p>{% endif %}
+  {% if downloads.idle %}<p class="mt-1 text-muted">Start the local transcription service to see which models are on disk. Downloading or choosing a model also starts it.</p>{% endif %}
   {% if downloads.polling %}<noscript><p><a class="btn" href="/settings?section=transcription#local-models">Refresh download status</a></p></noscript>{% endif %}
   {% for item in downloads.groups %}
   {% let group = loop.index %}
@@ -15,21 +15,21 @@
       {% let selected = row.selected %}
       {% let downloaded = row.downloaded() %}
       {% let key = "{}-{}"|format(group, loop.index) %}
-      <li id="local-model-{{ key }}" class="grid gap-x-6 gap-y-2 border-b border-border py-3 min-[1080px]:grid-cols-[minmax(0,1fr)_minmax(0,20rem)]">
+      <li id="local-model-{{ key }}" class="grid gap-x-6 gap-y-2 border-b border-border py-3 lg:grid-cols-[minmax(0,1fr)_minmax(0,20rem)]">
         <div>
           <p class="font-medium" id="model-title-{{ key }}">{{ row.info.label }}{% if selected %} <span class="text-accent">· Selected</span>{% endif %}</p>
-          <p class="text-muted">{% if let Some(codes) = row.language_codes() %}{% for code in codes %}{% if !loop.first %}, {% endif %}{{ crate::pages::settings::downloads::language_name(code) }}{% endfor %}{% else %}Many languages{% endif %} · {{ row.info.size_mb }} MB</p>
+          <p class="text-meta text-muted">{% if let Some(codes) = row.language_codes() %}{% for code in codes %}{% if !loop.first %}, {% endif %}{{ crate::pages::settings::downloads::language_name(code) }}{% endfor %}{% else %}Many languages{% endif %} · {{ row.info.size_mb }} MB</p>
           <p class="text-secondary">{{ row.info.notes }}</p>
         </div>
         <div>
           {% if !downloads.idle || selected %}
-          <div class="text-secondary" role="status" aria-label="{{ row.info.label }} status">
+          <div class="text-secondary">
             {% if row.downloading() %}
               {{ controls::progress(row.progress(), "Download progress") }}
             {% else if row.failed() %}
-              <p>Failed: {{ row.error() }}</p>
+              <p role="status">Failed: {{ row.error() }}</p>
             {% else if downloaded %}
-              <p>Downloaded</p>
+              <p role="status">Downloaded <span class="sr-only"> {{ row.info.label }}</span></p>
             {% else if downloads.unavailable.is_some() %}
               <p>Status unavailable</p>
             {% else if !downloads.idle %}
@@ -46,9 +46,15 @@
             {% if !downloaded %}
               <button class="btn" type="submit" name="action" value="download" aria-label="Download {{ row.info.label }}">Download</button>
             {% endif %}
-            {% if downloaded || downloads.idle %}
-              {% if !selected %}<button class="btn{% if downloaded %} btn-primary{% endif %}" type="submit" name="action" value="use" aria-label="Use this model: {{ row.info.label }}">Use this model</button>{% endif %}
-              <button class="btn" type="submit" name="action" value="remove" aria-label="Remove {{ row.info.label }}">Remove</button>
+            {% if !selected && (downloaded || downloads.idle) %}
+              <button class="btn" type="submit" name="action" value="use" aria-label="Use this model: {{ row.info.label }}">Use this model</button>
+            {% endif %}
+            {% if downloaded %}
+            <details class="group/remove open:basis-full">
+              <summary class="btn btn-danger"><span class="group-open/remove:hidden">Remove <span class="sr-only">{{ row.info.label }}</span></span><span class="hidden group-open/remove:inline">Cancel removal</span></summary>
+              <p class="my-2 text-secondary">Remove {{ row.info.label }} from disk? You can download it again.</p>
+              <button class="btn btn-danger" type="submit" name="action" value="remove">Remove {{ row.info.label }}</button>
+            </details>
             {% endif %}
             {{ controls::pending("Working…") }}
           </form>

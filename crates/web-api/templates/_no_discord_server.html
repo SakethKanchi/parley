@@ -1,4 +1,9 @@
-<div class="panel mt-6 space-y-1 px-6 py-8 text-center">
-  <h2 class="section-title">No Discord server yet</h2>
-  <p class="text-secondary">Connect Parley to a Discord server to get started.{% if shell.user.is_admin %} <a href="/settings" class="font-medium text-accent underline underline-offset-4">Open Settings</a>{% endif %}</p>
-</div>
+{%- import "ui.html" as ui -%}
+{% call ui::empty("No Discord server yet") %}
+  {%- if shell.user.is_admin %}
+  <p class="text-secondary">Invite the bot to a Discord server to start recording meetings.</p>
+  <a href="/setup?step=3" class="btn btn-primary mt-4">Invite the bot</a>
+  {%- else %}
+  <p class="text-secondary">Ask a Parley admin to invite the bot to your Discord server.</p>
+  {%- endif %}
+{% endcall %}

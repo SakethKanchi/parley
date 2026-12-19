@@ -160,10 +160,12 @@ customElements.define('model-picker', class extends HTMLElement {
 function syncForms(root) {
   const readiness = new Map(Array.from(root.querySelectorAll('[data-provider-key]'), row =>
     [row.dataset.providerKey, row.dataset.present === 'true']));
+  const ready = option => readiness.get(option.value) ?? (option.dataset.ready !== 'false');
   for (const select of root.querySelectorAll('#notes-provider, #fallback-provider, #stt-provider')) {
     for (const option of select.options) {
       if (readiness.has(option.value)) {
-        option.textContent = option.dataset.label + (readiness.get(option.value) ? '' : ' (not configured)');
+        const { label, unavailableLabel = `${label} (not configured)` } = option.dataset;
+        option.textContent = ready(option) ? label : unavailableLabel;
       }
     }
   }
@@ -174,14 +176,20 @@ function syncForms(root) {
     }
   }
   for (const form of root.querySelectorAll('[data-notes-form]')) {
-    const primary = form.elements.provider.value;
+    const provider = form.elements.provider.selectedOptions[0];
+    const primary = provider.value;
+    const warning = form.querySelector('[data-provider-warning]');
+    warning.hidden = ready(provider);
+    if (!warning.hidden) {
+      warning.querySelector('[data-provider-message]').textContent = `${provider.dataset.label} is not configured.`;
+    }
     const fallback = form.elements.fallbackProvider;
     if (fallback.value === primary) {
       fallback.value = 'none';
       fallback.dispatchEvent(new Event('change'));
     }
     for (const option of fallback.options) {
-      option.hidden = readiness.get(option.value) === false && !option.selected;
+      option.hidden = !ready(option) && !option.selected;
       option.disabled = option.hidden || option.value === primary;
     }
     form.querySelector('[data-fallback-model]').hidden = fallback.value === 'none';
@@ -194,6 +202,13 @@ function syncForms(root) {
   }
 }
 
+const tabs = document.querySelector('[data-settings-tabs]');
+const currentTab = tabs?.querySelector('[aria-current="page"]');
+if (currentTab) document.fonts.ready.then(() => {
+  if (tabs.scrollWidth <= tabs.clientWidth) return;
+  const overflow = currentTab.getBoundingClientRect().right - tabs.getBoundingClientRect().right;
+  if (overflow > 0) tabs.scrollLeft += Math.ceil(overflow);
+});
 syncForms(document);
 document.addEventListener('htmx:after:swap', () => syncForms(document));
 document.addEventListener('ollama-models-changed', () => {
@@ -210,7 +225,7 @@ document.addEventListener('click', event => {
   const input = document.getElementById(toggle.dataset.secretToggle);
   const reveal = input.type === 'password';
   input.type = reveal ? 'text' : 'password';
-  toggle.setAttribute('aria-pressed', String(reveal));
+  toggle.querySelector('[data-secret-action]').textContent = reveal ? 'Hide' : 'Show';
 });
 document.addEventListener('toggle', event => {
   if (!event.target.matches('details') || event.target.open) return;
@@ -218,6 +233,6 @@ document.addEventListener('toggle', event => {
     const input = document.getElementById(toggle.dataset.secretToggle);
     input.type = 'password';
     input.value = '';
-    toggle.setAttribute('aria-pressed', 'false');
+    toggle.querySelector('[data-secret-action]').textContent = 'Show';
   }
 }, true);

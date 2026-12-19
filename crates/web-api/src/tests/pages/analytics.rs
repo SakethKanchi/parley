@@ -185,7 +185,8 @@ async fn timeline_spans_thirty_local_days_across_dst() {
         assert!(chart.contains(label), "{label}");
     }
     assert!(!chart.contains("Feb 7, 2026"));
-    assert_eq!(chart.matches(r#"tabindex="0""#).count(), 1);
+    // The bars never overflow, so the figure is not a tab stop; the details list carries the data.
+    assert!(!chart.contains("tabindex"));
     let disclosure = chart.split_once("<details").unwrap().1;
     assert!(disclosure.contains(">View daily meeting counts</summary>"));
     let summary = disclosure
@@ -200,7 +201,7 @@ async fn timeline_spans_thirty_local_days_across_dst() {
 }
 
 #[tokio::test]
-async fn talk_time_and_words_rank_their_own_top_eight() {
+async fn talk_time_ranks_the_top_eight_speakers() {
     let state = dashboard().await;
     let id = meeting(&state, "g1", "voice", "Standup");
     let speakers: Vec<_> = (1..=9)
@@ -211,13 +212,20 @@ async fn talk_time_and_words_rank_their_own_top_eight() {
     let res = Client::changed_admin(&state).get("/analytics").await;
     assert_eq!(res.status, 200);
     let (_, talk) = res.text.split_once(">Talk time by person</h2>").unwrap();
-    let (talk, words) = talk.split_once(">Words spoken</summary>").unwrap();
-    let (words, _) = words.split_once("</details>").unwrap();
+    let (talk, _) = talk.split_once("</ol>").unwrap();
     assert_rank(talk, (2..=9).rev());
-    assert_rank(words, 1..=8);
     assert!(!talk.contains("Speaker 1"));
-    assert!(!words.contains("Speaker 9"));
     assert!(talk.contains("91 words"));
+}
+
+#[tokio::test]
+async fn timeline_explains_when_every_meeting_is_older_than_thirty_days() {
+    let state = dashboard().await.with_clock(|| 1_773_030_600_000); // Mar 9, 2026
+    dated_meeting(&state, "g1", "2026-01-02T12:00:00Z");
+    let res = Client::changed_admin(&state).get("/analytics").await;
+    assert_eq!(res.status, 200);
+    assert!(res.text.contains("No meetings in the last 30 days."));
+    assert!(!res.text.contains("No meetings yet"));
 }
 
 #[tokio::test]

@@ -2,6 +2,8 @@
 {% import "icons.html" as icons %}
 {% import "people.html" as people %}
 {% import "todos/row.html" as items %}
+{% import "ui.html" as ui %}
+{% import "meeting/_manage.html" as manage %}
 
 {% block title %}{% if view.transcript %}Transcript: {% endif %}{{ title }}{% endblock %}
 {% block crumb %}<div class="flex items-center"><a href="/" class="text-secondary hover:text-text">Meetings</a><span aria-hidden="true" class="px-2 text-muted">/</span><span class="truncate">{{ title }}</span></div>{% endblock %}
@@ -11,18 +13,21 @@
   {% let id = detail.meeting.id %}
   {% let path = view.path(id) %}
   {% let tab = view.tab() %}
+  <div id="meeting-tools">
   <header>
     <div class="flex flex-wrap items-start justify-between gap-x-5 gap-y-2">
       <h1 class="min-w-0 basis-full page-title wrap-break-word sm:flex-1">{{ title }}</h1>
       <div role="group" aria-label="Meeting actions" class="flex shrink-0 items-center gap-0.5">
-        <a href="/meetings/{{ id }}/export" title="Download Markdown" class="inline-flex min-h-8 items-center rounded-control px-2.5 font-medium text-secondary hover:bg-hover hover:text-text">Export</a>
+        <a href="/meetings/{{ id }}/export" title="Download Markdown" class="btn btn-quiet">Export</a>
         {% if can_manage %}
-        <a href="{{ path }}?manage=merge" class="inline-flex min-h-8 items-center rounded-control px-2.5 font-medium text-secondary hover:bg-hover hover:text-text">Merge</a>
-        <a href="{{ path }}?manage=delete" class="inline-flex min-h-8 items-center rounded-control px-2.5 font-medium text-secondary hover:bg-hover hover:text-text">Delete</a>
+        {% let merge = "{}?manage=merge#manage-heading"|format(path) %}
+        {% let delete = "{}?manage=delete#manage-heading"|format(path) %}
+        <a id="merge-meeting" href="{{ merge }}" {{ manage::swap(merge) }} class="btn btn-quiet"{% if view.manage == self::Manage::Merge %} aria-current="true"{% else if focus_cancel == self::Manage::Merge %} autofocus{% endif %}>Merge</a>
+        <a id="delete-meeting" href="{{ delete }}" {{ manage::swap(delete) }} class="btn btn-quiet btn-danger"{% if view.manage == self::Manage::Delete %} aria-current="true"{% else if focus_cancel == self::Manage::Delete %} autofocus{% endif %}>Delete</a>
         {% endif %}
       </div>
     </div>
-    <p class="mt-1.5 flex flex-wrap items-center gap-x-2 text-secondary">
+    <p class="mt-1.5 flex flex-wrap items-center gap-x-2 text-meta text-secondary">
       <span class="font-medium">#{{ channel }}</span>
       {% if !date.is_empty() %}<span aria-hidden="true" class="text-muted">·</span> {{ date }}{% endif %}
       {% if !length.is_empty() %}<span aria-hidden="true" class="text-muted">·</span> {{ length }}{% endif %}
@@ -32,39 +37,43 @@
     <ul aria-label="Attendees" class="mt-3 flex flex-wrap gap-x-4 gap-y-2">
       {% for person in detail.attendees %}
       {% let name = person.display_name.as_deref().unwrap_or("Unknown attendee") %}
-      <li class="flex items-center gap-1.5">{{ people::avatar(name, "size-5 text-[9px]") }} {{ name }}</li>
+      <li class="flex items-center gap-1.5">{{ people::avatar(name) }} {{ name }}</li>
       {% endfor %}
     </ul>
     {% endif %}
   </header>
-  <nav aria-label="Meeting sections" class="mt-6 flex flex-wrap items-end gap-x-7 border-b border-border">
-    <a href="/meetings/{{ id }}"{% if !view.transcript %} aria-current="page"{% endif %} class="-mb-px border-b-2 border-transparent pb-2.5 font-label text-[17px] leading-6 font-semibold text-muted hover:text-text aria-[current=page]:border-accent aria-[current=page]:text-text">Notes</a>
-    <a href="/meetings/{{ id }}/transcript"{% if view.transcript %} aria-current="page"{% endif %} class="-mb-px border-b-2 border-transparent pb-2.5 font-label text-[17px] leading-6 font-semibold text-muted hover:text-text aria-[current=page]:border-accent aria-[current=page]:text-text">Transcript</a>
+  <nav aria-label="Meeting sections" class="mt-6 flex flex-nowrap gap-6 overflow-x-auto border-b border-border">
+    {{ ui::tab("/meetings/{}"|format(id), "Notes", !view.transcript) }}
+    {{ ui::tab("/meetings/{}/transcript"|format(id), "Transcript", view.transcript) }}
   </nav>
   {% include "meeting/_stems.html" %}
-  <div id="meeting-feedback">
-    {% if let Some(error) = feedback.error %}
-      {% let message = error.message() %}
-      {% include "meeting/_error.html" %}
-    {% endif %}
-    {% if let Some(message) = retry_failure %}
-      {% include "meeting/_error.html" %}
-    {% endif %}
-    {% if view.merged && !status.active && detail.meeting.status == "summary_failed" %}
-      {% let message = "Meetings merged. The summary could not be regenerated." %}
-      {% include "meeting/_error.html" %}
-    {% endif %}
+  <div id="meeting-feedback" class="mt-3 empty:hidden">
+    {%- if view.manage == self::Manage::None -%}
+      {% if let Some(error) = feedback.error %}{{ ui::alert(error.message()) }}{% endif %}
+    {%- endif -%}
+    {%- if let Some(message) = retry_failure %}{{ ui::alert(message) }}{% endif -%}
+    {%- if view.merged && !status.active && detail.meeting.status == "summary_failed" -%}
+      {{ ui::alert("Meetings merged. The summary could not be regenerated.") }}
+    {%- endif -%}
   </div>
   {% include "meeting/_manage.html" %}
+  </div>
   {% if !status.label.is_empty() %}
-  <section aria-label="Meeting status" role="status" class="panel mt-6 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-5 py-4"
+  <section aria-label="Meeting status"{% if !status.recording %} role="status"{% endif %} class="panel mt-6 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-5 py-4"
     {% if status.active %}hx-get="{{ path }}?poll=true" hx-trigger="every 5s" hx-swap="none"{% endif %}>
     <div>
+      {% if status.recording %}
+      {% let started = detail.meeting.started_at.as_deref().unwrap_or_default() %}
+      <p class="speaker flex items-center gap-2 tabular-nums">
+        <span class="relative flex size-2.5 shrink-0" aria-hidden="true"><span class="absolute inset-0 rounded-full bg-live motion-safe:animate-ping motion-safe:opacity-60"></span><span class="relative size-2.5 rounded-full bg-live"></span></span>
+        <span data-elapsed-prefix="Recording · " data-elapsed-since="{{ crate::pages::live::started_ms(started) }}">Recording · {{ crate::pages::offset(shell.clock.elapsed_ms(started)) }}</span>
+      </p>
+      {% else %}
       <p class="flex items-center gap-2 font-medium">
-        {% if status.recording %}<span aria-hidden="true" class="size-2 rounded-full bg-live"></span>
-        {% else if status.warning %}{{ icons::warning("size-4 shrink-0") }}{% endif %}
+        {% if status.warning %}{{ icons::warning("size-4 shrink-0") }}{% endif %}
         {{ status.label }}
       </p>
+      {% endif %}
       {% if !detail.retry.eligible && status.warning && !detail.meeting.is_active() %}
         {% if status.label == "Transcription incomplete" %}
         <p class="mt-1 text-secondary">No saved audio remains for retranscription.</p>
@@ -72,8 +81,13 @@
         <p class="mt-1 text-secondary">{{ reason }}</p>
         {% endif %}
       {% endif %}
+      {% if !shell.user.is_admin && !status.active && detail.retry.eligible %}
+      <p class="mt-1 text-secondary">An admin can retry this.</p>
+      {% endif %}
     </div>
-    {% if shell.user.is_admin && !status.active && detail.retry.eligible %}
+    {% if status.recording %}
+    <a href="/live" class="btn">View Live</a>
+    {% else if shell.user.is_admin && !status.active && detail.retry.eligible %}
     <form method="post" action="/meetings/{{ id }}/retry" hx-post="/meetings/{{ id }}/retry" hx-target="#meeting-feedback" hx-disable="find button" class="group flex items-center gap-2">
       <input type="hidden" name="next" value="{{ path }}">
       <button class="btn" type="submit">{{ retry_label }}</button>
@@ -91,12 +105,12 @@
     {% include "meeting/_rail.html" %}
   </div>
   {% if related.older.is_some() || related.newer.is_some() %}
-  <nav aria-label="Neighboring meetings" class="mt-12 grid grid-cols-2 gap-4">
+  <nav aria-label="Neighboring meetings" class="mt-12 grid gap-4 sm:grid-cols-2">
     {% if let Some(older) = related.older %}
-    <a href="{{ view.path(older.id) }}" class="panel min-w-0 px-4 py-3 wrap-break-word hover:border-control hover:bg-hover"><span class="mb-1 block font-label text-[13px] font-semibold text-muted">Previous · Older</span><span class="font-medium">{{ self::neighbor_title(older, shell.clock) }}</span></a>
+    <a href="{{ view.path(older.id) }}" class="panel min-w-0 px-4 py-3 wrap-break-word hover:border-control hover:bg-hover"><span class="column-head mb-1 block">Older meeting</span><span class="font-medium">{{ self::neighbor_title(older, shell.clock) }}</span></a>
     {% endif %}
     {% if let Some(newer) = related.newer %}
-    <a href="{{ view.path(newer.id) }}" class="panel col-start-2 min-w-0 px-4 py-3 text-right wrap-break-word hover:border-control hover:bg-hover"><span class="mb-1 block font-label text-[13px] font-semibold text-muted">Next · Newer</span><span class="font-medium">{{ self::neighbor_title(newer, shell.clock) }}</span></a>
+    <a href="{{ view.path(newer.id) }}" class="panel min-w-0 px-4 py-3 wrap-break-word hover:border-control hover:bg-hover sm:col-start-2 sm:text-right"><span class="column-head mb-1 block">Newer meeting</span><span class="font-medium">{{ self::neighbor_title(newer, shell.clock) }}</span></a>
     {% endif %}
   </nav>
   {% endif %}

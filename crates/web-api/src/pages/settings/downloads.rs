@@ -11,7 +11,8 @@ use crate::{
     ollama_pull::{self, Pull},
 };
 
-const LOCAL_REQUIRED: &str = "Save Local sidecar mode before managing transcription models.";
+const LOCAL_REQUIRED: &str =
+    "Save the local transcription service as your mode before managing its models.";
 const OLLAMA_REQUIRED: &str = "Save Ollama as a notes provider before pulling a model.";
 
 pub(super) struct LocalModels {
@@ -71,7 +72,10 @@ impl ModelRow {
 
 impl LocalModels {
     pub(super) async fn load(state: &AppState, config: &GuildConfig, url: &str) -> Self {
-        let idle = managed_sidecar_idle(state);
+        let service = managed_sidecar(state).map(SidecarControl::status);
+        let idle = service
+            .as_ref()
+            .is_some_and(|status| status["state"] != "running");
         let (mut statuses, unavailable) = if idle {
             (Vec::new(), None)
         } else {
@@ -80,7 +84,8 @@ impl LocalModels {
                 Err(error) => (Vec::new(), Some(sidecar_error(state, error))),
             }
         };
-        let polling = statuses.iter().any(is_downloading);
+        let polling = service.is_some_and(|status| status["state"] == "starting")
+            || statuses.iter().any(is_downloading);
         let selected = config
             .whisper_model
             .as_deref()
@@ -272,7 +277,7 @@ pub(super) async fn save(
                     }
                     Section::Notes if action == "pull" && ollama_notes(config) => {
                         ollama_pull::start(&state, model)?;
-                        Ok("")
+                        Ok("Model pull requested.")
                     }
                     Section::Notes => Err(Error::bad(OLLAMA_REQUIRED)),
                     _ => unreachable!(),
@@ -358,7 +363,7 @@ async fn fragment(
 
 #[derive(Template)]
 #[template(
-    source = r#"{% import "settings/_controls.html" as controls %}<div id="{{ id }}">{% if feedback.error %}{{ controls::warning(feedback.message) }}{% endif %}</div>"#,
+    source = r#"{% import "settings/_controls.html" as controls %}<div id="{{ id }}">{{ controls::notice(feedback.message, feedback.error) }}</div>"#,
     ext = "html"
 )]
 struct Unavailable {
@@ -470,7 +475,7 @@ fn managed_sidecar_idle(state: &AppState) -> bool {
 
 fn sidecar_error(state: &AppState, error: String) -> String {
     if managed_sidecar(state).is_none() {
-        format!("{error} The transcription service is managed outside this dashboard.")
+        format!("{error} The local transcription service is managed outside this dashboard.")
     } else {
         error
     }

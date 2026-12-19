@@ -5,7 +5,7 @@
 <section aria-labelledby="stems-heading" class="panel mt-6 px-4 pt-3 pb-3.5">
   <h2 id="stems-heading" class="sr-only">Talk time</h2>
   <div aria-hidden="true" class="grid gap-x-5 sm:grid-cols-[minmax(8rem,14rem)_minmax(0,1fr)]">
-    <span class="self-end pb-1.5 font-label text-[13px] font-semibold text-muted max-sm:hidden">Speaker</span>
+    <span class="column-head self-end pb-1.5 max-sm:hidden">Speaker</span>
     <div class="relative h-7 border-b border-border text-xs text-muted">
       {% for tick in stems.ticks %}
       <span class="absolute bottom-0 h-1.5 w-px bg-control" style="left:{{ tick.left }}%"></span>
@@ -18,13 +18,13 @@
     <li class="grid items-center gap-x-5 gap-y-1 py-1 sm:grid-cols-[minmax(8rem,14rem)_minmax(0,1fr)]">
       <div class="flex min-w-0 items-center gap-2">
         {{ people::avatar(lane.name, "size-5 text-[9px]") }}
-        <span class="truncate font-label text-[15px] leading-5 font-semibold">{{ lane.name }}</span>
+        <span class="speaker truncate">{{ lane.name }}</span>
         <span class="ml-auto shrink-0 text-xs text-muted">{{ lane.duration() }} · {{ lane.pct }}%</span>
       </div>
       <div aria-hidden="true" class="relative h-5 overflow-hidden rounded-mark bg-rail">
         {% for block in lane.blocks %}
         <a href="/meetings/{{ id }}/transcript#line-{{ block.line }}" tabindex="-1" title="{{ lane.name }} at {{ block.time }}"
-           class="absolute inset-y-0 min-w-[3px] rounded-[2px] opacity-85 hover:opacity-100"
+           class="absolute inset-y-0 min-w-[3px] rounded-mark opacity-85 hover:opacity-100"
            style="left:{{ block.left }}%;width:{{ block.width }}%;background:{{ crate::pages::person_color(lane.name) }}"></a>
         {% endfor %}
       </div>

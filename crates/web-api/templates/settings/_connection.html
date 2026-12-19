@@ -11,9 +11,9 @@
     </div>
     {% if view.sys.managed %}
     <form {{ controls::form("bot-actions", "bot", "connection") }} class="group flex flex-wrap items-center gap-2">
-      <button type="submit" name="action" value="start" class="btn">Start</button>
+      {% if status != "Connected" && status != "Connecting…" %}<button type="submit" name="action" value="start" class="btn">Start</button>{% endif %}
       <button type="submit" name="action" value="restart" class="btn" aria-label="Reconnect (restart bot)">Reconnect</button>
-      <button type="submit" name="action" value="stop" class="btn">Stop</button>
+      {% if status != "Not connected" %}<button type="submit" name="action" value="stop" class="btn">Stop</button>{% endif %}
       {{ controls::pending("Working…") }}
     </form>
     {% endif %}
@@ -27,9 +27,9 @@
           <div>
             <div class="flex items-center gap-2">
               <input class="input" id="discord-token" name="discordToken" type="password" autocomplete="new-password" spellcheck="false" aria-describedby="discord-token-hint" placeholder="{% if view.sys.connection.discord_token.set %}Token set{% else %}No token set{% endif %}">
-              {{ controls::secret_toggle("discord-token", "Show Discord bot token") }}
+              {{ controls::secret_toggle("discord-token", "Discord bot token") }}
             </div>
-            <p class="mt-1 text-muted"><a href="https://discord.com/developers/applications" class="text-accent hover:underline">Discord Developer Portal</a> → your app → Bot.</p>
+            <p class="mt-1 text-muted"><a href="https://discord.com/developers/applications" target="_blank" rel="noopener noreferrer" class="text-accent underline">Discord Developer Portal <span class="sr-only">(opens in a new tab)</span></a> → your app → Bot.</p>
           </div>
         {% endcall %}
         {% call controls::row() %}
@@ -42,10 +42,10 @@
           </div>
         {% endcall %}
         {% call controls::row() %}
-          {{ controls::label("stt-url", "STT sidecar URL", "Leave blank to keep the current local transcription endpoint.") }}
+          {{ controls::label("stt-url", "Local transcription service URL", "Leave blank to keep the current URL.") }}
           <div>
             <input class="input" id="stt-url" name="sttUrl" inputmode="url" autocomplete="off" spellcheck="false" aria-describedby="stt-url-hint" placeholder="{% if view.sys.connection.stt_url.set %}URL set{% else %}http://127.0.0.1:8000{% endif %}">
-            <label class="mt-1 flex min-h-6 items-center gap-2 text-muted"><input type="checkbox" name="resetSttUrl"> Use the default sidecar URL</label>
+            <label class="mt-1 flex min-h-6 items-center gap-2 text-muted"><input type="checkbox" name="resetSttUrl"> Use the default URL</label>
           </div>
         {% endcall %}
         {{ controls::save("Save connection") }}

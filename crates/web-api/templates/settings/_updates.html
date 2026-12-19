@@ -28,13 +28,13 @@
   </div>
   <form {{ controls::form("update-settings", "updates", "updates") }} class="group">
     {% call controls::row() %}
-      {{ controls::label("update-frequency", "Check for updates", "Turn this off to stop all requests to GitHub.") }}
+      {{ controls::label("update-frequency", "Check for updates", "Choose Never to stop automatic requests to GitHub.") }}
       <select class="input" id="update-frequency" name="frequency" aria-describedby="update-frequency-hint">
         {% for frequency in crate::updates::Frequency::ALL %}
         <option value="{{ frequency.slug() }}"{% if frequency == view.update_frequency %} selected{% endif %}>{{ frequency.label() }}</option>
         {% endfor %}
       </select>
     {% endcall %}
-    {{ controls::save("Save update settings") }}
+    {{ controls::save("Save updates") }}
   </form>
 </section>

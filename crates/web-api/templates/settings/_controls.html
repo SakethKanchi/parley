@@ -1,4 +1,4 @@
-{% import "icons.html" as icons %}
+{% import "ui.html" as ui %}
 {% macro heading(id, title, description) %}
 {#- The active tab already shows the title, so the heading is for screen readers only. -#}
 <header class="border-b border-border pb-4">
@@ -6,16 +6,20 @@
   <p class="text-secondary">{{ description }}</p>
 </header>
 {% endmacro %}
-{% macro tab(id, title, view) %}
-<a href="/settings?section={{ id }}"{% if view.show(id) %} aria-current="page"{% endif %} class="-mb-px border-b-2 border-transparent pb-2.5 font-label text-[17px] leading-6 font-semibold text-muted hover:text-text aria-[current=page]:border-accent aria-[current=page]:text-text">{{ title }}</a>
-{% endmacro %}
 {% macro warning(message) %}
-<p class="flex items-start gap-2 py-2 text-text" role="alert">{{ icons::warning("size-4 shrink-0") }} <span>{{ message }}</span></p>
+<div class="mt-2">{{ ui::alert(message) }}</div>
+{% endmacro %}
+{% macro provider_warning(provider, dynamic = false) %}
+<p class="mt-2 text-secondary"{% if dynamic %} data-provider-warning{% endif %}{% if provider.is_empty() %} hidden{% endif %}>
+  <span data-provider-message>{{ crate::pages::settings::provider_name(provider) }} is not configured.</span> Set it up in <a class="text-accent underline" href="/settings?section=keys">API keys</a>.
+</p>
 {% endmacro %}
 {% macro notice(message, error) %}
   {% if !message.is_empty() %}
-    {% if error %}{{ warning(message) }}
-    {% else %}<p class="py-2 text-secondary" role="status">{{ message }}</p>{% endif %}
+  <div class="mt-2">
+    {% if error %}{{ ui::alert(message, true) }}
+    {% else %}{{ ui::status(message, true) }}{% endif %}
+  </div>
   {% endif %}
 {% endmacro %}
 {% macro feedback(view, section) %}
@@ -30,7 +34,7 @@ method="post" action="/settings/{{ route }}" id="{{ id }}"
 hx-post="/settings/{{ route }}" hx-target="#{{ section }}" hx-swap="outerHTML" hx-disable="#{{ id }} button[type=submit]"
 {% endmacro %}
 {% macro row() %}
-<div class="grid gap-x-6 gap-y-2 border-b border-border py-4 min-[1080px]:grid-cols-[minmax(0,1fr)_minmax(0,20rem)] min-[1080px]:items-start">
+<div class="grid gap-x-6 gap-y-2 border-b border-border py-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,20rem)] lg:items-start">
   {{ caller() }}
 </div>
 {% endmacro %}
@@ -40,12 +44,18 @@ hx-post="/settings/{{ route }}" hx-target="#{{ section }}" hx-swap="outerHTML" h
   {% if !hint.is_empty() %}<p id="{{ id }}-hint" class="text-muted">{{ hint }}</p>{% endif %}
 </div>
 {% endmacro %}
+{% macro toggle_row(name, title, hint, checked) %}
+<label class="flex cursor-pointer items-start justify-between gap-3 border-b border-border py-3">
+  <span><span class="block font-medium">{{ title }}</span><span class="mt-0.5 block text-muted">{{ hint }}</span></span>
+  <input type="checkbox" name="{{ name }}" class="mt-0.5 size-4 shrink-0"{% if checked %} checked{% endif %}>
+</label>
+{% endmacro %}
 {% macro pending(message) %}
 <span role="status" class="hidden text-muted group-[.htmx-request]:inline">{{ message }}</span>
 {% endmacro %}
-{% macro save(label) %}
+{% macro save(label, primary = true) %}
 <div class="flex flex-wrap items-center gap-3 pt-4">
-  <button type="submit" class="btn btn-primary">{{ label }}</button>
+  <button type="submit" class="btn{% if primary %} btn-primary{% endif %}">{{ label }}</button>
   {{ pending("Saving…") }}
 </div>
 {% endmacro %}
@@ -58,12 +68,12 @@ hx-post="/settings/{{ route }}" hx-target="#{{ section }}" hx-swap="outerHTML" h
 </select>
 {% endmacro %}
 {% macro secret_toggle(id, label) %}
-<button class="btn aria-pressed:bg-hover" type="button" data-secret-toggle="{{ id }}" aria-controls="{{ id }}" aria-pressed="false" aria-label="{{ label }}" hidden>Show</button>
+<button class="btn" type="button" data-secret-toggle="{{ id }}" aria-controls="{{ id }}" hidden><span data-secret-action>Show</span><span class="sr-only"> {{ label }}</span></button>
 {% endmacro %}
 {% macro key_input(id) %}
 <div class="flex items-center gap-2">
   <input class="input" type="password" name="key" id="{{ id }}" autocomplete="new-password" spellcheck="false" required>
-  {{ secret_toggle(id, "Show API key") }}
+  {{ secret_toggle(id, "API key") }}
 </div>
 {% endmacro %}
 {% macro staged_key(config, section, provider, field) %}

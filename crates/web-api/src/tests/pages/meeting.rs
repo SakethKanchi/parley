@@ -108,6 +108,91 @@ async fn htmx_errors_are_inline_for_deleted_meetings_and_invalid_filters() {
 }
 
 #[tokio::test]
+async fn unknown_manage_value_leaves_both_meeting_tabs_available() {
+    let state = dashboard().await;
+    let id = note(&state, "g1");
+    let client = Client::changed_admin(&state);
+    for tab in ["", "/transcript"] {
+        let page = client
+            .get(&format!("/meetings/{id}{tab}?manage=bogus"))
+            .await;
+        assert_eq!(page.status, 200);
+        assert!(page.text.contains("Beacon review"));
+        assert!(!page.text.contains(r#"id="manage-heading""#));
+    }
+}
+
+#[tokio::test]
+async fn management_links_open_and_close_a_panel_on_either_tab() {
+    let state = dashboard().await;
+    let id = note(&state, "g1");
+    let client = Client::changed_admin(&state);
+    for tab in ["", "/transcript"] {
+        let path = format!("/meetings/{id}{tab}");
+        for (action, heading) in [
+            ("merge", "Merge into this meeting"),
+            ("delete", "Delete this meeting?"),
+        ] {
+            let url = format!("{path}?manage={action}");
+            let headers = &[HX, ("hx-target", "div#meeting-tools")];
+            let opened = client.raw("GET", &url, None, headers).await;
+            assert_eq!(opened.status, 200);
+            let trigger = opened
+                .text
+                .split_once(&format!(r#"href="{url}#manage-heading""#))
+                .unwrap()
+                .1
+                .split_once('>')
+                .unwrap()
+                .0;
+            assert!(trigger.contains(r#"aria-current="true""#));
+            assert!(opened.text.contains(&format!(">{heading}</h2>")));
+            assert!(
+                opened
+                    .text
+                    .contains(r#"id="manage-heading" tabindex="-1" autofocus"#)
+            );
+            let cancel = format!("a#cancel-{action}");
+            let closed = client
+                .raw(
+                    "GET",
+                    &path,
+                    None,
+                    &[
+                        HX,
+                        ("hx-target", "div#meeting-tools"),
+                        ("hx-source", &cancel),
+                    ],
+                )
+                .await;
+            assert_eq!(closed.status, 200);
+            assert!(closed.text.contains("Beacon review"));
+            assert!(!closed.text.contains(r#"id="manage-heading""#));
+            let reopened = closed
+                .text
+                .split_once(&format!(r#"id="{action}-meeting""#))
+                .unwrap()
+                .1
+                .split_once('>')
+                .unwrap()
+                .0;
+            assert!(reopened.contains(" autofocus"));
+        }
+    }
+    let error = client.form(&format!("/meetings/{id}/merge"), "").await;
+    assert_eq!(error.status, 400);
+    let panel = error
+        .text
+        .split_once(r#"id="merge-feedback""#)
+        .unwrap()
+        .1
+        .split_once("</section>")
+        .unwrap()
+        .0;
+    assert!(panel.contains("Select at least one meeting to merge."));
+}
+
+#[tokio::test]
 async fn meeting_escapes_html_in_notes_and_transcript() {
     let state = dashboard().await;
     let id = note(&state, "g1");
@@ -153,6 +238,17 @@ async fn empty_reader_displays_no_speech_status() {
     );
     assert!(page.text.contains("No speech recorded"));
     assert!(page.text.contains("No notes are available"));
+    assert!(!page.text.contains(r#"id="ask-question""#));
+    let ask = Client::changed_admin(&state)
+        .raw(
+            "POST",
+            &format!("/meetings/{id}/ask"),
+            Some("question=What+was+decided%3F"),
+            &[FORM, HX],
+        )
+        .await;
+    assert_eq!(ask.status, 400);
+    assert!(ask.text.contains("No transcript is available"));
 }
 
 #[tokio::test]
@@ -202,6 +298,10 @@ async fn notes_sections_and_navigation_follow_the_meetings_server() {
     }
     let notes = body.text.split_once(">Summary</h2>").unwrap().1;
     assert_eq!(notes.matches("/transcript#line-").count(), 2);
+    assert!(
+        notes.contains("Related transcript at </span><span aria-hidden=\"true\">≈</span>04:18")
+    );
+    assert!(notes.contains("Transcript at </span>04:12"));
     // One lane per speaker; Bob is missing from the summary's talk time, so his lane comes from his lines.
     let stems = body
         .text
@@ -224,8 +324,8 @@ async fn notes_sections_and_navigation_follow_the_meetings_server() {
         );
     }
     let nav = body.text.split_once("Neighboring meetings").unwrap().1;
-    let previous = nav.split_once("Previous · Older").unwrap().0;
-    let next = nav.split_once("Previous · Older").unwrap().1;
+    let (previous, next) = nav.split_once("Older meeting").unwrap();
+    assert!(next.contains("Newer meeting"));
     assert!(previous.contains(&format!("href=\"/meetings/{older}\"")));
     assert!(next.contains(&format!("href=\"/meetings/{newer}\"")));
     assert!(
@@ -262,6 +362,15 @@ async fn transcript_lists_anchored_lines_and_filters_by_text_and_speaker() {
     assert!(!matching.text.contains("<!doctype"));
     assert!(matching.text.contains("We located the encrypted beacon."));
     assert!(!matching.text.contains("I will check the backup antenna."));
+    for (id, value) in [
+        ("speaker-all", ""),
+        ("speaker-1", "Alice"),
+        ("speaker-2", "Bob"),
+    ] {
+        let button = format!(r#"id="{id}" type="submit" name="speaker" value="{value}""#);
+        assert!(full.text.contains(&button));
+        assert!(matching.text.contains(&button));
+    }
     let speaker = client.get(&format!("{path}?speaker=Bob")).await;
     assert!(speaker.text.contains(r#"value="Bob" aria-current="true""#));
     assert!(!speaker.text.contains(r#"value="" aria-current="true""#));
@@ -275,6 +384,10 @@ async fn transcript_lists_anchored_lines_and_filters_by_text_and_speaker() {
             .contains("No transcript lines match")
     );
     let empty = meeting(&state, "g1", "c", "empty");
+    state
+        .store
+        .set_meeting_status(empty, "empty", None)
+        .unwrap();
     assert!(
         client
             .get(&format!("/meetings/{empty}"))
@@ -340,6 +453,11 @@ async fn ask_renders_an_answer_in_both_modes_and_an_inline_error() {
     assert_eq!(page.text.matches(r#"hx-config="timeout:0""#).count(), 2);
     assert!(page.text.contains(r#"id="ask-answer" aria-live="polite">"#));
     assert!(page.text.contains("Asking…"));
+    for tab in ["", "/transcript"] {
+        let reader = client.get(&format!("/meetings/{id}{tab}")).await;
+        let (before_ask, _) = reader.text.split_once(r#"id="ask-heading""#).unwrap();
+        assert!(before_ask.contains(r#"id="action-items""#));
+    }
     let answer = client
         .raw(
             "POST",
@@ -360,7 +478,7 @@ async fn ask_renders_an_answer_in_both_modes_and_an_inline_error() {
         .await;
     assert_eq!(invalid.status, 400);
     assert!(invalid.text.contains("role=\"alert\""));
-    assert!(invalid.text.contains("question required"));
+    assert!(invalid.text.contains("Type a question first."));
     assert!(!invalid.text.contains("<!doctype"));
     let missing_form = client.raw("POST", &path, None, &[HX]).await;
     assert_eq!(missing_form.status, 415);
@@ -582,7 +700,7 @@ async fn retry_redirects_and_keeps_validation_errors_inline() {
 #[tokio::test]
 async fn processing_reader_refreshes_when_meeting_is_ready() {
     let mut state = dashboard().await;
-    let id = note(&state, "g1");
+    let id = meeting(&state, "g1", "c", "war-room");
     let bot = Arc::new(FakeBot {
         sessions: Mutex::new(vec![LiveMeeting {
             meeting_id: id,
@@ -603,13 +721,30 @@ async fn processing_reader_refreshes_when_meeting_is_ready() {
         .set_meeting_status(id, "processing", None)
         .unwrap();
     assert_eq!(client.raw("GET", &path, None, &[HX]).await.status, 204);
-    assert!(
-        client
-            .get(&format!("/meetings/{id}"))
-            .await
-            .text
-            .contains("every 5s")
-    );
+    for (tab, expected) in [
+        ("", "Notes appear when processing finishes."),
+        (
+            "/transcript",
+            "The transcript appears when processing finishes.",
+        ),
+    ] {
+        let page = client.get(&format!("/meetings/{id}{tab}")).await;
+        assert!(page.text.contains("every 5s"));
+        assert!(page.text.contains(expected));
+        assert!(!page.text.contains(r#"id="ask-question""#));
+    }
+    bot.sessions.lock().unwrap()[0].phase = "recording".into();
+    let recording = client.get(&format!("/meetings/{id}")).await;
+    let status = recording
+        .text
+        .split_once(r#"aria-label="Meeting status""#)
+        .unwrap()
+        .1
+        .split_once("</section>")
+        .unwrap()
+        .0;
+    assert!(status.contains(r#"data-elapsed-since=""#));
+    assert!(status.contains(r#"href="/live""#));
     bot.sessions.lock().unwrap().clear();
     state.store.set_meeting_status(id, "done", None).unwrap();
     let response = client.raw("GET", &path, None, &[HX]).await;
@@ -638,6 +773,7 @@ async fn members_can_read_and_export_but_cannot_mutate_meetings_or_todos() {
     let page = client.get(&path).await;
     assert_eq!(page.status, 200);
     assert!(page.text.contains("Confirm the signal source"));
+    assert!(page.text.contains("An admin can retry this."));
     for (action, form) in [
         ("merge", format!("source={source}")),
         ("delete", "confirm=yes".into()),
@@ -684,6 +820,18 @@ async fn merge_is_same_server_and_delete_requires_confirmation() {
     let path = format!("/meetings/{target}");
     let client = Client::changed_admin(&state);
     let merge = client.get(&format!("{path}?manage=merge")).await;
+    assert!(
+        merge
+            .text
+            .contains("Parley deletes their notes and untouched action items")
+    );
+    assert!(
+        merge
+            .text
+            .contains("regenerates the notes for this meeting.")
+    );
+    assert!(merge.text.contains("This cannot be undone."));
+    assert!(merge.text.contains(r##"hx-target="#merge-feedback""##));
     for id in [source, second] {
         assert!(
             merge
@@ -709,6 +857,8 @@ async fn merge_is_same_server_and_delete_requires_confirmation() {
         .await;
     assert_eq!(empty.status, 400);
     assert!(empty.text.contains("Select at least one meeting to merge."));
+    assert!(empty.text.contains(r#"role="alert" class="alert""#));
+    assert!(empty.text.contains(r#"tabindex="-1""#));
     assert!(!empty.text.contains("<!doctype"));
     assert!(!empty.text.contains("sourceIds"));
     let merged = client
@@ -730,6 +880,18 @@ async fn merge_is_same_server_and_delete_requires_confirmation() {
     assert!(state.store.get_meeting(target).unwrap().is_some());
     let confirm = client.get(&format!("{path}?manage=delete")).await;
     assert!(confirm.text.contains("This cannot be undone"));
+    assert!(confirm.text.contains(r##"hx-target="#delete-feedback""##));
+    let native_error = client.form(&format!("{path}/delete"), "").await;
+    let panel = native_error
+        .text
+        .split_once(r#"id="delete-feedback""#)
+        .unwrap()
+        .1
+        .split_once("</section>")
+        .unwrap()
+        .0;
+    assert!(panel.contains("Confirm before deleting this meeting."));
+    assert!(panel.contains(r#"role="alert" class="alert""#));
     let deleted = client.form(&format!("{path}/delete"), "confirm=yes").await;
     assert_eq!(deleted.status, 303);
     assert_eq!(deleted.headers[header::LOCATION], "/");

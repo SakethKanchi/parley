@@ -22,5 +22,5 @@
 {% endmacro %}
 
 {% macro description(todo) %}
-<span class="min-w-0 wrap-break-word"><span class="{% if todo.done != 0 %}text-muted line-through decoration-control{% endif %}">{{ todo.task }}</span>{% if !todo.assignees.is_empty() %} <span class="mt-0.5 flex flex-wrap gap-x-3 text-[13px] text-muted"><span class="sr-only">Owner: </span>{% for owner in todo.assignees %}{{ assignees::label(owner) }}{% endfor %}</span>{% endif %}</span>
+<span class="min-w-0 wrap-break-word"><span class="{% if todo.done != 0 %}text-muted line-through decoration-control{% endif %}">{{ todo.task }}</span>{% if !todo.assignees.is_empty() %} <span class="mt-0.5 flex flex-wrap gap-x-3 text-meta text-muted"><span class="sr-only">Owner: </span>{% for owner in todo.assignees %}{{ assignees::label(owner) }}{% endfor %}</span>{% endif %}</span>
 {% endmacro %}

@@ -12,14 +12,16 @@
   <p role="status" class="text-secondary">Connecting… registering slash commands</p>
   <noscript><p class="mt-2"><a class="text-accent underline underline-offset-2" href="/setup?step=3">Check connection</a></p></noscript>
   {% else if connection_failed %}
-  <p role="alert" class="flex items-start gap-2">{{ icons::warning("size-4 shrink-0") }}<span>Could not connect to Discord. Check your credentials and try again.</span></p>
+  {{ ui::alert("Could not connect to Discord. Check your credentials and try again.") }}
+  <a class="btn mt-3" href="/setup?step=2">Edit credentials</a>
   {% else %}
   <p role="status" class="text-secondary">The bot is not connected. Edit your credentials to try again.</p>
+  <a class="btn mt-3" href="/setup?step=2">Edit credentials</a>
   {% endif %}
 </div>
 
 <section class="mt-6" aria-labelledby="setup-commands">
-  <h3 id="setup-commands" class="font-semibold">Discord slash commands</h3>
+  <h3 id="setup-commands" class="section-title">Discord slash commands</h3>
   <dl class="mt-2 divide-y divide-border border-y border-border">
     {% for command in COMMAND_CATALOG %}
     <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1 py-2 sm:flex-nowrap">

@@ -1,3 +1,33 @@
+{%- import "icons.html" as icons -%}
+
 {%- macro filter_chip(current, current_kind = "true") -%}
-{% if current %}aria-current="{{ current_kind }}" {% endif %}class="inline-flex min-h-8 max-w-full cursor-pointer items-center gap-1.5 rounded-control border px-3 font-medium {% if current %}border-accent/70 bg-accent/12 text-accent{% else %}border-border text-secondary hover:border-control hover:bg-hover hover:text-text{% endif %}"
+{% if current %}aria-current="{{ current_kind }}" {% endif %}class="inline-flex min-h-8 max-w-full cursor-pointer items-center gap-1.5 rounded-control border px-3 font-medium {% if current %}border-accent/70 bg-accent/12 text-accent{% else %}border-control text-secondary hover:border-secondary hover:bg-hover hover:text-text{% endif %}"
+{%- endmacro -%}
+
+{#- A link tab on a shared rule (wrap tabs in `flex gap-6 border-b border-border`). -#}
+{%- macro tab(href, label, current) -%}
+<a href="{{ href }}"{% if current %} aria-current="page"{% endif %} class="tab">{{ label }}</a>
+{%- endmacro -%}
+
+{#- An error message. `focus` moves focus to it after an htmx swap so keyboard and screen-reader users land on the result. -#}
+{%- macro alert(message, focus = false, id = "") -%}
+<p role="alert" class="alert"{% if !id.is_empty() %} id="{{ id }}"{% endif %}{% if focus %} tabindex="-1" hx-on:load="this.focus()"{% endif %}>{{ icons::warning("size-4 shrink-0") }}<span>{{ message }}</span></p>
+{%- endmacro -%}
+
+{#- A success or progress message; `focus` works as in `alert`. -#}
+{%- macro status(message, focus = false) -%}
+<p role="status" class="text-secondary"{% if focus %} tabindex="-1" hx-on:load="this.focus()"{% endif %}>{{ message }}</p>
+{%- endmacro -%}
+
+{#- An empty state panel; the caller supplies the body text and any action. -#}
+{%- macro empty(title) -%}
+<div class="panel mt-6 space-y-1 px-6 py-8 text-center">
+  <h2 class="section-title">{{ title }}</h2>
+  {{ caller() }}
+</div>
+{%- endmacro -%}
+
+{#- A set/not-set status dot: filled when set, outlined when not. Not interactive, so never amber. -#}
+{%- macro status_dot(set) -%}
+<span aria-hidden="true" class="inline-block size-2 shrink-0 rounded-full {% if set %}bg-secondary{% else %}border border-control{% endif %}"></span>
 {%- endmacro -%}

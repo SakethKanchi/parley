@@ -1,5 +1,3 @@
-{% import "icons.html" as icons %}
-
 {% macro dot(recording) %}
   {%- if recording -%}
   <span class="block size-2 rounded-full bg-live" aria-hidden="true"></span>
@@ -7,21 +5,18 @@
   {%- endif -%}
 {% endmacro %}
 
-{% macro stop(meeting, next, label, style) %}
+{% macro stop(meeting, next) %}
 {# Keep the request class while the recording's attendees or other sessions change. #}
 <form id="live-stop-{{ meeting.meeting_id }}" method="post" action="/live/stop" class="group" hx-morph-skip
-      hx-post="/live/stop" hx-target="#live-stop-feedback" hx-sync="this:drop"
+      hx-post="/live/stop" hx-target="find .stop-feedback" hx-sync="this:drop" hx-disable="find button"
       hx-confirm="Stop this recording? Parley will leave the channel and post the notes.">
   <input type="hidden" name="guild" value="{{ meeting.guild_id }}">
   <input type="hidden" name="channel" value="{{ meeting.channel_id }}">
   <input type="hidden" name="next" value="{{ next }}">
-  <button class="btn {{ style }}" type="submit" aria-label="{{ label }} in {{ meeting.channel_name }}">
-    <span class="group-[.htmx-request]:hidden">{{ label }}</span>
+  <button class="btn btn-danger" type="submit" aria-label="Stop recording in #{{ meeting.channel_name }}">
+    <span class="group-[.htmx-request]:hidden">Stop recording</span>
     <span class="hidden group-[.htmx-request]:inline">Stopping…</span>
   </button>
+  <div class="stop-feedback mt-2 max-w-sm text-left empty:hidden"></div>
 </form>
-{% endmacro %}
-
-{% macro error(message) %}
-<p role="alert" class="mt-4 flex items-center gap-2">{{ icons::warning("size-4 shrink-0") }} {{ message }}</p>
 {% endmacro %}

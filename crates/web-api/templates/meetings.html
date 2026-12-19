@@ -11,8 +11,8 @@
   <h1 class="page-title">Meetings</h1>
 
   {% if let Some(guild) = shell.guild() %}
-    <div id="live-stop-feedback" class="empty:hidden" aria-live="polite"></div>
-    <div id="meeting-list-feedback"></div>
+    <div id="live-stop-feedback" class="mt-4 empty:hidden">{%- if let Some(message) = stop_error -%}{{ ui::alert(message) }}{%- endif -%}</div>
+    <div id="meeting-list-feedback" class="mt-4 empty:hidden"></div>
     <div id="meeting-list-{{ guild.id }}" hx-get="{{ next }}" hx-trigger="meetings-refresh from:body"
          hx-select="#meeting-list-{{ guild.id }}" hx-swap="outerHTML swapEmpty:false">
     {% if let Some(data) = data %}
@@ -25,14 +25,14 @@
 
     <div id="meeting-recordings">
       {% for recording in data.recordings %}
-        {{ recording_row::row(recording.session.meeting, recording.attendees(), recording.attendees().take(4), recording.elapsed, next) }}
+        {{ recording_row::row(recording.session, recording.elapsed, next, shell.user.is_admin) }}
       {% endfor %}
     </div>
 
     <div id="meeting-history" class="mt-8 space-y-8">
       {% for group in data.groups %}
         <section>
-          <h2 class="mb-2.5 flex items-baseline gap-2 px-1 font-label text-[15px] leading-5 font-semibold text-secondary"><span>{{ group.label }}</span> <span class="font-sans text-xs font-normal text-muted">{{ group.rows.len() }}</span></h2>
+          <h2 class="section-title mb-2.5 flex items-baseline gap-2 px-1"><span>{{ group.label }}</span> <span class="font-sans text-meta font-normal text-muted">{{ group.rows.len() }}<span class="sr-only"> {% if group.rows.len() == 1 %}meeting{% else %}meetings{% endif %}</span></span></h2>
           <ol role="list" class="panel divide-y divide-border">
             {% for row in group.rows %}
               {% include "meetings/_row.html" %}
@@ -41,22 +41,18 @@
         </section>
       {% else %}
         {% if data.recordings.is_empty() && data.filtered %}
-          <div class="panel px-6 py-8 text-center">
-            <h2 class="section-title">No meetings in this channel</h2>
-            <p class="mt-1 text-secondary"><a class="font-medium text-accent underline underline-offset-4" href="/">Show all channels</a></p>
-          </div>
+          {% call ui::empty("No meetings in this channel") %}
+            <p class="text-secondary"><a class="font-medium text-accent underline underline-offset-4" href="/">Show all channels</a></p>
+          {% endcall %}
         {% else if data.recordings.is_empty() %}
-          <div class="panel px-6 py-10 text-center">
-            <h2 class="section-title">No meetings yet</h2>
-            <p class="mx-auto mt-1.5 max-w-md text-secondary">Use <span class="rounded-mark bg-hover px-1.5 py-0.5 font-medium text-text">/join</span> in a Discord voice channel. Parley records each speaker on their own track and posts notes when the call ends.</p>
-          </div>
+          {% call ui::empty("No meetings yet") %}
+            <p class="mx-auto max-w-md text-secondary">Use <span class="rounded-mark bg-hover px-1.5 py-0.5 font-medium text-text">/join</span> in a Discord voice channel. Parley records each speaker on their own track and posts notes when the call ends.</p>
+          {% endcall %}
         {% endif %}
       {% endfor %}
     </div>
     {% else %}
-    <p role="alert" class="mt-6 flex items-center gap-2">
-      {{ icons::warning() }} Could not load meetings. Reload to try again.
-    </p>
+    <div class="mt-6">{{ ui::alert("Could not load meetings. Reload to try again.") }}</div>
     {% endif %}
     </div>
   {% else %}

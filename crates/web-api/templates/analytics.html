@@ -1,29 +1,29 @@
 {% extends "base.html" %}
-{% import "icons.html" as icons %}
 {% import "people.html" as people %}
+{% import "ui.html" as ui %}
 {% block title %}Analytics{% endblock %}
 {% block content %}
 <h1 class="page-title">Analytics</h1>
 {% if shell.guild().is_some() %}<p class="mt-1.5 text-secondary">How this server meets</p>{% endif %}
 {% if failed %}
-  <p role="alert" class="mt-8 flex items-start gap-2">{{ icons::warning("size-4 shrink-0 text-secondary") }}<span>Could not load analytics. Reload this page to try again.</span></p>
+  <div class="mt-8 max-w-xl">{{ ui::alert("Could not load analytics. Reload this page to try again.") }}</div>
 {% else if let Some(analytics) = analytics %}
   <dl class="panel mt-7 grid grid-cols-2 tabular-nums lg:grid-cols-4 [&>div]:border-border [&>div]:px-5 [&>div]:py-4 max-lg:[&>div:nth-child(-n+2)]:border-b max-lg:[&>div:nth-child(odd)]:border-r lg:[&>div:not(:last-child)]:border-r">
     <div class="flex flex-col">
-      <dt class="order-2 mt-0.5 text-secondary">Meetings <span class="text-muted">· {{ analytics.active_days }} active day{% if analytics.active_days != 1 %}s{% endif %}</span></dt>
-      <dd class="font-label text-[30px] leading-9 font-semibold">{{ analytics.total_meetings }}</dd>
+      <dt class="order-2 mt-0.5 text-secondary">Meetings <span class="block text-muted">{{ analytics.active_days }} active day{% if analytics.active_days != 1 %}s{% endif %}</span></dt>
+      <dd class="page-title">{{ analytics.total_meetings }}</dd>
     </div>
     <div class="flex flex-col">
-      <dt class="order-2 mt-0.5 text-secondary">Talk time <span class="text-muted">· {{ analytics.utterances }} utterance{% if analytics.utterances != 1 %}s{% endif %}</span></dt>
-      <dd class="font-label text-[30px] leading-9 font-semibold">{{ analytics.talk_time }}</dd>
+      <dt class="order-2 mt-0.5 text-secondary">Talk time <span class="block text-muted">{{ analytics.utterances }} utterance{% if analytics.utterances != 1 %}s{% endif %}</span></dt>
+      <dd class="page-title">{{ analytics.talk_time }}</dd>
     </div>
     <div class="flex flex-col">
       <dt class="order-2 mt-0.5 text-secondary">Meetings per active day</dt>
-      <dd class="font-label text-[30px] leading-9 font-semibold">{{ analytics.meetings_per_day }}</dd>
+      <dd class="page-title">{{ analytics.meetings_per_day }}</dd>
     </div>
     <div class="flex flex-col">
-      <dt class="order-2 mt-0.5 text-secondary">Action items <span class="text-muted">· {{ analytics.tasks_open }} open · {{ analytics.tasks_done_percent }}% done</span></dt>
-      <dd class="font-label text-[30px] leading-9 font-semibold">{{ analytics.tasks_total }}</dd>
+      <dt class="order-2 mt-0.5 text-secondary">Action items <span class="block text-muted">{{ analytics.tasks_open }} open · {{ analytics.tasks_done_percent }}% done</span></dt>
+      <dd class="page-title">{{ analytics.tasks_total }}</dd>
     </div>
   </dl>
 
@@ -32,7 +32,8 @@
       <h2 class="section-title">Meetings per day</h2>
       <p class="text-xs text-muted">Last 30 days</p>
     </div>
-    {% if analytics.total_meetings == 0 %}<p class="mt-3 text-muted">No meetings yet.</p>{% endif %}
+    {% if analytics.total_meetings == 0 %}<p class="mt-3 text-muted">No meetings yet.</p>
+    {% else if analytics.recent_meetings == 0 %}<p class="mt-3 text-muted">No meetings in the last 30 days.</p>{% endif %}
     {% include "analytics/timeline.html" %}
   </section>
 
@@ -44,7 +45,7 @@
       <ol role="list" class="panel mt-3 space-y-2 px-4 py-4 tabular-nums">
         {% for person in analytics.people.iter().take(*analytics.talk_leaders) %}
         <li class="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-5 gap-y-1 max-lg:pb-1 lg:grid-cols-[minmax(9rem,13rem)_minmax(0,3fr)_minmax(12rem,auto)]">
-          <span class="flex min-w-0 items-center gap-2">{{ people::avatar(person.name, "size-5 text-[9px]") }}<span class="truncate font-label text-[15px] font-semibold">{{ person.name }}</span></span>
+          <span class="flex min-w-0 items-center gap-2">{{ people::avatar(person.name, "size-5 text-[9px]") }}<span class="speaker truncate">{{ person.name }}</span></span>
           <svg aria-hidden="true" class="order-last h-5 w-full overflow-hidden rounded-mark max-lg:col-span-2 lg:order-none" viewBox="0 0 100 20" preserveAspectRatio="none">
             <rect class="fill-rail" width="100" height="20"/>
             <rect width="{{ person.talk_percent }}" height="20" rx="1" style="fill:{{ crate::pages::person_color(person.name) }}"/>
@@ -53,17 +54,6 @@
         </li>
         {% endfor %}
       </ol>
-      {% if !analytics.word_leaders.is_empty() %}
-      <details class="mt-5">
-        <summary class="w-fit cursor-pointer rounded-mark text-secondary hover:text-text">Words spoken</summary>
-        <ol role="list" class="mt-3 max-w-sm divide-y divide-border tabular-nums">
-          {% for i in analytics.word_leaders %}
-          {% let person = analytics.people[*i] %}
-          <li class="flex justify-between gap-4 py-2"><span class="wrap-anywhere">{{ person.name }}</span><span class="text-secondary">{{ person.words }}</span></li>
-          {% endfor %}
-        </ol>
-      </details>
-      {% endif %}
     {% endif %}
   </section>
 
@@ -77,19 +67,19 @@
     {% else %}
       <div class="panel mt-3 overflow-x-auto" role="region" aria-labelledby="participation-heading" tabindex="0">
         <table aria-labelledby="participation-heading" class="w-full min-w-md border-collapse text-right tabular-nums">
-          <thead class="border-b border-border font-label text-[14px] text-muted">
+          <thead class="column-head border-b border-border">
             <tr>
-              <th scope="col" class="px-4 py-2.5 text-left font-semibold">Person</th>
-              <th scope="col" class="px-4 py-2.5 font-semibold">Meetings attended</th>
-              <th scope="col" class="px-4 py-2.5 font-semibold">Talk time</th>
-              <th scope="col" class="px-4 py-2.5 font-semibold">Words spoken</th>
-              <th scope="col" class="px-4 py-2.5 font-semibold">Action items done</th>
+              <th scope="col" class="px-4 py-2.5 text-left">Person</th>
+              <th scope="col" class="px-4 py-2.5">Meetings attended</th>
+              <th scope="col" class="px-4 py-2.5">Talk time</th>
+              <th scope="col" class="px-4 py-2.5">Words spoken</th>
+              <th scope="col" class="px-4 py-2.5">Action items done</th>
             </tr>
           </thead>
           <tbody class="divide-y divide-border">
             {% for person in analytics.people %}
             <tr class="hover:bg-hover/60">
-              <th scope="row" class="px-4 py-2.5 text-left font-medium"><span class="inline-flex items-center gap-2.5">{{ people::avatar(person.name) }}<span class="wrap-anywhere">{{ person.name }}</span></span></th>
+              <th scope="row" class="px-4 py-2.5 text-left font-medium whitespace-nowrap"><span class="inline-flex items-center gap-2.5">{{ people::avatar(person.name) }}<span>{{ person.name }}</span></span></th>
               <td class="px-4 py-2.5">{{ person.meetings }}</td>
               <td class="px-4 py-2.5 whitespace-nowrap text-secondary">{{ person.talk_time() }}</td>
               <td class="px-4 py-2.5 text-secondary">{{ person.words }}</td>

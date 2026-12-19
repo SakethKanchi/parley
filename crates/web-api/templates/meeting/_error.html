@@ -1,2 +1,2 @@
-{% import "icons.html" as icons %}
-<p role="alert" class="mt-3 flex items-start gap-2">{{ icons::warning("size-4 shrink-0") }} {{ message }}</p>
+{% import "ui.html" as ui %}
+{{ ui::alert(message, focus = true) }}

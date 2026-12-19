@@ -8,6 +8,14 @@
   /* Scribble-strip labels: section heads, lane names, column heads, tabs. Sentence case only. */
   --font-label: "Barlow Condensed", Barlow, ui-sans-serif, system-ui, sans-serif;
 
+  /* Type roles beyond Tailwind's scale: meta lines and timecodes, list text, the reading column. */
+  --text-meta: 0.8125rem;
+  --text-meta--line-height: 1.125rem;
+  --text-lead: 0.9375rem;
+  --text-lead--line-height: 1.5rem;
+  --text-reading: 1rem;
+  --text-reading--line-height: 1.625rem;
+
   /* Only design-system colors exist, so a stray palette class fails to build into CSS. */
   --color-*: initial;
   --color-bg: #161412;
@@ -125,6 +133,21 @@
     border-color: var(--color-live);
     background: color-mix(in srgb, var(--color-live) 14%, var(--color-surface));
   }
+  /* Secondary actions in headers and rows: no edge until hovered. */
+  .btn-quiet {
+    border-color: transparent;
+    background: transparent;
+    color: var(--color-secondary);
+  }
+  .btn-quiet:hover,
+  .btn-quiet[aria-current] {
+    border-color: transparent;
+    background: var(--color-hover);
+    color: var(--color-text);
+  }
+  .btn-quiet.btn-danger:hover {
+    background: color-mix(in srgb, var(--color-live) 14%, transparent);
+  }
 
   .input {
     inline-size: 100%;
@@ -142,6 +165,9 @@
   }
   .input:focus {
     border-color: var(--color-accent);
+  }
+  .input[aria-invalid="true"] {
+    border-color: var(--color-live);
   }
   select.input {
     appearance: none;
@@ -216,6 +242,61 @@
     line-height: 1.5rem;
     font-weight: 600;
     letter-spacing: 0.005em;
+  }
+  /* Scribble-strip roles; see DESIGN.md Typography. */
+  .counter {
+    font-family: var(--font-label);
+    font-size: 2.75rem;
+    line-height: 2.75rem;
+    font-weight: 600;
+  }
+  .speaker {
+    font-family: var(--font-label);
+    font-size: 0.9375rem;
+    line-height: 1.25rem;
+    font-weight: 600;
+  }
+  .column-head {
+    font-family: var(--font-label);
+    font-size: 0.8125rem;
+    line-height: 1.125rem;
+    font-weight: 600;
+    color: var(--color-muted);
+  }
+
+  /* Link tabs on a shared rule; the current page carries aria-current. */
+  .tab {
+    margin-block-end: -1px;
+    padding-block-end: 0.625rem;
+    border-block-end: 2px solid transparent;
+    font-family: var(--font-label);
+    font-size: 1.0625rem;
+    line-height: 1.5rem;
+    font-weight: 600;
+    color: var(--color-muted);
+    white-space: nowrap;
+  }
+  .tab:hover {
+    color: var(--color-text);
+  }
+  .tab[aria-current] {
+    border-color: var(--color-accent);
+    color: var(--color-text);
+  }
+
+  /* Errors carry a Record Red edge and mark; the message stays Paper. */
+  .alert {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.5rem;
+    padding: 0.5rem 0.75rem;
+    border: 1px solid color-mix(in srgb, var(--color-live) 55%, transparent);
+    border-radius: var(--radius-control);
+    background: color-mix(in srgb, var(--color-live) 8%, transparent);
+    & > svg {
+      margin-block-start: 0.125rem;
+      color: var(--color-live);
+    }
   }
 
   /* A panel is the one raised surface; never put a panel inside a panel. */

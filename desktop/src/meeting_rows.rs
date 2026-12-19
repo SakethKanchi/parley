@@ -1,36 +1,20 @@
-use std::{cmp::Reverse, collections::BTreeMap};
+use std::{
+    cmp::Reverse,
+    collections::{BTreeMap, HashMap},
+};
 
-use chrono::{DateTime, Datelike, Local, NaiveDate, NaiveDateTime, TimeZone, Utc};
+use chrono::{DateTime, Local, Utc};
 use gpui::SharedString;
 use store::{RichMeeting, Store};
+use web_api::{
+    LiveMeeting,
+    ops::{
+        DayGroup, MeetingStatus, date_label, duration, meeting_status, parse_utc, person_index,
+        short_time,
+    },
+};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum DayGroup {
-    Today,
-    Yesterday,
-    ThisWeek,
-    Earlier,
-}
-
-impl DayGroup {
-    fn for_date(today: NaiveDate, date: Option<NaiveDate>) -> Self {
-        match date.map(|date| (today - date).num_days()) {
-            Some(..=0) => Self::Today,
-            Some(1) => Self::Yesterday,
-            Some(2..=6) => Self::ThisWeek,
-            _ => Self::Earlier,
-        }
-    }
-
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::Today => "Today",
-            Self::Yesterday => "Yesterday",
-            Self::ThisWeek => "This week",
-            Self::Earlier => "Earlier",
-        }
-    }
-}
+use crate::theme;
 
 pub struct Group {
     pub day: DayGroup,
@@ -60,17 +44,23 @@ pub struct MeetingRow {
     pub actions: SharedString,
     pub duration: SharedString,
     pub time: SharedString,
-    pub status: Option<(&'static str, bool)>,
+    pub status: MeetingStatus,
     pub day: DayGroup,
 }
 
 impl MeetingHistory {
-    pub fn load(store: &Store, guild_id: Option<&str>) -> store::Result<Self> {
-        let Some(guild_id) = guild_id else {
-            return Ok(Self::default());
-        };
-
+    pub fn load(
+        store: &Store,
+        guild_id: &str,
+        live: &[LiveMeeting],
+        is_reprocessing: impl Fn(i64) -> bool,
+    ) -> store::Result<Self> {
         let now = Local::now();
+        let live: HashMap<_, _> = live
+            .iter()
+            .filter(|meeting| meeting.guild_id == guild_id)
+            .map(|meeting| (meeting.meeting_id, meeting.phase == "recording"))
+            .collect();
         // The dashboard uses a negative SQLite LIMIT to read the whole guild history.
         let records = store.list_recent_rich(guild_id, Some(-1))?;
         let mut records: Vec<_> = records
@@ -84,7 +74,17 @@ impl MeetingHistory {
 
         let rows: Vec<_> = records
             .into_iter()
-            .map(|(start, record)| MeetingRow::from_record(record, start, now))
+            .map(|(start, record)| {
+                let id = record.meeting.id;
+                let live = live.get(&id).copied();
+                let status = meeting_status(
+                    &record.meeting,
+                    now.to_utc(),
+                    live,
+                    live.is_none() && is_reprocessing(id),
+                );
+                MeetingRow::from_record(record, start, now, status)
+            })
             .collect();
 
         let mut channels = BTreeMap::new();
@@ -131,29 +131,12 @@ impl MeetingRow {
         record: RichMeeting,
         start: Option<DateTime<Utc>>,
         now: DateTime<Local>,
+        status: MeetingStatus,
     ) -> Self {
         let meeting = record.meeting;
         let end = meeting.ended_at.as_deref().and_then(parse_utc);
         let local = start.map(|start| start.with_timezone(&Local));
         let today = now.date_naive();
-        let status = match meeting.status.as_str() {
-            "recording" => Some(("Recording", true)),
-            "processing"
-                if end
-                    .or(start)
-                    .is_some_and(|time| (now.to_utc() - time).num_hours() >= 1) =>
-            {
-                Some(("Stuck processing", true))
-            }
-            "processing" => Some(("Processing", false)),
-            "transcription_failed" => Some(("Transcription failed", true)),
-            "summary_failed" => Some(("Summary failed", true)),
-            "done" if meeting.transcription_complete == Some(0) => {
-                Some(("Transcription incomplete", true))
-            }
-            "empty" => Some(("No speech recorded", false)),
-            _ => None,
-        };
         let title = nonblank(record.title.as_str())
             .filter(|_| !record.failed)
             .map_or_else(
@@ -199,7 +182,9 @@ impl MeetingRow {
                 .as_ref()
                 .map_or_else(|| "—".into(), |time| short_time(time, today).into()),
             status,
-            day: DayGroup::for_date(today, local.map(|time| time.date_naive())),
+            day: local.map_or(DayGroup::Earlier, |time| {
+                DayGroup::for_date(time.date_naive(), today)
+            }),
         }
     }
 }
@@ -208,46 +193,8 @@ fn nonblank(value: Option<&str>) -> Option<&str> {
     value.filter(|text| !text.trim().is_empty())
 }
 
-pub(crate) fn parse_utc(value: &str) -> Option<DateTime<Utc>> {
-    DateTime::parse_from_rfc3339(value)
-        .map(|time| time.to_utc())
-        .or_else(|_| {
-            NaiveDateTime::parse_from_str(value, "%Y-%m-%d %H:%M:%S%.f").map(|time| time.and_utc())
-        })
-        .ok()
-}
-
-fn date_label<T: TimeZone>(time: &DateTime<T>, today: NaiveDate) -> String
-where
-    T::Offset: std::fmt::Display,
-{
-    let format = if time.year() == today.year() {
-        "%b %-d"
-    } else {
-        "%b %-d, %Y"
-    };
-    time.format(format).to_string()
-}
-
-fn short_time<T: TimeZone>(time: &DateTime<T>, today: NaiveDate) -> String
-where
-    T::Offset: std::fmt::Display,
-{
-    match DayGroup::for_date(today, Some(time.date_naive())) {
-        DayGroup::Today | DayGroup::Yesterday => time.format("%-I:%M %p").to_string(),
-        DayGroup::ThisWeek => time.format("%a %-I:%M %p").to_string(),
-        DayGroup::Earlier => date_label(time, today),
-    }
-}
-
-pub(crate) fn duration(ms: i64) -> String {
-    let seconds = ms.max(0) / 1000;
-    match (seconds / 3600, seconds % 3600 / 60) {
-        (0, 0) => format!("{seconds}s"),
-        (0, minutes) => format!("{minutes}m"),
-        (hours, 0) => format!("{hours}h"),
-        (hours, minutes) => format!("{hours}h {minutes}m"),
-    }
+pub(crate) fn person_color(name: &str) -> u32 {
+    theme::PENCIL[person_index(name)]
 }
 
 #[cfg(test)]

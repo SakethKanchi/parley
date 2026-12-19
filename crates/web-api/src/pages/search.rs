@@ -7,7 +7,7 @@ use axum::{
     routing::get,
 };
 use setup::javascript::js_trim;
-use store::{SEARCH_HIGHLIGHT_MARKERS, SEARCH_LIMIT, SearchHit};
+use store::{SEARCH_HIGHLIGHT_MARKERS, SEARCH_LIMIT, SearchHit, Utterance};
 
 use crate::{AppState, Result, meetings::search_transcripts};
 
@@ -47,6 +47,38 @@ struct MeetingMatches {
     lines: Vec<SearchLine>,
 }
 
+impl MeetingMatches {
+    fn new(group: SearchGroup, clock: &Clock) -> Self {
+        let started = group.started_at.as_deref().unwrap_or_default();
+        let (title, date) = match group.title {
+            Some(title) => (title, clock.date(started)),
+            None => (
+                meeting_title(None, started, clock).into_owned(),
+                String::new(),
+            ),
+        };
+        Self {
+            id: group.id,
+            title,
+            channel: group.channel,
+            date,
+            lines: group
+                .lines
+                .into_iter()
+                .map(|line| SearchLine {
+                    id: line.id,
+                    speaker: line
+                        .content
+                        .display_name
+                        .unwrap_or_else(|| "Unknown speaker".into()),
+                    timestamp: line.content.start_ms.map(offset),
+                    text: line.content.text.unwrap_or_default(),
+                })
+                .collect(),
+        }
+    }
+}
+
 struct SearchLine {
     id: i64,
     speaker: String,
@@ -82,13 +114,7 @@ async fn search(
     if let Some(guild) = page.shell.guild()
         && !page.query.is_empty()
     {
-        // Store searches a quoted phrase, so punctuation cannot become an FTS operator.
-        // Leave Unicode tokenization to FTS. ASCII punctuation alone supplies no tokens.
-        page.invalid = page.query.contains('\0')
-            || !page
-                .query
-                .chars()
-                .any(|c| !c.is_ascii() || c.is_ascii_alphanumeric());
+        page.invalid = !valid_search_query(&page.query);
         if page.invalid {
             page.error = Some("Enter a word or number to search this server’s transcripts.");
         } else {
@@ -96,7 +122,10 @@ async fn search(
                 Ok(hits) => {
                     page.count = hits.len();
                     page.capped = page.count >= SEARCH_LIMIT;
-                    page.groups = group_hits(hits, &page.shell.clock);
+                    page.groups = group_search_hits(hits)
+                        .into_iter()
+                        .map(|group| MeetingMatches::new(group, &page.shell.clock))
+                        .collect();
                 }
                 Err(error) => {
                     status = error.status;
@@ -109,41 +138,46 @@ async fn search(
     Ok((status, render(page)?).into_response())
 }
 
-fn group_hits(hits: Vec<SearchHit>, clock: &Clock) -> Vec<MeetingMatches> {
-    let mut groups: Vec<MeetingMatches> = Vec::new();
+/// Whether a trimmed query can be sent to transcript search.
+pub fn valid_search_query(query: &str) -> bool {
+    // Store searches a quoted phrase; FTS handles Unicode tokenization.
+    !query.contains('\0')
+        && query
+            .chars()
+            .any(|c| !c.is_ascii() || c.is_ascii_alphanumeric())
+}
+
+pub struct SearchGroup {
+    pub id: i64,
+    pub title: Option<String>,
+    pub channel: Option<String>,
+    pub started_at: Option<String>,
+    pub lines: Vec<Utterance>,
+}
+
+/// Group the consecutive hits for each meeting in FTS order.
+pub fn group_search_hits(hits: Vec<SearchHit>) -> Vec<SearchGroup> {
+    let mut groups: Vec<SearchGroup> = Vec::new();
     for hit in hits {
         let Some(id) = hit.utterance.meeting_id else {
             continue;
         };
-        // FTS returns the lines of each meeting together.
         if groups.last().is_none_or(|group| group.id != id) {
-            let started = hit.meeting_started_at.as_deref().unwrap_or_default();
-            let (title, date) = match hit.meeting_title {
+            let title = match hit.meeting_title {
                 serde_json::Value::String(title) if named_meeting_title(Some(&title)).is_some() => {
-                    (title, clock.date(started))
+                    Some(title)
                 }
-                _ => (
-                    meeting_title(None, started, clock).into_owned(),
-                    String::new(),
-                ),
+                _ => None,
             };
-            groups.push(MeetingMatches {
+            groups.push(SearchGroup {
                 id,
                 title,
                 channel: hit.meeting_channel,
-                date,
+                started_at: hit.meeting_started_at,
                 lines: Vec::new(),
             });
         }
-        let content = hit.utterance.content;
-        groups.last_mut().unwrap().lines.push(SearchLine {
-            id: hit.utterance.id,
-            speaker: content
-                .display_name
-                .unwrap_or_else(|| "Unknown speaker".into()),
-            timestamp: content.start_ms.map(offset),
-            text: content.text.unwrap_or_default(),
-        });
+        groups.last_mut().unwrap().lines.push(hit.utterance);
     }
     groups
 }

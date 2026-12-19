@@ -15,6 +15,7 @@ use axum::{
 use serde_json::{Map, Value};
 use setup::commands::{MAX_CUSTOM_COMMANDS, validate_custom_command};
 use setup::javascript::js_trim;
+use setup::provider_label as provider_name;
 use store::{
     commands::{CommandContext, CommandKind, CommandSpec, CustomCommand},
     config::GuildConfig,
@@ -1103,15 +1104,4 @@ fn known_models(provider: &str) -> &'static [&'static str] {
         .iter()
         .find_map(|&(name, models)| (name == provider).then_some(models))
         .unwrap_or_default()
-}
-
-fn provider_name(provider: &str) -> &str {
-    match provider {
-        "gemini" => "Gemini",
-        "openai" => "OpenAI",
-        "ollama" => "Ollama",
-        "opencode" => "OpenCode",
-        "openrouter" => "OpenRouter",
-        _ => provider,
-    }
 }

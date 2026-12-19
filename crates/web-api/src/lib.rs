@@ -16,6 +16,17 @@ pub mod ops {
         meeting_detail, recent_meetings, remove_dashboard_meeting, remove_meeting, retry_failure,
         search_transcripts, start_merge, start_retry, stop_recording,
     };
+    pub use crate::pages::action_items::{
+        AssigneeCount, AssigneeCounts, UNASSIGNED_ASSIGNEE, assignee_counts, assignee_key,
+        assignee_matches, assignee_name,
+    };
+    pub use crate::pages::analytics::{metric, percent, talk_duration};
+    pub use crate::pages::format::{
+        DayGroup, date_label, duration, initials, offset, parse_utc, person_index, short_time,
+    };
+    pub use crate::pages::meeting::TopicMatcher;
+    pub use crate::pages::meetings::{MeetingStatus, current_meeting_status, meeting_status};
+    pub use crate::pages::search::{SearchGroup, group_search_hits, valid_search_query};
     pub use crate::system::{
         CONNECTION_ERROR, CredentialIssue, bot_status, control_bot, discord_invite_url,
         guild_text_channels, model_catalog, needs_onboarding, read_guild_config,
@@ -94,7 +105,7 @@ pub struct AppState {
     pub sidecar: Option<Arc<dyn SidecarControl>>,
     pub data_dir: PathBuf,
     whisper_models_dir: PathBuf,
-    /// An empty path makes settings saves in memory only.
+    /// The file for settings saves.
     pub env_file: PathBuf,
     proxy: request::TrustedProxy,
     login_limiter: Arc<Mutex<auth::LoginLimiter>>,
@@ -125,7 +136,7 @@ impl AppState {
             env,
             bot: None,
             sidecar: None,
-            whisper_models_dir: data_dir.join("models").join("whisper"),
+            whisper_models_dir: stt_client::whisper_models_dir(&data_dir),
             data_dir,
             env_file,
             proxy: request::TrustedProxy::parse("loopback")?,

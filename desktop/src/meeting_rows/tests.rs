@@ -1,5 +1,7 @@
 use super::*;
 
+use chrono::NaiveDate;
+
 fn day(value: &str) -> NaiveDate {
     NaiveDate::parse_from_str(value, "%Y-%m-%d").unwrap()
 }
@@ -7,20 +9,19 @@ fn day(value: &str) -> NaiveDate {
 #[test]
 fn groups_by_local_calendar_day_with_a_rolling_week() {
     let today = day("2026-12-19");
-    assert_eq!(DayGroup::for_date(today, Some(today)), DayGroup::Today);
+    assert_eq!(DayGroup::for_date(today, today), DayGroup::Today);
     assert_eq!(
-        DayGroup::for_date(today, Some(day("2026-12-18"))),
+        DayGroup::for_date(day("2026-12-18"), today),
         DayGroup::Yesterday
     );
     assert_eq!(
-        DayGroup::for_date(today, Some(day("2026-12-13"))),
+        DayGroup::for_date(day("2026-12-13"), today),
         DayGroup::ThisWeek
     );
     assert_eq!(
-        DayGroup::for_date(today, Some(day("2026-12-12"))),
+        DayGroup::for_date(day("2026-12-12"), today),
         DayGroup::Earlier
     );
-    assert_eq!(DayGroup::for_date(today, None), DayGroup::Earlier);
 }
 
 #[test]
@@ -44,8 +45,9 @@ fn filters_by_channel_id_even_if_the_names_match() {
     store
         .create_meeting(Some("guild"), Some("voice-b"), Some("Planning"), None)
         .unwrap();
-    let meetings = MeetingHistory::load(&store, Some("guild")).unwrap();
+    let meetings = MeetingHistory::load(&store, "guild", &[], |_| false).unwrap();
     let all = meetings.groups(None);
+    assert_eq!(all[0].day, DayGroup::Earlier);
     assert_eq!(all[0].rows.len(), 2);
     let filtered = meetings.groups(Some("voice-a"));
     assert_eq!(filtered[0].rows.len(), 1);

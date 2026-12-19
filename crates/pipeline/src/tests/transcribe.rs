@@ -169,50 +169,53 @@ async fn transcribe_tracks_defaults_concurrency_to_4_for_openai_and_2_otherwise(
 }
 
 #[tokio::test]
-async fn sidecar_probes_each_speakers_longest_track_and_pins_their_language() {
+async fn local_stt_probes_each_speakers_longest_track_and_pins_their_language() {
     let dir = TestDir::new();
     let mut tracks = dir.tracks(&["Alice-short", "Bob-short", "Bob-long", "Alice-long"]);
     tracks[2].user_id = tracks[1].user_id;
     tracks[3].user_id = tracks[0].user_id;
     fs::write(&tracks[2].pcm_path, [0; 320]).unwrap();
     fs::write(&tracks[3].pcm_path, [0; 640]).unwrap();
-    let stt = TestStt {
-        detections: [("Alice-long", ("fr", 0.8)), ("Bob-long", ("en", 0.95))].into(),
-        ..TestStt::default()
-    };
-    let cfg = GuildConfig {
-        stt_provider: None,
-        language: None,
-        ..GuildConfig::default()
-    };
+    for (provider, language) in [(None, None), (Some("whisper"), Some("auto"))] {
+        let stt = TestStt {
+            detections: [("Alice-long", ("fr", 0.8)), ("Bob-long", ("en", 0.95))].into(),
+            ..TestStt::default()
+        };
+        let cfg = GuildConfig {
+            stt_provider: provider.map(str::to_owned),
+            language: language.map(str::to_owned),
+            ..GuildConfig::default()
+        };
 
-    let result = transcribe_tracks(&tracks, &cfg, &stt).await;
+        let result = transcribe_tracks(&tracks, &cfg, &stt).await;
 
-    let started = stt.started.lock().unwrap();
-    let mut requests: Vec<_> = started
-        .iter()
-        .map(|(name, language)| (name.as_str(), language.as_deref()))
-        .collect();
-    requests[..2].sort_unstable();
-    requests[2..].sort_unstable();
-    assert_eq!(
-        requests,
-        [
-            ("Alice-long", None),
-            ("Bob-long", None),
-            ("Alice-short", Some("fr")),
-            ("Bob-short", Some("en")),
-        ]
-    );
-    assert!(result.failures.is_empty());
-    assert_eq!(
-        result
-            .utterances
+        let started = stt.started.lock().unwrap();
+        let mut requests: Vec<_> = started
             .iter()
-            .map(|u| u.start_ms)
-            .collect::<Vec<_>>(),
-        [Some(0), Some(1000), Some(2000), Some(3000)]
-    );
+            .map(|(name, language)| (name.as_str(), language.as_deref()))
+            .collect();
+        requests[..2].sort_unstable();
+        requests[2..].sort_unstable();
+        assert_eq!(
+            requests,
+            [
+                ("Alice-long", language),
+                ("Bob-long", language),
+                ("Alice-short", Some("fr")),
+                ("Bob-short", Some("en")),
+            ],
+            "{provider:?}"
+        );
+        assert!(result.failures.is_empty());
+        assert_eq!(
+            result
+                .utterances
+                .iter()
+                .map(|u| u.start_ms)
+                .collect::<Vec<_>>(),
+            [Some(0), Some(1000), Some(2000), Some(3000)]
+        );
+    }
 }
 
 #[tokio::test]

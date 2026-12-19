@@ -18,13 +18,13 @@ use gpui_component::{
     scroll::ScrollableElement,
     tab::{Tab, TabBar},
 };
-use web_api::ops::RetryAction;
+use web_api::ops::{RetryAction, offset};
 
 use crate::{AppData, icons::icon, theme};
 
 use super::{Navigate, Screen, button, coming, heading, meetings::row::avatar};
 use actions::{Ask, Work};
-use model::{Detail, Link, Status, timecode};
+use model::{Detail, Link};
 
 pub struct Meeting {
     id: i64,
@@ -236,32 +236,16 @@ impl Meeting {
     }
 
     fn status(&self, detail: &Detail, cx: &Context<Self>) -> Option<Div> {
-        let (label, help, warning) = match detail.status {
-            Status::Recording => (
-                "Recording",
-                Some("Parley is recording this meeting."),
-                false,
-            ),
-            Status::Processing => ("Processing", None, false),
-            Status::SummaryFailed => (
-                "Summary failed",
-                Some("The transcript is available. Retry to generate notes."),
-                true,
-            ),
-            Status::TranscriptionFailed => (
-                "Transcription failed",
-                Some("Parley could not transcribe this meeting."),
-                true,
-            ),
-            Status::Incomplete => (
-                "Transcription incomplete",
-                Some("Some audio was not transcribed."),
-                true,
-            ),
-            Status::Empty => ("No speech recorded", None, false),
-            Status::Finished => return None,
+        let status = detail.status;
+        let help = match status.label {
+            "" => return None,
+            "Recording" => Some("Parley is recording this meeting."),
+            "Summary failed" => Some("The transcript is available. Retry to generate notes."),
+            "Transcription failed" => Some("Parley could not transcribe this meeting."),
+            "Transcription incomplete" => Some("Some audio was not transcribed."),
+            _ => None,
         };
-        let hint = if warning && !detail.retry.eligible {
+        let hint = if status.warning && !detail.retry.eligible {
             detail.retry.reason.or(help)
         } else {
             help
@@ -285,19 +269,19 @@ impl Meeting {
                             .flex()
                             .items_center()
                             .gap(px(theme::SPACE_2))
-                            .when(detail.status == Status::Recording, |title| {
+                            .when(status.recording, |title| {
                                 title.child(
                                     div().size(px(8.)).rounded_full().bg(rgb(theme::RECORD_RED)),
                                 )
                             })
-                            .when(warning, |title| {
+                            .when(status.warning, |title| {
                                 title.child(icon("warning", 16., theme::RECORD_RED))
                             })
-                            .child(label),
+                            .child(status.label),
                     )
                     .when_some(hint, |body, hint| body.child(secondary(hint))),
             );
-        Some(if detail.status == Status::Recording {
+        Some(if status.recording {
             banner.child(
                 Button::new("view-live")
                     .label("View Live")
@@ -405,7 +389,7 @@ impl Meeting {
                     .w(px(56.))
                     .flex_shrink_0()
                     .text_color(rgb(if selected { theme::PAPER } else { theme::MUTED }))
-                    .child(line.time.map_or_else(|| "—".into(), timecode)),
+                    .child(line.time.map_or_else(|| "—".into(), offset)),
             )
             .child(
                 div()

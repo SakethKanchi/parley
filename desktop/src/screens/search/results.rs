@@ -4,12 +4,12 @@ use chrono::Local;
 use gpui::{
     Context, Div, HighlightStyle, Role, SharedString, StyledText, div, prelude::*, px, rgb,
 };
-use serde_json::Value;
-use store::{SEARCH_HIGHLIGHT_MARKERS, SearchHit};
+use store::{SEARCH_HIGHLIGHT_MARKERS, Utterance};
+use web_api::ops::{SearchGroup, offset, parse_utc};
 
-use crate::{meeting_rows::parse_utc, screens::button, theme};
+use crate::{meeting_rows::person_color, screens::button, theme};
 
-use super::super::live::{dot, person_color};
+use super::super::live::dot;
 use super::{Navigate, Screen, Search};
 
 pub(super) struct Group {
@@ -27,57 +27,53 @@ pub(super) struct Line {
     pub matches: Vec<Range<usize>>,
 }
 
-pub(super) fn group_hits(hits: Vec<SearchHit>) -> Vec<Group> {
-    let mut groups: Vec<Group> = Vec::new();
-    for hit in hits {
-        let Some(id) = hit.utterance.meeting_id else {
-            continue;
-        };
-        if groups.last().is_none_or(|group| group.id != id) {
-            let started = hit
-                .meeting_started_at
-                .as_deref()
-                .and_then(parse_utc)
-                .map(|time| time.with_timezone(&Local));
-            let title = match hit.meeting_title {
-                Value::String(title) if !title.trim().is_empty() => title,
-                _ => started.as_ref().map_or_else(
-                    || "Untitled meeting".into(),
-                    |time| time.format("%b %-d, %-I:%M %p").to_string(),
-                ),
-            };
-            let mut metadata = hit
-                .meeting_channel
-                .filter(|name| !name.trim().is_empty())
-                .map_or_else(String::new, |channel| format!("#{channel}"));
-            if let Some(date) = started {
-                if !metadata.is_empty() {
-                    metadata.push_str(" · ");
-                }
-                metadata.push_str(&date.format("%b %-d, %Y").to_string());
+impl From<SearchGroup> for Group {
+    fn from(group: SearchGroup) -> Self {
+        let started = group
+            .started_at
+            .as_deref()
+            .and_then(parse_utc)
+            .map(|time| time.with_timezone(&Local));
+        let title = group.title.unwrap_or_else(|| {
+            started.as_ref().map_or_else(
+                || "Untitled meeting".into(),
+                |time| time.format("%b %-d, %-I:%M %p").to_string(),
+            )
+        });
+        let mut metadata = group
+            .channel
+            .filter(|name| !name.trim().is_empty())
+            .map_or_else(String::new, |channel| format!("#{channel}"));
+        if let Some(date) = started {
+            if !metadata.is_empty() {
+                metadata.push_str(" · ");
             }
-            groups.push(Group {
-                id,
-                title: title.into(),
-                metadata: metadata.into(),
-                lines: Vec::new(),
-            });
+            metadata.push_str(&date.format("%b %-d, %Y").to_string());
         }
-        let content = hit.utterance.content;
-        let text = content.text.unwrap_or_default();
-        let (text, matches) = split_matches(text);
-        groups.last_mut().unwrap().lines.push(Line {
-            id: hit.utterance.id,
+        Self {
+            id: group.id,
+            title: title.into(),
+            metadata: metadata.into(),
+            lines: group.lines.into_iter().map(Line::from).collect(),
+        }
+    }
+}
+
+impl From<Utterance> for Line {
+    fn from(line: Utterance) -> Self {
+        let content = line.content;
+        let (text, matches) = split_matches(content.text.unwrap_or_default());
+        Self {
+            id: line.id,
             speaker: content
                 .display_name
                 .filter(|name| !name.trim().is_empty())
                 .map_or_else(|| "Unknown speaker".into(), Into::into),
-            timestamp: content.start_ms.map(|ms| timestamp(ms).into()),
+            timestamp: content.start_ms.map(|ms| offset(ms).into()),
             text: text.into(),
             matches,
-        });
+        }
     }
-    groups
 }
 
 fn split_matches(marked: String) -> (String, Vec<Range<usize>>) {
@@ -94,16 +90,6 @@ fn split_matches(marked: String) -> (String, Vec<Range<usize>>) {
         }
     }
     (text, matches)
-}
-
-fn timestamp(ms: i64) -> String {
-    let seconds = ms.max(0) / 1000;
-    let minutes = seconds / 60;
-    if minutes < 60 {
-        format!("{minutes:02}:{:02}", seconds % 60)
-    } else {
-        format!("{}:{:02}:{:02}", minutes / 60, minutes % 60, seconds % 60)
-    }
 }
 
 pub(super) fn render(group: &Group, cx: &Context<Search>) -> impl IntoElement {

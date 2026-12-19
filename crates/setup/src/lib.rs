@@ -4,9 +4,7 @@ pub mod javascript;
 
 use serde::Serialize;
 use serde_json::{Map, Value};
-use stt_client::{
-    STT_PROVIDERS, SttConfig, SttEnv, resolve_stt_model, stt_provider_ready, whisper_model_ready,
-};
+use stt_client::{STT_PROVIDERS, SttEnv, stt_provider_ready, whisper_model_status};
 use summarizers::{
     DEFAULT_MODELS, Env, LANGUAGE_CODES, SUMMARY_LANGUAGE_VALUES, SUPPORTED_PROVIDERS,
 };
@@ -15,6 +13,17 @@ pub use catalog::{COMMAND_CATALOG, Command};
 pub use stt_client::available_stt_providers;
 
 use javascript::{js_string, js_trim, js_truthy};
+
+pub fn provider_label(provider: &str) -> &str {
+    match provider {
+        "gemini" => "Gemini",
+        "openai" => "OpenAI",
+        "ollama" => "Ollama",
+        "opencode" => "OpenCode",
+        "openrouter" => "OpenRouter",
+        _ => provider,
+    }
+}
 
 #[derive(Debug, Serialize)]
 pub struct AvailableProvider {
@@ -168,16 +177,14 @@ pub fn validate_setup(
             check_stt_model(model, provider_name)?;
             patch.insert("sttModel".into(), model.clone());
         }
-        if provider_name == "whisper" {
-            // Transcription uses this exact model, so it must be on disk, and a model left over
-            // from another provider must not stay selected.
-            let model = match stt_model.and_then(Value::as_str) {
-                Some(model) => model,
-                None => {
-                    resolve_stt_model(&SttConfig::default(), Some("whisper")).unwrap_or_default()
-                }
-            };
-            if !whisper_model_ready(model, stt_env) {
+        if provider_name == "whisper"
+            && let Some((model, installed)) = whisper_model_status(
+                stt_model.and_then(Value::as_str),
+                stt_env.whisper_models_dir,
+            )
+        {
+            // A model left over from another provider must not stay selected.
+            if !installed {
                 return Err(format!(
                     "Cannot use whisper STT: download the Whisper model \"{model}\" first."
                 ));

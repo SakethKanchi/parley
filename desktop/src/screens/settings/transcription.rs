@@ -47,7 +47,7 @@ impl Drop for Download {
 
 impl Settings {
     fn whisper_dir(&self) -> PathBuf {
-        self.data.state.data_dir.join("models/whisper")
+        stt_client::whisper_models_dir(&self.data.state.data_dir)
     }
 
     pub(super) fn transcription_view(
@@ -304,9 +304,8 @@ impl Settings {
     }
 
     fn use_whisper(&mut self, model: &'static str, cx: &mut Context<Self>) {
-        let language = selected(&self.speech.as_ref().unwrap().language, cx);
         self.save_guild(
-            json!({"sttProvider": "whisper", "sttModel": model, "language": language}),
+            json!({"sttProvider": "whisper", "sttModel": model}),
             "Whisper model selected.",
             |_| {},
             cx,
@@ -375,5 +374,57 @@ pub(super) fn progress_percent(bytes: u64, total: u64) -> f32 {
         0.
     } else {
         100. * bytes.min(total) as f32 / total as f32
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+
+    use gpui::TestAppContext;
+    use store::config::{get_guild_config, set_guild_config};
+
+    use super::*;
+    use crate::screens::{
+        settings::{Section, tests::open_settings},
+        test_support::TempDir,
+    };
+
+    #[gpui::test]
+    async fn using_a_whisper_model_does_not_save_an_unsaved_language(cx: &mut TestAppContext) {
+        let dir = TempDir::new();
+        let mut data = dir.app_data();
+        data.guild_id = Some("guild".into());
+        let store = data.store.clone();
+        let saved = json!({"language": "en"});
+        set_guild_config(&store, "guild", saved.as_object().unwrap()).unwrap();
+
+        let model = whisper_model("tiny").unwrap();
+        let models = dir.0.join("models/whisper");
+        fs::create_dir_all(&models).unwrap();
+        fs::File::create(models.join(model.file_name))
+            .unwrap()
+            .set_len(model.size_bytes)
+            .unwrap();
+
+        let (mut window, settings) = open_settings(cx, data);
+        cx.condition(&settings, |view, _| view.config.is_some())
+            .await;
+        window.update(|window, cx| {
+            settings.update(cx, |view, cx| {
+                view.show(Section::Transcription, cx);
+                let _ = view.transcription_view(window, cx);
+                view.speech.as_mut().unwrap().language =
+                    languages("de", ("auto", "Auto-detect"), window, cx);
+                view.use_whisper(model.id, cx);
+            });
+        });
+        cx.condition(&settings, |view, _| view.feedback.is_some())
+            .await;
+
+        let saved = get_guild_config(&store, "guild").unwrap();
+        assert_eq!(saved.stt_provider.as_deref(), Some("whisper"));
+        assert_eq!(saved.stt_model.as_deref(), Some("tiny"));
+        assert_eq!(saved.language.as_deref(), Some("en"));
     }
 }

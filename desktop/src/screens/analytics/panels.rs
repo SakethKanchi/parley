@@ -1,8 +1,9 @@
 use gpui::{Div, Role, div, prelude::*, px, relative, rgb};
+use web_api::ops::{percent, talk_duration};
 
-use crate::{icons::icon, screens::button, theme};
+use crate::{icons::icon, meeting_rows::person_color, screens::button, theme};
 
-use super::super::live::{dot, person_color};
+use super::super::live::dot;
 use super::{
     Analytics,
     model::{Person, Report},
@@ -30,7 +31,7 @@ pub(super) fn summary(report: &Report, wide: bool) -> Div {
         ),
         (
             "Talk time",
-            duration(report.total_ms),
+            talk_duration(report.total_ms),
             Some(counted(stats.total_utterances, "utterance", "utterances")),
         ),
         ("Meetings per active day", rate, None),
@@ -40,7 +41,7 @@ pub(super) fn summary(report: &Report, wide: bool) -> Div {
             Some(format!(
                 "{} open · {}% done",
                 stats.todos.open,
-                percent(stats.todos.done, stats.todos.total)
+                percent(stats.todos.done, stats.todos.total).min(100)
             )),
         ),
     ];
@@ -243,10 +244,10 @@ pub(super) fn talk_time(report: &Report, wide: bool) -> Div {
                         .gap(px(theme::SPACE_2))
                         .p(px(theme::SPACE_4))
                         .children(people.enumerate().map(|(index, person)| {
-                            let share = percent(person.ms, report.total_ms);
+                            let share = percent(person.ms, report.total_ms).min(100);
                             let label = format!(
                                 "{} · {share}% · {}",
-                                duration(person.ms),
+                                talk_duration(person.ms),
                                 counted(person.words, "word", "words")
                             );
                             let color = person_color(&person.name);
@@ -322,7 +323,7 @@ pub(super) fn participation(report: &Report) -> Div {
                                         .child(person_mark(person, false)),
                                 )
                                 .child(cell(1).role(Role::Cell).child(person.meetings.to_string()))
-                                .child(cell(2).role(Role::Cell).child(duration(person.ms)))
+                                .child(cell(2).role(Role::Cell).child(talk_duration(person.ms)))
                                 .child(cell(3).role(Role::Cell).child(person.words.to_string()))
                         })),
                 )
@@ -387,23 +388,4 @@ fn meta(label: impl Into<gpui::SharedString>) -> Div {
 
 fn counted(count: i64, singular: &str, plural: &str) -> String {
     format!("{count} {}", if count == 1 { singular } else { plural })
-}
-
-fn percent(part: i64, total: i64) -> i64 {
-    if total == 0 {
-        0
-    } else {
-        (100. * part as f64 / total as f64).round().min(100.) as i64
-    }
-}
-
-fn duration(ms: i64) -> String {
-    let seconds = ms / 1000;
-    match (seconds / 3600, seconds % 3600 / 60) {
-        (0, 0) if ms == 0 => "0m".into(),
-        (0, 0) => format!("{seconds}s"),
-        (0, minutes) => format!("{minutes}m"),
-        (hours, 0) => format!("{hours}h"),
-        (hours, minutes) => format!("{hours}h {minutes}m"),
-    }
 }

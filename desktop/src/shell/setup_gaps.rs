@@ -3,7 +3,8 @@
 //! key, so without this every first meeting would fail silently.
 
 use gpui::{Context, IntoElement, ParentElement, Styled, div, prelude::*, px, rgb};
-use stt_client::{SttConfig, resolve_stt_model, whisper_model_ready};
+use setup::provider_label;
+use stt_client::{whisper_model_status, whisper_models_dir};
 
 use super::{AppData, AppShell};
 use crate::{
@@ -41,16 +42,6 @@ impl SetupGap {
     }
 }
 
-fn provider_label(provider: &str) -> &str {
-    match provider {
-        "gemini" => "Gemini",
-        "openai" => "OpenAI",
-        "opencode" => "OpenCode",
-        "openrouter" => "OpenRouter",
-        other => other,
-    }
-}
-
 /// Reads the store and settings; call it off the UI thread.
 pub(super) fn find(data: &AppData) -> Vec<SetupGap> {
     let Some(guild) = data.guild_id.as_deref() else {
@@ -64,17 +55,10 @@ pub(super) fn find(data: &AppData) -> Vec<SetupGap> {
     match config.stt_provider.as_deref() {
         Some("sidecar") => gaps.push(SetupGap::Sidecar),
         Some("whisper") => {
-            let model = resolve_stt_model(
-                &SttConfig {
-                    stt_provider: Some("whisper"),
-                    stt_model: config.stt_model.as_deref(),
-                    whisper_model: None,
-                },
-                None,
-            )
-            .unwrap_or_default();
-            let models_dir = data.state.data_dir.join("models").join("whisper");
-            if !whisper_model_ready(model, &env.stt(&models_dir)) {
+            let models_dir = whisper_models_dir(&data.state.data_dir);
+            if let Some((model, false)) =
+                whisper_model_status(config.stt_model.as_deref(), Some(&models_dir))
+            {
                 gaps.push(SetupGap::WhisperModel(model.to_owned()));
             }
         }

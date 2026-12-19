@@ -27,8 +27,8 @@ use crate::{
 
 pub struct RuntimeConfig {
     pub data_dir: PathBuf,
-    /// A file for settings saves, or `None` to keep changes in memory only.
-    pub env_file: Option<PathBuf>,
+    /// The file for settings saves.
+    pub env_file: PathBuf,
     /// Settings already resolved by the caller.
     pub vars: HashMap<String, String>,
     /// The dashboard bind host and port, or `None` to run without a listener.
@@ -99,7 +99,7 @@ impl Runtime {
         if let Some(frequency) = value(&config.vars, "UPDATE_CHECK").and_then(Frequency::parse) {
             app_state = app_state.with_update_check(frequency);
         }
-        app_state.env_file = config.env_file.unwrap_or_default();
+        app_state.env_file = config.env_file;
         app_state.bot = Some(bot.clone());
         app_state.sidecar = sidecar
             .as_ref()
@@ -174,10 +174,6 @@ impl Runtime {
             bot_start,
             _lock: lock,
         })
-    }
-
-    pub fn store(&self) -> &Arc<Store> {
-        &self.app_state.store
     }
 
     pub fn bot(&self) -> Arc<dyn BotControl> {

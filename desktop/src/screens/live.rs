@@ -11,9 +11,11 @@ use gpui_component::{
     dialog::DialogButtonProps,
 };
 
-use crate::{AppData, meeting_rows::parse_utc, theme};
+use web_api::ops::{offset, parse_utc};
 
-use super::{Navigate, Screen, coming, heading};
+use crate::{AppData, theme};
+
+use super::{Navigate, Screen, coming, heading, meetings::row::avatar};
 
 pub struct Live {
     data: AppData,
@@ -210,7 +212,7 @@ impl Live {
         let id = session.id;
         let elapsed = session.started.map_or_else(
             || "—".to_owned(),
-            |start| clock((now - start).num_seconds()),
+            |start| offset((now - start).num_milliseconds()),
         );
         theme::panel()
             .child(
@@ -288,7 +290,7 @@ impl Live {
         let id = session.id;
         let duration = session.started.zip(session.ended).map_or_else(
             || "Unknown duration".to_owned(),
-            |(start, end)| format!("Recorded {}", clock((end - start).num_seconds())),
+            |(start, end)| format!("Recorded {}", offset((end - start).num_milliseconds())),
         );
         let metadata = match session.ended {
             Some(end) => format!("{duration} · Ended {}", local_time(end)),
@@ -503,12 +505,6 @@ fn people(session: &Session) -> Div {
                 .flex_wrap()
                 .gap(px(theme::SPACE_2))
                 .children(session.people.iter().enumerate().map(|(index, name)| {
-                    let mut words = name.split_whitespace();
-                    let mut initials: String =
-                        words.next().unwrap_or_default().chars().take(1).collect();
-                    if let Some(next) = words.next().and_then(|word| word.chars().next()) {
-                        initials.push(next);
-                    }
                     div()
                         .flex()
                         .items_center()
@@ -522,29 +518,10 @@ fn people(session: &Session) -> Div {
                                 .text_color(rgb(theme::MUTED))
                                 .child((index + 1).to_string()),
                         )
-                        .child(
-                            theme::CAPTION
-                                .style(div())
-                                .size(px(24.))
-                                .rounded_full()
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .flex_shrink_0()
-                                .bg(rgb(person_color(name)))
-                                .text_color(rgb(theme::GROUND))
-                                .child(initials.to_uppercase()),
-                        )
+                        .child(avatar(name, 24.))
                         .child(theme::SPEAKER.style(div()).child(name.clone()))
                 })),
         )
-}
-
-pub(super) fn person_color(name: &str) -> u32 {
-    let hash = name.bytes().fold(0x811c_9dc5_u32, |hash, byte| {
-        (hash ^ u32::from(byte)).wrapping_mul(0x0100_0193)
-    });
-    theme::PENCIL[hash as usize % theme::PENCIL.len()]
 }
 
 pub(super) fn dot(color: u32, size: f32) -> Div {
@@ -564,15 +541,5 @@ fn processing_step(transcription_complete: Option<i64>) -> &'static str {
         "Writing notes"
     } else {
         "Transcribing"
-    }
-}
-
-fn clock(seconds: i64) -> String {
-    let seconds = seconds.max(0);
-    let (hours, minutes, seconds) = (seconds / 3600, seconds / 60 % 60, seconds % 60);
-    if hours == 0 {
-        format!("{minutes:02}:{seconds:02}")
-    } else {
-        format!("{hours}:{minutes:02}:{seconds:02}")
     }
 }

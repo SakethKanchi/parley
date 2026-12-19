@@ -1,4 +1,4 @@
-use std::{cell::RefCell, collections::BTreeSet, future::Future, io::Write, path::PathBuf, rc::Rc};
+use std::{cell::RefCell, collections::BTreeSet, future::Future, path::PathBuf, rc::Rc};
 
 use gpui::{Context, IntoElement, Role, SharedString, Window, div, prelude::*, px, rgb};
 use gpui_component::{
@@ -53,7 +53,7 @@ impl Meeting {
                     .debug_selector(|| "export-meeting".into())
                     .on_click(cx.listener(|view, _, _, cx| view.export(cx))),
             )
-            .when(!detail.status.pending(), |actions| {
+            .when(detail.can_manage, |actions| {
                 actions
                     .child(
                         Button::new("meeting-merge")
@@ -354,18 +354,10 @@ pub(super) async fn save_markdown(
 ) -> anyhow::Result<PathBuf> {
     let markdown = ops::download_markdown(&state, id).await.map_err(message)?;
     tokio::task::spawn_blocking(move || {
-        if downloads_fallback {
-            if let Some(folder) = path.parent() {
-                std::fs::create_dir_all(folder)?;
-            }
-            std::fs::File::options()
-                .write(true)
-                .create_new(true)
-                .open(&path)?
-                .write_all(&markdown)?;
-        } else {
-            std::fs::write(&path, markdown)?;
+        if downloads_fallback && let Some(folder) = path.parent() {
+            std::fs::create_dir_all(folder)?;
         }
+        std::fs::write(&path, markdown)?;
         Ok(path)
     })
     .await?

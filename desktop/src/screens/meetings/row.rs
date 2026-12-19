@@ -3,7 +3,14 @@ use gpui::{
     prelude::*, px, rgb,
 };
 
-use crate::{icons::icon, meeting_rows::MeetingRow, screens::button, theme};
+use web_api::ops::initials;
+
+use crate::{
+    icons::icon,
+    meeting_rows::{MeetingRow, person_color},
+    screens::button,
+    theme,
+};
 
 pub(super) fn render(row: &MeetingRow, first: bool, last: bool, wide: bool) -> Stateful<Div> {
     let mut title = div()
@@ -33,20 +40,21 @@ pub(super) fn render(row: &MeetingRow, first: bool, last: bool, wide: bool) -> S
                 .child(channel.clone()),
         );
     }
-    let note = if let Some((label, attention)) = row.status {
+    let status = row.status;
+    let note = if !status.label.is_empty() {
         theme::META
             .style(div())
             .flex()
             .items_center()
             .gap(px(theme::SPACE_2))
             .text_color(rgb(theme::SECONDARY))
-            .when(attention && label == "Recording", |status| {
+            .when(status.recording, |status| {
                 status.child(div().size(px(8.)).rounded_full().bg(rgb(theme::RECORD_RED)))
             })
-            .when(attention && label != "Recording", |status| {
+            .when(status.warning, |status| {
                 status.child(icon("warning", 14., theme::RECORD_RED))
             })
-            .child(label)
+            .child(status.label)
     } else {
         div()
             .truncate()
@@ -97,8 +105,11 @@ pub(super) fn render(row: &MeetingRow, first: bool, last: bool, wide: bool) -> S
             row.actions,
             row.duration,
             row.time,
-            row.status
-                .map_or(String::new(), |(status, _)| format!(", {status}")),
+            if status.label.is_empty() {
+                String::new()
+            } else {
+                format!(", {}", status.label)
+            },
         ))
         .w_full()
         .flex()
@@ -162,13 +173,6 @@ fn attendees(names: &[SharedString], label: SharedString) -> impl IntoElement {
         .tooltip(move |_, cx| cx.new(|_| AttendeeTooltip(label.clone())).into())
 }
 
-pub(in crate::screens) fn person_color(name: &str) -> u32 {
-    let hash = name.bytes().fold(0x811c_9dc5_u32, |hash, byte| {
-        (hash ^ u32::from(byte)).wrapping_mul(0x0100_0193)
-    });
-    theme::PENCIL[hash as usize % theme::PENCIL.len()]
-}
-
 pub(in crate::screens) fn avatar(name: &str, size: f32) -> Div {
     theme::CAPTION
         .style(div())
@@ -182,22 +186,6 @@ pub(in crate::screens) fn avatar(name: &str, size: f32) -> Div {
         .bg(rgb(person_color(name)))
         .text_color(rgb(theme::GROUND))
         .child(initials(name))
-}
-
-fn initials(name: &str) -> String {
-    let mut words = name.split_whitespace();
-    let Some(first) = words.next() else {
-        return String::new();
-    };
-    match words.next() {
-        Some(second) => first
-            .chars()
-            .take(1)
-            .chain(second.chars().take(1))
-            .collect::<String>(),
-        None => first.chars().take(2).collect(),
-    }
-    .to_uppercase()
 }
 
 struct AttendeeTooltip(SharedString);

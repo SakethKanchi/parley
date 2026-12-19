@@ -24,7 +24,7 @@ use super::{
     Clock, Shell, duration,
     format::{meeting_title, named_meeting_title, parse_utc},
     is_htmx, local_path,
-    meetings::{MeetingStatus, meeting_status},
+    meetings::{MeetingStatus, current_meeting_status},
     render,
 };
 use crate::{
@@ -139,8 +139,8 @@ async fn transcript(
                     Ok((meeting, db.list_utterances(id)?))
                 })
                 .await?;
-            let pending =
-                lines.is_empty() && content_pending(&reader_status(&state, &meeting, &shell.clock));
+            let pending = lines.is_empty()
+                && current_meeting_status(&state, &meeting, shell.clock.now).pending();
             render(Transcript::new(id, &view, &lines, pending))
         }
         .await;
@@ -285,28 +285,6 @@ struct MeetingPage<'a> {
     feedback: Feedback,
 }
 
-fn reader_status(state: &AppState, meeting: &Meeting, clock: &Clock) -> MeetingStatus {
-    let live = state.bot.as_ref().and_then(|bot| {
-        bot.live_meetings()
-            .into_iter()
-            .find(|live| {
-                live.meeting_id == meeting.id
-                    && Some(live.guild_id.as_str()) == meeting.guild_id.as_deref()
-            })
-            .map(|live| live.phase == "recording")
-    });
-    meeting_status(
-        meeting,
-        clock,
-        live,
-        meetings::is_reprocessing(state, meeting.id),
-    )
-}
-
-fn content_pending(status: &MeetingStatus) -> bool {
-    status.active || status.label == "Processing"
-}
-
 async fn display(
     state: &AppState,
     mut shell: Shell,
@@ -326,7 +304,9 @@ async fn display(
     }
     if view.poll && is_htmx(headers) {
         let response = match state.db(move |db| Ok(db.get_meeting(id)?)).await {
-            Ok(Some(meeting)) if reader_status(state, &meeting, &shell.clock).active => {
+            Ok(Some(meeting))
+                if current_meeting_status(state, &meeting, shell.clock.now).active =>
+            {
                 StatusCode::NO_CONTENT.into_response()
             }
             Ok(Some(_)) => ([("HX-Refresh", "true")], "").into_response(),
@@ -351,8 +331,8 @@ async fn display(
         Err(error) => return page_error(shell, error, headers),
     };
     let meeting = &detail.meeting;
-    let status = reader_status(state, meeting, &shell.clock);
-    let pending = content_pending(&status);
+    let status = current_meeting_status(state, meeting, shell.clock.now);
+    let pending = status.pending();
     let can_manage = shell.user.is_admin && !status.active && !meeting.is_active();
     let focus_manage = manages_panel(headers);
     let focus_cancel = if focus_manage && view.manage == Manage::None {
@@ -1062,11 +1042,7 @@ impl<'a> Document<'a> {
                 ..Self::default()
             };
         };
-        let normalized = detail
-            .utterances
-            .iter()
-            .filter_map(|line| Some((line, words(line.content.text.as_deref()?))))
-            .collect::<Vec<_>>();
+        let mut matcher = TopicMatcher::new(&detail.utterances);
         Self {
             summary: summary.notes["tldr"].as_str().unwrap_or_default(),
             topics: items(&summary.notes["topics"])
@@ -1075,7 +1051,14 @@ impl<'a> Document<'a> {
                         title: topic["title"].as_str()?,
                         points: items(&topic["points"])
                             .filter_map(Value::as_str)
-                            .map(|text| topic_point(text, &detail.utterances, &normalized))
+                            .map(|text| {
+                                let (text, jump) = matcher.point(text);
+                                Point {
+                                    text,
+                                    line: jump.map(|(index, _)| &detail.utterances[index]),
+                                    related: jump.is_none_or(|(_, related)| related),
+                                }
+                            })
                             .collect(),
                     })
                 })
@@ -1105,45 +1088,56 @@ fn words(text: &str) -> HashSet<String> {
         .collect()
 }
 
-fn topic_point<'a>(
-    text: &'a str,
+pub struct TopicMatcher<'a> {
     lines: &'a [Utterance],
-    normalized: &[(&'a Utterance, HashSet<String>)],
-) -> Point<'a> {
-    if let Some((body, ms)) = timestamp(text) {
-        let line = lines
-            .iter()
-            .filter_map(|line| Some((line.content.start_ms?.abs_diff(ms), line)))
-            .min_by_key(|(distance, _)| *distance)
-            .and_then(|(distance, line)| (distance <= 5_000).then_some(line));
-        if line.is_some() {
-            return Point {
-                text: body,
-                line,
-                related: false,
-            };
+    normalized: Option<Vec<(usize, HashSet<String>)>>,
+}
+
+impl<'a> TopicMatcher<'a> {
+    pub fn new(lines: &'a [Utterance]) -> Self {
+        Self {
+            lines,
+            normalized: None,
         }
     }
-    // Legacy points carry no provenance. Link only a uniquely strong match and label it as related.
-    let terms = words(text);
-    let mut score = 1;
-    let mut best = None;
-    for (line, line_terms) in normalized {
-        if line.content.start_ms.is_none() {
-            continue;
+
+    /// The displayed text and optional (utterance index, related rather than cited).
+    pub fn point<'text>(&mut self, text: &'text str) -> (&'text str, Option<(usize, bool)>) {
+        if let Some((body, ms)) = timestamp(text) {
+            let nearest = self
+                .lines
+                .iter()
+                .enumerate()
+                .filter_map(|(index, line)| Some((line.content.start_ms?.abs_diff(ms), index)))
+                .min();
+            if let Some((0..=5_000, index)) = nearest {
+                return (body, Some((index, false)));
+            }
         }
-        let matches = terms.intersection(line_terms).count();
-        if matches > score {
-            score = matches;
-            best = Some(*line);
-        } else if matches == score {
-            best = None;
+        // Legacy points carry no provenance. Link only a uniquely strong match and label it as related.
+        let terms = words(text);
+        let normalized = self.normalized.get_or_insert_with(|| {
+            self.lines
+                .iter()
+                .enumerate()
+                .filter_map(|(index, line)| {
+                    line.content.start_ms?;
+                    Some((index, words(line.content.text.as_deref()?)))
+                })
+                .collect()
+        });
+        let mut score = 1;
+        let mut best = None;
+        for (index, line_terms) in normalized {
+            let matches = terms.intersection(line_terms).count();
+            if matches > score {
+                score = matches;
+                best = Some((*index, true));
+            } else if matches == score {
+                best = None;
+            }
         }
-    }
-    Point {
-        text,
-        line: best,
-        related: true,
+        (text, best)
     }
 }
 
@@ -1166,6 +1160,41 @@ fn timestamp(text: &str) -> Option<(&str, i64)> {
         body.trim_end(),
         (i64::from(minutes) * 60 + i64::from(seconds)) * 1000,
     ))
+}
+
+#[cfg(test)]
+mod topic_matching_tests {
+    use super::*;
+    use store::UtteranceContent;
+
+    #[test]
+    fn topic_matching_rejects_word_ties_and_falls_back_after_five_seconds() {
+        let line = |id, start_ms, text: &str| Utterance {
+            id,
+            meeting_id: Some(1),
+            content: UtteranceContent {
+                start_ms: Some(start_ms),
+                text: Some(text.into()),
+                ..Default::default()
+            },
+        };
+        let lines = [
+            line(1, 4_999, "Launch review before Friday"),
+            line(2, 20_000, "Launch review covers billing"),
+        ];
+        let mut matcher = TopicMatcher::new(&lines);
+        for (text, stripped, expected) in [
+            ("Launch review", "Launch review", None),
+            (
+                "Billing review [00:10]",
+                "Billing review [00:10]",
+                Some((1, true)),
+            ),
+            ("Billing review [00:09]", "Billing review", Some((0, false))),
+        ] {
+            assert_eq!(matcher.point(text), (stripped, expected));
+        }
+    }
 }
 
 #[derive(Template)]

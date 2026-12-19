@@ -8,19 +8,17 @@ use gpui_component::{
     input::Input,
 };
 use store::Todo;
+use web_api::ops::{duration, offset};
 
 use crate::{
-    meeting_rows::duration,
-    screens::{
-        button,
-        meetings::row::{avatar, person_color},
-    },
+    meeting_rows::person_color,
+    screens::{button, meetings::row::avatar},
     theme,
 };
 
 use super::{
     Meeting, coming,
-    model::{Detail, Timeline, bar_extent, timecode},
+    model::{Detail, Timeline, bar_extent},
     notice, secondary, section,
 };
 
@@ -95,7 +93,7 @@ impl Meeting {
                                     bullet(point.text.clone(), theme::SECONDARY).when_some(
                                         jump,
                                         |row, (index, related, time)| {
-                                            let offset = timecode(time);
+                                            let offset = offset(time);
                                             let label = if related {
                                                 format!("Related transcript at {offset}")
                                             } else {
@@ -388,7 +386,7 @@ fn timeline(timeline: &Timeline, wide: bool) -> Div {
                         .border_color(rgb(theme::RULE))
                         .pb(px(theme::SPACE_1))
                         .text_color(rgb(theme::MUTED))
-                        .children((0..=ticks).map(|tick| timecode(timeline.span * tick / ticks))),
+                        .children((0..=ticks).map(|tick| offset(timeline.span * tick / ticks))),
                 ),
         )
         .children(timeline.lanes.iter().map(|lane| {

@@ -123,7 +123,7 @@ fn load_analytics(db: &Store, guild: &str, clock: &Clock) -> store::Result<Analy
     })
 }
 
-fn metric(value: &Value) -> i64 {
+pub fn metric(value: &Value) -> i64 {
     value
         .as_f64()
         .or_else(|| value.as_str()?.parse().ok())
@@ -131,11 +131,11 @@ fn metric(value: &Value) -> i64 {
         .map_or(0, |value| value as i64)
 }
 
-fn talk_duration(ms: i64) -> String {
+pub fn talk_duration(ms: i64) -> String {
     if ms == 0 { "0m".into() } else { duration(ms) }
 }
 
-fn percent(part: i64, total: i64) -> i64 {
+pub fn percent(part: i64, total: i64) -> i64 {
     if total == 0 {
         0
     } else {

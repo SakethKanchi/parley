@@ -13,6 +13,7 @@ use axum::{
     response::{IntoResponse, Response},
     routing::get,
 };
+use chrono::{DateTime, Utc};
 use percent_encoding::{NON_ALPHANUMERIC, utf8_percent_encode};
 use serde_json::Value;
 use store::{Meeting, RichMeeting};
@@ -32,16 +33,23 @@ use crate::{
 
 const STALE_PROCESSING_MS: i64 = 60 * 60 * 1_000;
 
-pub(super) struct MeetingStatus {
-    pub(super) label: &'static str,
-    pub(super) active: bool,
-    pub(super) recording: bool,
-    pub(super) warning: bool,
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct MeetingStatus {
+    pub label: &'static str,
+    pub active: bool,
+    pub recording: bool,
+    pub warning: bool,
 }
 
-pub(super) fn meeting_status(
+impl MeetingStatus {
+    pub fn pending(self) -> bool {
+        self.active || self.label == "Processing"
+    }
+}
+
+pub fn meeting_status(
     meeting: &Meeting,
-    clock: &Clock,
+    now: DateTime<Utc>,
     live_recording: Option<bool>,
     reprocessing: bool,
 ) -> MeetingStatus {
@@ -54,13 +62,12 @@ pub(super) fn meeting_status(
         "summary_failed" => ("Summary failed", true),
         // shortcut: detached work is inferred from a stale timestamp until the pipeline tracks it.
         "processing"
-            if clock.elapsed_ms(
-                meeting
-                    .ended_at
-                    .as_deref()
-                    .or(meeting.started_at.as_deref())
-                    .unwrap_or_default(),
-            ) >= STALE_PROCESSING_MS =>
+            if meeting
+                .ended_at
+                .as_deref()
+                .or(meeting.started_at.as_deref())
+                .and_then(parse_utc)
+                .is_some_and(|time| (now - time).num_milliseconds() >= STALE_PROCESSING_MS) =>
         {
             ("Stuck processing", true)
         }
@@ -76,6 +83,28 @@ pub(super) fn meeting_status(
         recording,
         warning,
     }
+}
+
+pub fn current_meeting_status(
+    state: &AppState,
+    meeting: &Meeting,
+    now: DateTime<Utc>,
+) -> MeetingStatus {
+    let live = state.bot.as_ref().and_then(|bot| {
+        bot.live_meetings()
+            .into_iter()
+            .find(|live| {
+                live.meeting_id == meeting.id
+                    && Some(live.guild_id.as_str()) == meeting.guild_id.as_deref()
+            })
+            .map(|live| live.phase == "recording")
+    });
+    meeting_status(
+        meeting,
+        now,
+        live,
+        crate::meetings::is_reprocessing(state, meeting.id),
+    )
 }
 
 pub(super) fn routes() -> Router<AppState> {
@@ -361,7 +390,7 @@ fn meeting_row(
     let started = record.started_at.as_deref().unwrap_or_default();
     let ended = record.ended_at.as_deref();
     let failed = pipeline::RETRYABLE_STATUSES.contains(&record.status.as_str());
-    let status = meeting_status(&record, clock, live_recording, reprocessing);
+    let status = meeting_status(&record, clock.now, live_recording, reprocessing);
     let start = parse_utc(started);
     let title = match meeting.title {
         Value::String(title) if !failed && named_meeting_title(Some(&title)).is_some() => title,

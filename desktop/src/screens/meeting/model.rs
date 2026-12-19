@@ -1,47 +1,11 @@
-use std::collections::HashSet;
-
-use chrono::Local;
+use chrono::{Local, Utc};
 use gpui::SharedString;
 use serde_json::Value;
 use store::{Meeting, RichMeeting, Todo, Utterance};
 use web_api::{
     AppState,
-    ops::{self, MeetingDetail, MeetingRetry},
+    ops::{self, MeetingDetail, MeetingRetry, MeetingStatus, TopicMatcher, duration, parse_utc},
 };
-
-use crate::meeting_rows::{duration, parse_utc};
-
-#[derive(Clone, Copy, Eq, PartialEq)]
-pub(super) enum Status {
-    Recording,
-    Processing,
-    SummaryFailed,
-    TranscriptionFailed,
-    Incomplete,
-    Empty,
-    Finished,
-}
-
-impl Status {
-    fn read(state: &AppState, meeting: &Meeting) -> Self {
-        if ops::is_reprocessing(state, meeting.id) {
-            return Self::Processing;
-        }
-        match meeting.status.as_str() {
-            "recording" => Self::Recording,
-            "processing" => Self::Processing,
-            "summary_failed" => Self::SummaryFailed,
-            "transcription_failed" => Self::TranscriptionFailed,
-            "empty" => Self::Empty,
-            "done" if meeting.transcription_complete == Some(0) => Self::Incomplete,
-            _ => Self::Finished,
-        }
-    }
-
-    pub(super) fn pending(self) -> bool {
-        matches!(self, Self::Recording | Self::Processing)
-    }
-}
 
 pub(super) struct Detail {
     pub title: SharedString,
@@ -49,7 +13,8 @@ pub(super) struct Detail {
     pub date: SharedString,
     pub length: Option<SharedString>,
     pub attendees: Vec<SharedString>,
-    pub status: Status,
+    pub status: MeetingStatus,
+    pub can_manage: bool,
     pub retry: MeetingRetry,
     pub retry_failure: Option<&'static str>,
     pub notes: Notes,
@@ -63,10 +28,19 @@ impl Detail {
     pub(super) async fn load(
         state: AppState,
         id: i64,
-        previous: Option<Status>,
+        previous: Option<MeetingStatus>,
     ) -> anyhow::Result<Option<Self>> {
+        if let Some(previous) = previous {
+            let store = state.store.clone();
+            let meeting = tokio::task::spawn_blocking(move || store.get_meeting(id))
+                .await??
+                .ok_or_else(|| anyhow::anyhow!("Meeting not found"))?;
+            if ops::current_meeting_status(&state, &meeting, Utc::now()) == previous {
+                return Ok(None);
+            }
+        }
         let detail = ops::meeting_detail(&state, id).await.map_err(message)?;
-        let status = Status::read(&state, &detail.meeting);
+        let status = ops::current_meeting_status(&state, &detail.meeting, Utc::now());
         if previous == Some(status) {
             return Ok(None);
         }
@@ -94,7 +68,7 @@ impl Detail {
 
     fn from_detail(
         detail: MeetingDetail,
-        status: Status,
+        status: MeetingStatus,
         retry_failure: Option<&'static str>,
         history: Vec<RichMeeting>,
         todos: Vec<Todo>,
@@ -138,6 +112,7 @@ impl Detail {
             date,
             length: span.map(|ms| duration(ms).into()),
             status,
+            can_manage: !status.active && !meeting.is_active(),
             retry: detail.retry,
             retry_failure,
             notes,
@@ -160,7 +135,7 @@ impl Detail {
 }
 
 pub(super) fn message(error: ops::Error) -> anyhow::Error {
-    anyhow::anyhow!(error.message().to_owned())
+    anyhow::anyhow!(crate::screens::op_error(error))
 }
 
 fn date_label(meeting: &Meeting) -> SharedString {
@@ -264,7 +239,7 @@ impl Notes {
                 .map(|text| text.to_owned().into())
                 .collect()
         };
-        let mut indexed_words = None;
+        let mut matcher = TopicMatcher::new(utterances);
         let topics = values(&notes["topics"])
             .filter_map(|topic| {
                 Some(Topic {
@@ -272,7 +247,7 @@ impl Notes {
                     points: values(&topic["points"])
                         .filter_map(Value::as_str)
                         .map(|text| {
-                            let (text, jump) = point(text, utterances, &mut indexed_words);
+                            let (text, jump) = matcher.point(text);
                             Point {
                                 text: text.to_owned().into(),
                                 jump,
@@ -296,75 +271,6 @@ impl Notes {
             && self.decisions.is_empty()
             && self.questions.is_empty()
     }
-}
-
-fn point<'a>(
-    text: &'a str,
-    utterances: &[Utterance],
-    indexed_words: &mut Option<Vec<(usize, HashSet<String>)>>,
-) -> (&'a str, Option<(usize, bool)>) {
-    if let Some((body, ms)) = topic_timestamp(text) {
-        let nearest = utterances
-            .iter()
-            .enumerate()
-            .filter_map(|(index, line)| Some((line.content.start_ms?.abs_diff(ms), index)))
-            .min();
-        if let Some((0..=5_000, index)) = nearest {
-            return (body, Some((index, false)));
-        }
-    }
-    // Older notes lack timestamps. Label only a unique match of two or more words as related.
-    let terms = words(text);
-    let mut score = 1;
-    let mut closest = None;
-    let indexed_words = indexed_words.get_or_insert_with(|| {
-        utterances
-            .iter()
-            .enumerate()
-            .filter_map(|(index, line)| {
-                line.content.start_ms?;
-                Some((index, words(line.content.text.as_deref()?)))
-            })
-            .collect()
-    });
-    for (index, line_terms) in indexed_words {
-        let matches = terms.intersection(line_terms).count();
-        if matches > score {
-            score = matches;
-            closest = Some((*index, true));
-        } else if matches == score {
-            closest = None;
-        }
-    }
-    (text, closest)
-}
-
-fn words(text: &str) -> HashSet<String> {
-    text.split(|ch: char| !ch.is_alphanumeric())
-        .filter(|word| word.chars().take(4).count() == 4)
-        .map(str::to_lowercase)
-        .collect()
-}
-
-pub(super) fn topic_timestamp(text: &str) -> Option<(&str, i64)> {
-    let (body, time) = text.trim_end().strip_suffix(']')?.rsplit_once('[')?;
-    let (minutes, seconds) = time.rsplit_once(':')?;
-    let seconds = seconds.parse::<u32>().ok()?;
-    if seconds >= 60 {
-        return None;
-    }
-    let minutes = match minutes.split_once(':') {
-        Some((hours, minutes)) => hours
-            .parse::<u32>()
-            .ok()?
-            .checked_mul(60)?
-            .checked_add(minutes.parse().ok()?)?,
-        None => minutes.parse().ok()?,
-    };
-    Some((
-        body.trim_end(),
-        (i64::from(minutes) * 60 + i64::from(seconds)) * 1_000,
-    ))
 }
 
 #[derive(Default)]
@@ -500,14 +406,4 @@ fn transcript(lines: Vec<Utterance>) -> Vec<Line> {
             }
         })
         .collect()
-}
-
-pub(super) fn timecode(ms: i64) -> String {
-    let seconds = ms.max(0) / 1_000;
-    let (hours, minutes, seconds) = (seconds / 3_600, seconds % 3_600 / 60, seconds % 60);
-    if hours > 0 {
-        format!("{hours}:{minutes:02}:{seconds:02}")
-    } else {
-        format!("{minutes:02}:{seconds:02}")
-    }
 }

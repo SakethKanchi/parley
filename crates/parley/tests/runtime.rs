@@ -35,7 +35,7 @@ impl TestDir {
     fn config(&self) -> RuntimeConfig {
         RuntimeConfig {
             data_dir: self.0.clone(),
-            env_file: None,
+            env_file: self.0.join("settings.env"),
             vars: [("UPDATE_CHECK".into(), "off".into())].into(),
             web: Some(("127.0.0.1".into(), 0)),
             sidecar_root: None,
@@ -53,9 +53,8 @@ impl Drop for TestDir {
 #[tokio::test]
 async fn dashboard_serves_requests_without_discord_credentials() {
     let dir = TestDir::new();
-    let mut config = dir.config();
-    let env_file = dir.0.join("settings.env");
-    config.env_file = Some(env_file.clone());
+    let config = dir.config();
+    let env_file = config.env_file.clone();
     let mut runtime = tokio::spawn(Runtime::start(config)).await.unwrap().unwrap();
     assert_eq!(runtime.bot().status()["state"], "stopped");
     assert_eq!(runtime.app_state().env_file, env_file);

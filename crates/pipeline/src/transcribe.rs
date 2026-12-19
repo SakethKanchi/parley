@@ -50,8 +50,10 @@ pub(super) async fn transcribe_with_limit(
     let mut outcomes = Vec::new();
     let mut remaining: Vec<_> = (0..tracks.len()).collect();
     let mut languages = vec![language; tracks.len()];
-    if matches!(cfg.stt_provider.as_deref(), None | Some("sidecar"))
-        && matches!(language, None | Some("auto"))
+    if matches!(
+        cfg.stt_provider.as_deref(),
+        None | Some("sidecar" | "whisper")
+    ) && matches!(language, None | Some("auto"))
     {
         let mut longest = HashMap::new();
         for (index, track) in tracks.iter().enumerate() {

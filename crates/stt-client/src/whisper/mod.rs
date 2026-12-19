@@ -168,6 +168,23 @@ fn decode(
 ) -> Result<Transcript, SttError> {
     let decode_error = |error| SttError::new(format!("Whisper transcription failed: {error}"));
     let mut state = context.create_state().map_err(decode_error)?;
+    let (language, language_probability) = match language {
+        Some(language) => (Some(language), None),
+        None => {
+            // Language detection uses the first 30 seconds plus the right half of the FFT window.
+            let samples = audio.len().min(30 * 16_000 + 200);
+            state
+                .pcm_to_mel(&audio[..samples], threads as usize)
+                .map_err(decode_error)?;
+            let (id, probabilities) = state
+                .lang_detect(0, threads as usize)
+                .map_err(decode_error)?;
+            (
+                whisper_rs::get_lang_str(id),
+                Some(f64::from(probabilities[id as usize])),
+            )
+        }
+    };
     let mut params = FullParams::new(SamplingStrategy::Greedy { best_of: 1 });
     params.set_n_threads(threads);
     params.set_language(language);
@@ -181,9 +198,8 @@ fn decode(
     state.full(params, audio).map_err(decode_error)?;
 
     let mut out = Transcript {
-        language: language
-            .or_else(|| whisper_rs::get_lang_str(state.full_lang_id_from_state()))
-            .map(str::to_owned),
+        language: language.map(str::to_owned),
+        language_probability,
         ..Transcript::default()
     };
     let duration = audio.len() as f64 / 16_000.0;

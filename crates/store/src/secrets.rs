@@ -1,4 +1,4 @@
-use crate::{Error, Result, js_trim};
+use crate::{Error, Result, is_js_whitespace, js_trim};
 use serde::Serialize;
 #[cfg(unix)]
 use std::os::unix::fs::OpenOptionsExt;
@@ -74,7 +74,7 @@ impl Settings {
 
     fn persist(&self, path: &Path, values: &[(&str, &str)]) -> Result<()> {
         let Some(writer) = &self.secret_writer else {
-            return persist_env(path, values.iter().copied());
+            return persist_env(path, values.iter().copied(), &[]);
         };
         let is_secret = |key| secret_keys().any(|secret| secret == key);
         // A failed keychain write must not change dotenv or the running settings.
@@ -91,16 +91,21 @@ impl Settings {
             result = persist_env(
                 path,
                 values.iter().copied().filter(|(key, _)| !is_secret(*key)),
+                &written,
             );
         }
-        if result.is_err() {
-            // The running settings still hold the previous values; put them back so the
-            // keychain and dotenv never disagree after a failed save.
+        if let Err(mut save) = result {
             for key in written {
-                let _ = writer.write(key, self.secret(key));
+                if let Err(rollback) = writer.write(key, self.secret(key)) {
+                    save = Error::SecretRollback {
+                        save: Box::new(save),
+                        rollback: Box::new(rollback),
+                    };
+                }
             }
+            return Err(save);
         }
-        result
+        Ok(())
     }
 
     fn secret(&self, key: &str) -> &str {
@@ -232,10 +237,87 @@ fn assert_env_safe(value: &str) -> Result<()> {
     Ok(())
 }
 
-fn persist_env<'a>(path: &Path, values: impl Iterator<Item = (&'a str, &'a str)>) -> Result<()> {
+fn env_line_len(text: &str) -> usize {
+    text.find(['\n', '\r', '\u{2028}', '\u{2029}'])
+        .map_or(text.len(), |end| {
+            let separator = &text[end..];
+            end + if separator.starts_with("\r\n") {
+                2
+            } else {
+                separator.chars().next().unwrap().len_utf8()
+            }
+        })
+}
+
+fn env_entry(text: &str) -> (usize, &str) {
+    let len = env_line_len(text);
+    let line = text[..len].trim_start_matches(is_js_whitespace);
+    let line = match line.split_once(is_js_whitespace) {
+        Some(("export", rest)) => rest.trim_start_matches(is_js_whitespace),
+        _ => line,
+    };
+    let Some(split) = line.find(['=', ':']) else {
+        return (len, "");
+    };
+    let key = js_trim(&line[..split]);
+    if key.is_empty()
+        || !key
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.' | b'-'))
+    {
+        return (len, "");
+    }
+    let value = &text[len - line.len() + split + 1..];
+    if line.as_bytes()[split] == b':' && !value.starts_with(is_js_whitespace) {
+        return (len, "");
+    }
+    let value = value.trim_start_matches(is_js_whitespace);
+    // Skip whole quoted values so an assignment-shaped line inside one is kept with its owner.
+    if let Some(quote @ ('\'' | '"' | '`')) = value.chars().next()
+        && let Some((close, _)) = value[1..]
+            .match_indices(quote)
+            .find(|&(i, _)| value.as_bytes()[i] != b'\\')
+    {
+        let tail = &value[close + 2..];
+        let last_line = env_line_len(tail);
+        let suffix = js_trim(&tail[..last_line]);
+        if suffix.is_empty() || suffix.starts_with('#') {
+            return (text.len() - tail.len() + last_line, key);
+        }
+    }
+    (len, key)
+}
+
+fn remove_env_keys(text: &str, keys: &[&str]) -> Option<String> {
+    let mut out = None::<String>;
+    let mut kept = 0;
+    let mut start = 0;
+    while start < text.len() {
+        let (len, key) = env_entry(&text[start..]);
+        if keys.contains(&key) {
+            out.get_or_insert_with(String::new)
+                .push_str(&text[kept..start]);
+            kept = start + len;
+        }
+        start += len;
+    }
+    out.map(|mut out| {
+        out.push_str(&text[kept..]);
+        out
+    })
+}
+
+fn persist_env<'a>(
+    path: &Path,
+    values: impl Iterator<Item = (&'a str, &'a str)>,
+    remove: &[&str],
+) -> Result<()> {
     let mut values = values.peekable();
-    if path.as_os_str().is_empty() || values.peek().is_none() {
+    if values.peek().is_none() && remove.is_empty() {
         return Ok(());
+    }
+    if path.as_os_str().is_empty() {
+        return Err(Error::Invalid("Settings file path is empty."));
     }
     let path = match fs::canonicalize(path) {
         Ok(path) => path,
@@ -247,6 +329,13 @@ fn persist_env<'a>(path: &Path, values: impl Iterator<Item = (&'a str, &'a str)>
         Err(err) if err.kind() == ErrorKind::NotFound => String::new(),
         Err(err) => return Err(err.into()),
     };
+    if !remove.is_empty() {
+        if let Some(remaining) = remove_env_keys(&text, remove) {
+            text = remaining;
+        } else if values.peek().is_none() {
+            return Ok(());
+        }
+    }
     for (key, value) in values {
         text = upsert_env_line(&text, key, value);
     }
@@ -309,12 +398,12 @@ pub fn set_ollama_url(env_path: &Path, value: &str) -> Result<()> {
             ));
         }
     }
-    persist_env(env_path, [("OLLAMA_URL", value)].into_iter())
+    persist_env(env_path, [("OLLAMA_URL", value)].into_iter(), &[])
 }
 
 /// Saves how often the dashboard checks for a new release. The caller validates `frequency`.
 pub fn set_update_check(env_path: &Path, frequency: &str) -> Result<()> {
-    persist_env(env_path, [("UPDATE_CHECK", frequency)].into_iter())
+    persist_env(env_path, [("UPDATE_CHECK", frequency)].into_iter(), &[])
 }
 
 pub fn set_provider_key(

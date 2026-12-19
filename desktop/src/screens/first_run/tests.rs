@@ -1,4 +1,30 @@
 use super::*;
+use crate::screens::test_support::TempDir;
+
+fn completed_without_token(dir: &TempDir) -> AppData {
+    let data = dir.app_data();
+    data.state.env.write().unwrap().settings.discord_client_id = "42".into();
+    fs::write(dir.0.join(COMPLETE), "").unwrap();
+    data
+}
+
+#[test]
+fn unavailable_keychain_preserves_the_setup_marker() {
+    let dir = TempDir::new();
+    let data = completed_without_token(&dir);
+
+    assert_eq!(initial_screen(&data, true), Screen::FirstRun);
+    assert!(dir.0.join(COMPLETE).is_file());
+}
+
+#[test]
+fn missing_token_in_readable_keychain_resets_the_setup_marker() {
+    let dir = TempDir::new();
+    let data = completed_without_token(&dir);
+
+    assert_eq!(initial_screen(&data, false), Screen::FirstRun);
+    assert!(!dir.0.join(COMPLETE).exists());
+}
 
 #[test]
 fn first_run_resumes_when_credentials_are_incomplete_or_setup_is_unfinished() {

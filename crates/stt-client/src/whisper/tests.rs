@@ -45,6 +45,53 @@ impl Drop for TempDir {
     }
 }
 
+#[tokio::test]
+async fn wav_requires_mono_16_khz_and_empty_audio_skips_model_loading() {
+    let dir = TempDir::new();
+    let wav = dir.0.join("track.wav");
+    let write_wav = |channels, sample_rate, samples: &[i16]| {
+        let mut writer = hound::WavWriter::create(
+            &wav,
+            hound::WavSpec {
+                channels,
+                sample_rate,
+                bits_per_sample: 16,
+                sample_format: hound::SampleFormat::Int,
+            },
+        )
+        .unwrap();
+        for &sample in samples {
+            writer.write_sample(sample).unwrap();
+        }
+        writer.finalize().unwrap();
+    };
+
+    for (channels, rate, samples) in [(1, 8_000, &[0][..]), (2, 16_000, &[0, 0][..])] {
+        write_wav(channels, rate, samples);
+        assert_eq!(
+            read_audio(&wav).unwrap_err().to_string(),
+            "Local Whisper requires 16 kHz mono 16-bit PCM WAV."
+        );
+    }
+    write_wav(1, 16_000, &[i16::MIN]);
+    assert_eq!(read_audio(&wav).unwrap(), [-1.0]);
+
+    // An installed-size file with no model weights can pass lookup but cannot load.
+    let model = whisper_model("tiny").unwrap();
+    fs::File::create(dir.0.join(model.file_name))
+        .unwrap()
+        .set_len(model.size_bytes)
+        .unwrap();
+    let stt = WhisperTranscriber::new(&dir.0, model.id).unwrap();
+    write_wav(1, 16_000, &[]);
+    assert_eq!(
+        stt.transcribe(&wav, TranscribeOptions::default())
+            .await
+            .unwrap(),
+        Transcript::default()
+    );
+}
+
 #[test]
 fn catalog_lists_only_complete_models_and_removes_them() {
     let dir = TempDir::new();
@@ -272,6 +319,11 @@ async fn tiny_transcribes_fixture() {
         .unwrap();
     assert_eq!(transcript.language.as_deref(), Some("en"));
     assert!(
+        transcript
+            .language_probability
+            .is_some_and(|p| (0.8..=1.0).contains(&p))
+    );
+    assert!(
         transcript.text.to_lowercase().contains("decorative art"),
         "{}",
         transcript.text
@@ -316,6 +368,8 @@ async fn tiny_transcribes_fixture() {
         .unwrap();
     assert!(short.text.is_empty());
     assert!(short.words.is_empty());
+    assert_eq!(short.language.as_deref(), Some("en"));
+    assert_eq!(short.language_probability, None);
 
     // The model stays loaded for the next track, and only the latest use's timer unloads it.
     let last_use = LOADED.lock().await.as_ref().unwrap().last_use;

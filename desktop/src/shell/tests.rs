@@ -121,6 +121,27 @@ async fn switching_guilds_displays_only_the_selected_guilds_history(cx: &mut Tes
 }
 
 #[gpui::test]
+async fn switching_guilds_clears_the_old_banner_even_during_refresh(cx: &mut TestAppContext) {
+    let store = Arc::new(Store::open(":memory:").unwrap());
+    store.upsert_guild("guild", None).unwrap();
+    store.upsert_guild("other", None).unwrap();
+    let window = open_meetings(store, cx).await;
+    let shell = window.root(cx).unwrap();
+
+    cx.update(|cx| {
+        shell.update(cx, |shell, cx| {
+            assert!(!shell.setup_gaps.is_empty());
+            shell.refresh_guilds(cx);
+            shell.select_guild(Some("other".into()), cx);
+            assert!(shell.setup_gaps.is_empty());
+        });
+    });
+
+    cx.run_until_parked();
+    assert!(shell.read_with(cx, |shell, _| shell.setup_gaps.is_empty()));
+}
+
+#[gpui::test]
 async fn a_fresh_desktop_server_reports_the_missing_model_and_notes_key(_cx: &mut TestAppContext) {
     let store = Arc::new(
         Store::open(":memory:")

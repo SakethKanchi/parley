@@ -15,7 +15,7 @@ use crate::{AppData, Screen, theme};
 
 use super::Meeting;
 
-use super::model::{bar_extent, starts_turn, timecode, topic_timestamp};
+use super::model::{bar_extent, starts_turn};
 
 #[test]
 fn timeline_uses_meeting_span_and_clips_at_its_edges() {
@@ -26,13 +26,25 @@ fn timeline_uses_meeting_span_and_clips_at_its_edges() {
 
 #[test]
 fn displays_elapsed_time_and_reads_an_explicit_topic_marker() {
-    assert_eq!(timecode(4_217), "00:04");
-    assert_eq!(timecode(3_844_999), "1:04:04");
+    assert_eq!(ops::offset(4_217), "00:04");
+    assert_eq!(ops::offset(3_844_999), "1:04:04");
+    let lines = [Utterance {
+        id: 1,
+        meeting_id: Some(1),
+        content: UtteranceContent {
+            start_ms: Some(3_844_000),
+            ..Default::default()
+        },
+    }];
+    let mut matcher = ops::TopicMatcher::new(&lines);
     assert_eq!(
-        topic_timestamp("Decision [1:04:04]"),
-        Some(("Decision", 3_844_000))
+        matcher.point("Decision [1:04:04]"),
+        ("Decision", Some((0, false)))
     );
-    assert_eq!(topic_timestamp("Decision [04:60]"), None);
+    assert_eq!(
+        matcher.point("Decision [04:60]"),
+        ("Decision [04:60]", None)
+    );
 }
 
 #[test]
@@ -112,6 +124,64 @@ async fn open(
     let entity = entity.unwrap();
     cx.condition(&entity, |view, _| view.detail.is_some()).await;
     (VisualTestContext::from_window(window.into(), cx), entity)
+}
+
+#[test]
+fn interrupted_recording_and_stuck_processing_do_not_poll() {
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    let store = Arc::new(Store::open(":memory:").unwrap());
+    let id = store
+        .create_meeting(Some("guild"), Some("voice"), Some("Planning"), None)
+        .unwrap();
+    let data = AppData::detached(
+        store.clone(),
+        std::env::temp_dir(),
+        runtime.handle().clone(),
+    )
+    .unwrap();
+    let load = |previous| {
+        runtime
+            .block_on(super::model::Detail::load(data.state.clone(), id, previous))
+            .unwrap()
+    };
+
+    let history =
+        crate::meeting_rows::MeetingHistory::load(&store, "guild", &[], |_| false).unwrap();
+    let detail = load(None).unwrap();
+    assert_eq!(history.rows[0].status.label, "Recording interrupted");
+    assert_eq!(detail.status.label, "Recording interrupted");
+    assert!(!detail.status.pending());
+    assert!(!detail.can_manage);
+
+    store.set_meeting_status(id, "processing", None).unwrap();
+    let processing = load(None).unwrap().status;
+    assert!(processing.pending());
+    assert!(load(Some(processing)).is_none());
+
+    store
+        .set_meeting_status(id, "processing", Some("2000-01-01T00:00:00Z"))
+        .unwrap();
+    let stuck = load(Some(processing)).unwrap().status;
+    assert_eq!(stuck.label, "Stuck processing");
+    assert!(!stuck.pending());
+}
+
+#[test]
+fn downloads_fallback_can_export_the_same_meeting_twice() {
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    let demo = Demo::seed();
+    let store = Arc::new(Store::open(demo.0.join("meetings.db")).unwrap());
+    let data = AppData::detached(store, demo.0.clone(), runtime.handle().clone()).unwrap();
+    let path = demo.0.join("launch.md");
+    let save = || super::actions::save_markdown(data.state.clone(), 1, path.clone(), true);
+
+    runtime.block_on(save()).unwrap();
+    fs::write(&path, "Old export").unwrap();
+    runtime.block_on(save()).unwrap();
+
+    let markdown = fs::read_to_string(path).unwrap();
+    assert!(markdown.starts_with("# Launch go/no-go: solo ships Friday"));
+    assert!(markdown.contains("## Full transcript"));
 }
 
 fn click(cx: &mut VisualTestContext, selector: &'static str) {

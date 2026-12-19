@@ -35,14 +35,11 @@ fn start() -> Result<()> {
     let root = project_dir(&cwd, &std::env::current_exe()?);
     tracing_subscriber::fmt::init();
     let web = web_options(&config.vars)?;
-    anyhow::ensure!(
-        bot_boot(web.is_some(), &config.vars) != BotBoot::MissingCredentials,
-        "[bot] Missing DISCORD_TOKEN / DISCORD_CLIENT_ID and the web UI is disabled. Nothing to do."
-    );
+    ensure_bot_or_dashboard(web.is_some(), &config.vars)?;
     let config = RuntimeConfig {
         check_updates: web.is_some(),
         data_dir: config.data_dir,
-        env_file: Some(config.env_file),
+        env_file: config.env_file,
         web: web.map(|(host, port)| (host.to_owned(), port)),
         vars: config.vars,
         sidecar_root: Some(root),
@@ -98,21 +95,14 @@ fn web_options(vars: &Vars) -> Result<Option<(&str, u16)>> {
     Ok(Some((host, port as u16)))
 }
 
-#[derive(Debug, PartialEq, Eq)]
-enum BotBoot {
-    Start,
-    Dashboard,
-    MissingCredentials,
-}
-
-fn bot_boot(web_enabled: bool, vars: &Vars) -> BotBoot {
-    let creds =
-        value(vars, "DISCORD_TOKEN").is_some() && value(vars, "DISCORD_CLIENT_ID").is_some();
-    match (web_enabled, creds) {
-        (_, true) => BotBoot::Start,
-        (true, false) => BotBoot::Dashboard,
-        (false, false) => BotBoot::MissingCredentials,
-    }
+fn ensure_bot_or_dashboard(web_enabled: bool, vars: &Vars) -> Result<()> {
+    anyhow::ensure!(
+        web_enabled
+            || (value(vars, "DISCORD_TOKEN").is_some()
+                && value(vars, "DISCORD_CLIENT_ID").is_some()),
+        "[bot] Missing DISCORD_TOKEN / DISCORD_CLIENT_ID and the web UI is disabled. Nothing to do."
+    );
+    Ok(())
 }
 
 async fn shutdown_signal() -> Result<()> {

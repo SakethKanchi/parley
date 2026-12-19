@@ -990,6 +990,90 @@ fn desktop_routes_credentials_to_secret_storage_and_other_settings_to_dotenv() {
 }
 
 #[test]
+fn saving_keychain_secrets_removes_their_plaintext_assignments() {
+    use crate::secrets::SecretWriter;
+    use std::sync::Arc;
+
+    struct MemorySecret(Mutex<String>);
+
+    impl SecretWriter for MemorySecret {
+        fn write(&self, _: &str, value: &str) -> Result<()> {
+            *self.0.lock().unwrap() = value.to_owned();
+            Ok(())
+        }
+    }
+
+    let memory = Arc::new(MemorySecret(Mutex::new(String::new())));
+    let mut settings = Settings::default();
+    settings.set_secret_writer(memory.clone());
+    let path = test_dir().join("parley.env");
+    fs::write(
+        &path,
+        concat!(
+            "# copied settings\r\n",
+            "DISCORD_TOKEN=old\r\n",
+            "export DISCORD_TOKEN = 'older\r\n",
+            "continued'\r\n",
+            "NOTES='preserve these lines\r\n",
+            "DISCORD_TOKEN=sample'\r\n",
+            "STT_URL=http://localhost:8000\r\n",
+        ),
+    )
+    .unwrap();
+    let token = "synthetic";
+    set_connection(&mut settings, &path, &[("discordToken", Some(token))]).unwrap();
+    assert!(*memory.0.lock().unwrap() == token);
+    assert!(
+        fs::read_to_string(path).unwrap()
+            == concat!(
+                "# copied settings\r\n",
+                "NOTES='preserve these lines\r\n",
+                "DISCORD_TOKEN=sample'\r\n",
+                "STT_URL=http://localhost:8000\r\n",
+            )
+    );
+}
+
+#[test]
+fn a_failed_keychain_rollback_is_reported() {
+    use crate::secrets::SecretWriter;
+    use std::sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    };
+
+    struct FailsAfterSave(AtomicBool);
+
+    impl SecretWriter for FailsAfterSave {
+        fn write(&self, _: &str, _: &str) -> Result<()> {
+            if self.0.swap(true, Ordering::Relaxed) {
+                return Err(Error::SecretStoreUnavailable);
+            }
+            Ok(())
+        }
+    }
+
+    let mut settings = Settings::default();
+    settings.set_secret_writer(Arc::new(FailsAfterSave(AtomicBool::new(false))));
+    let error = set_connection(
+        &mut settings,
+        &test_dir(),
+        &[
+            ("discordToken", Some("synthetic")),
+            ("discordClientId", Some("42")),
+        ],
+    )
+    .unwrap_err();
+    assert!(error.to_string().contains("rollback"));
+    assert!(
+        error
+            .to_string()
+            .contains(&Error::SecretStoreUnavailable.to_string())
+    );
+    assert!(settings.discord_token().is_empty());
+}
+
+#[test]
 fn a_failed_dotenv_write_restores_the_previous_keychain_secret() {
     use crate::secrets::SecretWriter;
     use std::{collections::HashMap, sync::Arc};

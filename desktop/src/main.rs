@@ -184,7 +184,7 @@ fn runtime_config(data_dir: &Path) -> (RuntimeConfig, bool) {
     let config = RuntimeConfig {
         data_dir: data_dir.to_owned(),
         vars,
-        env_file: Some(env_file),
+        env_file,
         web: None,
         sidecar_root: None,
         check_updates: true,

@@ -200,3 +200,68 @@ async fn action_controls_persist_edits_and_merge(cx: &mut gpui::TestAppContext) 
     owners.sort_unstable();
     assert_eq!(owners, ["nova", "rita"]);
 }
+
+#[gpui::test]
+async fn failed_edit_refreshes_action_items_and_keeps_the_error(cx: &mut gpui::TestAppContext) {
+    let store = std::sync::Arc::new(Store::open(":memory:").unwrap());
+    let meeting = store
+        .create_meeting(Some("guild"), None, None, None)
+        .unwrap();
+    store
+        .seed_todos(
+            meeting,
+            "guild",
+            &[store::ActionItem {
+                assignee: None,
+                task: "Old task".into(),
+            }],
+            None,
+        )
+        .unwrap();
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    let mut data = AppData::detached(
+        store.clone(),
+        std::env::temp_dir(),
+        runtime.handle().clone(),
+    )
+    .unwrap();
+    data.guild_id = Some("guild".into());
+    let view = cx.update(|cx| {
+        crate::bind_keys(cx);
+        theme::install_components(cx);
+        cx.new(|cx| ActionItems::new(data, Screen::ActionItems, cx))
+    });
+    let root = view.clone();
+    let window = cx
+        .update(|cx| {
+            cx.open_window(Default::default(), move |window, cx| {
+                cx.new(|cx| gpui_component::Root::new(root, window, cx))
+            })
+        })
+        .await
+        .unwrap();
+
+    let mut visual = gpui::VisualTestContext::from_window(window.into(), cx);
+    visual.run_until_parked();
+    visual.update(|window, cx| window.draw(cx).clear(cx));
+    let edit = visual.debug_bounds("edit-1").unwrap();
+    visual.simulate_click(edit.center(), Default::default());
+    visual.run_until_parked();
+    visual.update(|window, cx| {
+        assert!(matches!(view.read(cx).mode, Mode::Edit { .. }));
+        window.draw(cx).clear(cx);
+    });
+
+    store
+        .replace_auto_todos(meeting, "guild", &[], None)
+        .unwrap();
+    visual.simulate_keystrokes("enter");
+    visual.run_until_parked();
+    visual.update(|window, cx| {
+        let view = view.read(cx);
+        assert!(matches!(view.mode, Mode::Browse));
+        assert_eq!(view.error.as_deref(), Some("action item not found"));
+        window.draw(cx).clear(cx);
+    });
+    assert!(visual.debug_bounds("Old task").is_none());
+}

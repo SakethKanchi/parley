@@ -23,13 +23,14 @@ fn web_enable_host_and_port_follow_node() {
 }
 
 #[test]
-fn bot_boot_needs_both_credentials_and_allows_dashboard_only() {
+fn startup_needs_both_credentials_or_a_dashboard() {
     let mut vars = Vars::from([("DISCORD_TOKEN".into(), "fixture".into())]);
-    assert_eq!(bot_boot(true, &vars), BotBoot::Dashboard);
-    assert_eq!(bot_boot(false, &vars), BotBoot::MissingCredentials);
+    assert!(ensure_bot_or_dashboard(true, &vars).is_ok());
+    let error = ensure_bot_or_dashboard(false, &vars).unwrap_err();
+    assert!(error.to_string().contains("the web UI is disabled"));
     vars.insert("DISCORD_CLIENT_ID".into(), "1".into());
-    assert_eq!(bot_boot(true, &vars), BotBoot::Start);
-    assert_eq!(bot_boot(false, &vars), BotBoot::Start);
+    assert!(ensure_bot_or_dashboard(true, &vars).is_ok());
+    assert!(ensure_bot_or_dashboard(false, &vars).is_ok());
 }
 
 #[test]

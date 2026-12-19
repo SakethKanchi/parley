@@ -13,10 +13,11 @@ use gpui_component::{
     switch::Switch,
 };
 use store::{TodoAssignee, TodoPatch};
+use web_api::ops::{assignee_key, assignee_matches};
 
 use crate::{AppData, theme};
 
-use self::model::{Change, Filter, Items, Mutation, PersonKey, filters};
+use self::model::{Change, Filter, Items, Mutation, filters};
 use super::{Navigate, Screen, coming, heading};
 
 pub struct ActionItems {
@@ -86,6 +87,14 @@ impl ActionItems {
                 view.loading = false;
                 match result {
                     Ok(items) => {
+                        let exists = |id| items.rows.iter().any(|row| row.id == id);
+                        match &mut view.mode {
+                            Mode::Edit { id, .. } | Mode::Assign { id, .. } if !exists(*id) => {
+                                view.mode = Mode::Browse;
+                            }
+                            Mode::Merge(ids) => ids.retain(|id| exists(*id)),
+                            _ => {}
+                        }
                         view.items = items;
                         view.update_filters();
                     }
@@ -169,13 +178,13 @@ impl ActionItems {
         };
         let mut options = self.items.people.clone();
         let mut remaining: std::collections::HashSet<_> =
-            item.assignees.iter().map(PersonKey::of).collect();
+            item.assignees.iter().map(assignee_key).collect();
         let mut checked: Vec<_> = options
             .iter()
-            .map(|person| remaining.remove(&PersonKey::of(person)))
+            .map(|person| remaining.remove(&assignee_key(person)))
             .collect();
         for person in &item.assignees {
-            if remaining.remove(&PersonKey::of(person)) {
+            if remaining.remove(&assignee_key(person)) {
                 options.push(person.clone());
                 checked.push(true);
             }
@@ -279,13 +288,24 @@ impl ActionItems {
                         view.notice = Some(notice);
                         view.update_filters();
                     }
-                    Err(error) => view.error = Some(error.message().into()),
+                    Err(error) => {
+                        view.error = Some(error.message().into());
+                        view.load(cx);
+                    }
                 }
                 cx.notify();
             });
         })
         .detach();
         cx.notify();
+    }
+
+    fn error_banner(&self) -> Option<Div> {
+        self.error.clone().map(|error| {
+            theme::panel()
+                .p(px(theme::SPACE_3))
+                .child(div().id("action-error").role(Role::Alert).child(error))
+        })
     }
 
     fn filter_chip(&self, index: usize, filter: &Filter, cx: &Context<Self>) -> impl IntoElement {
@@ -467,25 +487,32 @@ impl Render for ActionItems {
         if self.loading {
             return screen
                 .child(heading("Action items"))
+                .children(self.error_banner())
                 .child(coming("Loading action items…", ""));
         }
         if self.load_failed {
-            return screen.child(heading("Action items")).child(
-                coming("Could not load action items", "Try loading the list again.").child(
-                    Button::new("retry-action-items")
-                        .label("Retry")
-                        .outline()
-                        .small()
-                        .on_click(cx.listener(|view, _, _, cx| view.load(cx))),
-                ),
-            );
+            return screen
+                .child(heading("Action items"))
+                .children(self.error_banner())
+                .child(
+                    coming("Could not load action items", "Try loading the list again.").child(
+                        Button::new("retry-action-items")
+                            .label("Retry")
+                            .outline()
+                            .small()
+                            .on_click(cx.listener(|view, _, _, cx| view.load(cx))),
+                    ),
+                );
         }
 
-        let person = self.person.as_ref().and_then(|filter| filter.key.as_ref());
+        let person = self
+            .person
+            .as_ref()
+            .and_then(|filter| filter.key.as_deref());
         let visible = self
             .chips
             .iter()
-            .find(|chip| chip.key.as_ref() == person)
+            .find(|chip| chip.key.as_deref() == person)
             .map_or(0, |chip| chip.count);
         let open = self.items.rows.iter().filter(|row| row.done == 0).count();
         let wide = window.viewport_size().width >= px(1090.);
@@ -529,13 +556,7 @@ impl Render for ActionItems {
             .when_some(self.undo, |screen, id| {
                 screen.child(self.undo_notice(id, cx))
             })
-            .when_some(self.error.clone(), |screen, error| {
-                screen.child(
-                    theme::panel()
-                        .p(px(theme::SPACE_3))
-                        .child(div().id("action-error").role(Role::Alert).child(error)),
-                )
-            })
+            .children(self.error_banner())
             .when_some(
                 self.notice.filter(|_| self.undo.is_none()),
                 |screen, notice| {
@@ -594,7 +615,7 @@ impl Render for ActionItems {
                                 .iter()
                                 .filter(|row| {
                                     (self.show_completed || row.done == 0)
-                                        && person.is_none_or(|person| person.matches(row))
+                                        && person.is_none_or(|key| assignee_matches(row, key))
                                 })
                                 .enumerate()
                                 .map(|(index, row)| self.row(row, index == 0, wide, cx)),

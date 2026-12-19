@@ -222,6 +222,7 @@ impl AppShell {
         if self.data.guild_id != id {
             self.data.guild_id = id;
             self.recording = false;
+            self.setup_gaps.clear();
             self.meetings = None;
             if self.route == Screen::FirstRun {
                 return;
@@ -263,12 +264,16 @@ impl AppShell {
                 Guild::load(&data.store),
                 has_recording(&data),
                 setup_gaps::find(&data),
+                data.guild_id,
             )
         });
         cx.spawn(async move |shell, cx| {
-            let (result, recording, gaps) = task.await;
+            let (result, recording, gaps, guild_id) = task.await;
             let _ = shell.update(cx, |shell, cx| {
                 shell.loading_guilds = false;
+                if guild_id != shell.data.guild_id {
+                    return;
+                }
                 if shell.recording != recording || shell.setup_gaps != gaps {
                     shell.recording = recording;
                     shell.setup_gaps = gaps;

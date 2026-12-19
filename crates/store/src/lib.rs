@@ -31,6 +31,10 @@ pub enum Error {
     Duplicate(&'static str),
     NotFound(&'static str),
     SecretStoreUnavailable,
+    SecretRollback {
+        save: Box<Error>,
+        rollback: Box<Error>,
+    },
     MeetingBusy,
     Poisoned,
 }
@@ -56,6 +60,9 @@ impl fmt::Display for Error {
             Self::SecretStoreUnavailable => f.write_str(
                 "Parley could not access your system keychain. Start or unlock the keychain, then restart Parley.",
             ),
+            Self::SecretRollback { save, rollback } => {
+                write!(f, "{save}; keychain rollback failed: {rollback}")
+            }
             Self::MeetingBusy => f.write_str("This meeting is still being recorded or processed."),
             Self::Poisoned => f.write_str("Store connection lock is poisoned."),
         }

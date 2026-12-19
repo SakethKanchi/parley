@@ -10,9 +10,9 @@ use web_api::{
     updates::{Frequency, VERSION},
 };
 
-use crate::theme;
+use crate::{screens::op_error, theme};
 
-use super::{Section, Settings, forms::*, op_error};
+use super::{Section, Settings, forms::*};
 
 pub(super) struct DeliveryForm {
     channel: ChoiceState,

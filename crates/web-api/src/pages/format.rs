@@ -3,11 +3,11 @@
 
 use std::borrow::Cow;
 
-use chrono::{DateTime, Datelike, Days, TimeZone, Utc};
+use chrono::{DateTime, Datelike, Days, NaiveDate, TimeZone, Utc};
 use chrono_tz::Tz;
 
 /// "45s", "11m", "1h 12m".
-pub(crate) fn duration(ms: i64) -> String {
+pub fn duration(ms: i64) -> String {
     let seconds = ms.max(0) / 1000;
     let (hours, minutes) = (seconds / 3600, seconds % 3600 / 60);
     match (hours, minutes) {
@@ -19,7 +19,7 @@ pub(crate) fn duration(ms: i64) -> String {
 }
 
 /// A transcript offset: "04:12", or "1:04:12" past an hour.
-pub(crate) fn offset(ms: i64) -> String {
+pub fn offset(ms: i64) -> String {
     let seconds = ms.max(0) / 1000;
     let (hours, minutes, seconds) = (seconds / 3600, seconds % 3600 / 60, seconds % 60);
     if hours > 0 {
@@ -30,7 +30,7 @@ pub(crate) fn offset(ms: i64) -> String {
 }
 
 /// Two-letter initials: "Red Widow" → "RW", "Thor" → "TH".
-pub(crate) fn initials(name: &str) -> String {
+pub fn initials(name: &str) -> String {
     let mut words = name.split_whitespace();
     let letters: String = match (words.next(), words.next()) {
         (Some(first), Some(second)) => first
@@ -44,24 +44,29 @@ pub(crate) fn initials(name: &str) -> String {
     letters.to_uppercase()
 }
 
-/// One of the muted identity colors, stable for a given name.
-pub(crate) fn person_color(name: &str) -> &'static str {
-    const COLORS: [&str; 6] = [
-        "var(--color-person-1)",
-        "var(--color-person-2)",
-        "var(--color-person-3)",
-        "var(--color-person-4)",
-        "var(--color-person-5)",
-        "var(--color-person-6)",
-    ];
+const PERSON_COLORS: [&str; 6] = [
+    "var(--color-person-1)",
+    "var(--color-person-2)",
+    "var(--color-person-3)",
+    "var(--color-person-4)",
+    "var(--color-person-5)",
+    "var(--color-person-6)",
+];
+
+/// A stable slot in the six-color identity palette.
+pub fn person_index(name: &str) -> usize {
     let hash = name.bytes().fold(0x811c_9dc5_u32, |h, b| {
         (h ^ u32::from(b)).wrapping_mul(0x0100_0193)
     });
-    COLORS[hash as usize % COLORS.len()]
+    hash as usize % PERSON_COLORS.len()
+}
+
+pub(crate) fn person_color(name: &str) -> &'static str {
+    PERSON_COLORS[person_index(name)]
 }
 
 /// RFC 3339, or SQLite's zone-less `YYYY-MM-DD HH:MM:SS[.fff]` (older rows and demo data), read as UTC.
-pub(crate) fn parse_utc(value: &str) -> Option<DateTime<Utc>> {
+pub fn parse_utc(value: &str) -> Option<DateTime<Utc>> {
     DateTime::parse_from_rfc3339(value)
         .map(|t| t.with_timezone(&Utc))
         .ok()
@@ -89,6 +94,59 @@ pub(super) fn meeting_title<'a>(
         "Untitled meeting".into()
     } else {
         date.into()
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DayGroup {
+    Today,
+    Yesterday,
+    ThisWeek,
+    Earlier,
+}
+
+impl DayGroup {
+    pub fn for_date(date: NaiveDate, today: NaiveDate) -> Self {
+        match (today - date).num_days() {
+            ..=0 => Self::Today,
+            1 => Self::Yesterday,
+            2..=6 => Self::ThisWeek,
+            _ => Self::Earlier,
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Today => "Today",
+            Self::Yesterday => "Yesterday",
+            Self::ThisWeek => "This week",
+            Self::Earlier => "Earlier",
+        }
+    }
+}
+
+/// "Dec 11", or "Dec 11, 2025" outside the current year.
+pub fn date_label<T: TimeZone>(time: &DateTime<T>, today: NaiveDate) -> String
+where
+    T::Offset: std::fmt::Display,
+{
+    let format = if time.year() == today.year() {
+        "%b %-d"
+    } else {
+        "%b %-d, %Y"
+    };
+    time.format(format).to_string()
+}
+
+/// A short row label: "3:42 PM" today, "Mon 2:00 PM" this week, or "Dec 3".
+pub fn short_time<T: TimeZone>(time: &DateTime<T>, today: NaiveDate) -> String
+where
+    T::Offset: std::fmt::Display,
+{
+    match DayGroup::for_date(time.date_naive(), today) {
+        DayGroup::Today | DayGroup::Yesterday => time.format("%-I:%M %p").to_string(),
+        DayGroup::ThisWeek => time.format("%a %-I:%M %p").to_string(),
+        DayGroup::Earlier => date_label(time, today),
     }
 }
 
@@ -131,11 +189,7 @@ impl Clock {
         let Some(t) = self.local(iso) else {
             return String::new();
         };
-        if t.year() == self.now.with_timezone(&self.tz).year() {
-            t.format("%b %-d").to_string()
-        } else {
-            t.format("%b %-d, %Y").to_string()
-        }
+        date_label(&t, self.now.with_timezone(&self.tz).date_naive())
     }
 
     /// "Dec 11, 11:02 AM".
@@ -150,28 +204,21 @@ impl Clock {
 
     /// "Today", "Yesterday", "This week" (the last seven days) or "Earlier".
     pub(crate) fn day_group(&self, iso: &str) -> &'static str {
-        let Some(t) = self.local(iso) else {
-            return "Earlier";
-        };
-        let today = self.now.with_timezone(&self.tz).date_naive();
-        match (today - t.date_naive()).num_days() {
-            ..=0 => "Today",
-            1 => "Yesterday",
-            2..=6 => "This week",
-            _ => "Earlier",
-        }
+        self.local(iso)
+            .map_or(DayGroup::Earlier, |t| {
+                DayGroup::for_date(
+                    t.date_naive(),
+                    self.now.with_timezone(&self.tz).date_naive(),
+                )
+            })
+            .label()
     }
 
     /// A short label that fits a list row: "3:42 PM" today, "Mon 2:00 PM" this week, else "Dec 3".
     pub(crate) fn short(&self, iso: &str) -> String {
-        match self.day_group(iso) {
-            "Today" | "Yesterday" => self.time(iso),
-            "This week" => self
-                .local(iso)
-                .map(|t| t.format("%a %-I:%M %p").to_string())
-                .unwrap_or_default(),
-            _ => self.date(iso),
-        }
+        self.local(iso)
+            .map(|t| short_time(&t, self.now.with_timezone(&self.tz).date_naive()))
+            .unwrap_or_default()
     }
 
     /// Milliseconds since `iso`, for running timers.

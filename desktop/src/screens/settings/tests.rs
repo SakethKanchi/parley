@@ -1,10 +1,32 @@
+use gpui::{Entity, TestAppContext, VisualTestContext, prelude::*, px, size};
+use gpui_component::Root;
 use serde_json::json;
 use store::config::GuildConfig;
 
 use super::{
+    Settings,
     notes::NotesValues,
     transcription::{progress_percent, speech_patch},
 };
+use crate::{AppData, Screen, theme};
+
+pub(super) fn open_settings(
+    cx: &mut TestAppContext,
+    data: AppData,
+) -> (VisualTestContext, Entity<Settings>) {
+    cx.executor().allow_parking();
+    cx.update(theme::install_components);
+    let mut settings = None;
+    let window = cx.open_window(size(px(1280.), px(960.)), |window, cx| {
+        let view = cx.new(|cx| Settings::new(data, Screen::Settings, cx));
+        settings = Some(view.clone());
+        Root::new(view, window, cx)
+    });
+    (
+        VisualTestContext::from_window(window.into(), cx),
+        settings.unwrap(),
+    )
+}
 
 #[test]
 fn changing_notes_provider_uses_its_default_model_and_clears_the_old_conflicting_fallback() {

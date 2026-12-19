@@ -1,10 +1,8 @@
 use std::collections::HashMap;
 
 use chrono::{Days, Local, NaiveDate};
-use serde_json::Value;
 use store::{GuildStats, Store};
-
-use crate::meeting_rows::parse_utc;
+use web_api::ops::{metric, parse_utc};
 
 pub(super) struct Report {
     pub stats: GuildStats,
@@ -104,12 +102,4 @@ impl Report {
             people,
         })
     }
-}
-
-fn metric(value: &Value) -> i64 {
-    value
-        .as_f64()
-        .or_else(|| value.as_str()?.parse().ok())
-        .filter(|value| value.is_finite() && *value > 0.)
-        .map_or(0, |value| value as i64)
 }

@@ -4,11 +4,12 @@ use gpui_component::{
     button::{Button, ButtonVariants},
     input::{InputContentType, InputState},
 };
+use setup::provider_label;
 use web_api::ops;
 
-use crate::{secrets::KeychainUnavailable, theme};
+use crate::{screens::op_error, secrets::KeychainUnavailable, theme};
 
-use super::{Section, Settings, forms::*, op_error};
+use super::{Section, Settings, forms::*};
 
 pub(super) struct ConnectionForm {
     token: Entity<InputState>,
@@ -18,17 +19,6 @@ pub(super) struct ConnectionForm {
 pub(super) struct KeyEditor {
     provider: &'static str,
     value: Entity<InputState>,
-}
-
-pub(super) fn provider_label(provider: &str) -> &str {
-    match provider {
-        "gemini" => "Gemini",
-        "openai" => "OpenAI",
-        "opencode" => "OpenCode",
-        "openrouter" => "OpenRouter",
-        "ollama" => "Ollama",
-        _ => provider,
-    }
 }
 
 impl Settings {
@@ -159,9 +149,7 @@ impl Settings {
                                 edits_disabled,
                             )
                             .primary()
-                            .on_click(
-                                cx.listener(|view, _, window, cx| view.save_connection(window, cx)),
-                            ),
+                            .on_click(cx.listener(|view, _, _, cx| view.save_connection(cx))),
                         ),
                     ),
             )
@@ -193,7 +181,7 @@ impl Settings {
         );
     }
 
-    fn save_connection(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    fn save_connection(&mut self, cx: &mut Context<Self>) {
         let Some(form) = &self.connection else { return };
         let Ok(system) = ops::system_status(&self.data.state) else {
             return;
@@ -208,8 +196,6 @@ impl Settings {
                     return;
                 }
             };
-        form.token
-            .update(cx, |input, cx| input.set_value("", window, cx));
         let state = self.data.state.clone();
         self.run(cx, async move {
             let update = ops::save_connection(state, patch).await.map_err(|error| {
@@ -277,14 +263,13 @@ impl Settings {
                                 .content_type(if ollama { InputContentType::Url } else { InputContentType::Password })))
                             .child(actions()
                                 .child(button("save-provider-key", "Save", disabled).primary()
-                                    .on_click(cx.listener(move |view, _, window, cx| {
+                                    .on_click(cx.listener(move |view, _, _, cx| {
                                         let Some(editor) = &view.key_editor else { return };
                                         let value = editor.value.read(cx).value();
                                         if value.trim().is_empty() {
                                             view.report(Err(if ollama { "Enter an Ollama URL." } else { "Enter an API key." }.into()), cx);
                                             return;
                                         }
-                                        editor.value.update(cx, |input, cx| input.set_value("", window, cx));
                                         view.save_key(provider, value.to_string(), cx);
                                     })))
                                 .child(button("cancel-provider-key", "Cancel", busy).ghost()
@@ -371,6 +356,46 @@ impl Settings {
                             }),
                     ),
             )
+        });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use gpui::TestAppContext;
+
+    use super::*;
+    use crate::screens::{settings::tests::open_settings, test_support::TempDir};
+
+    #[gpui::test]
+    async fn failed_connection_save_keeps_the_typed_token(cx: &mut TestAppContext) {
+        let dir = TempDir::new();
+        let mut data = dir.app_data();
+        data.state.env_file = dir.0.clone();
+        let (mut window, settings) = open_settings(cx, data);
+        let token = "retry value";
+
+        window.update(|window, cx| {
+            settings.update(cx, |view, cx| {
+                view.connection = Some(ConnectionForm {
+                    token: cx.new(|cx| {
+                        InputState::new(window, cx)
+                            .masked(true)
+                            .default_value(token)
+                    }),
+                    client_id: cx.new(|cx| InputState::new(window, cx).default_value("42")),
+                });
+                view.save_connection(cx);
+            });
+        });
+        cx.condition(&settings, |view, _| view.feedback.is_some())
+            .await;
+
+        window.update(|_, cx| {
+            let view = settings.read(cx);
+            assert!(matches!(view.feedback, Some((_, Err(_)))));
+            let input = &view.connection.as_ref().unwrap().token;
+            assert!(input.read(cx).value() == token);
         });
     }
 }

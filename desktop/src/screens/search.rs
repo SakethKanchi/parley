@@ -9,6 +9,7 @@ use gpui_component::{
     input::{Input, InputEvent, InputState},
 };
 use store::SEARCH_LIMIT;
+use web_api::ops;
 
 use crate::{AppData, icons::icon, theme};
 
@@ -47,11 +48,7 @@ impl Search {
         let query = value.trim();
         if query.is_empty() {
             self.state = State::Empty;
-        } else if query.contains('\0')
-            || !query
-                .chars()
-                .any(|c| !c.is_ascii() || c.is_ascii_alphanumeric())
-        {
+        } else if !ops::valid_search_query(query) {
             self.state =
                 State::Failed("Enter a word or number to search this server’s transcripts.");
         } else {
@@ -60,9 +57,14 @@ impl Search {
             let guild = guild.to_string();
             let query = query.to_owned();
             let task = self.data.spawn(async move {
-                web_api::ops::search_transcripts(&state, guild, query, true)
+                ops::search_transcripts(&state, guild, query, true)
                     .await
-                    .map(results::group_hits)
+                    .map(|hits| {
+                        ops::group_search_hits(hits)
+                            .into_iter()
+                            .map(results::Group::from)
+                            .collect()
+                    })
             });
             self.pending = Some(cx.spawn(async move |view, cx| {
                 let state = match task.await {

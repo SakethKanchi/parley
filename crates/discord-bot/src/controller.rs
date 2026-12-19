@@ -200,7 +200,7 @@ impl BotController {
                 lifecycle: Arc::clone(&self.lifecycle),
                 http: discord_http(&credentials.token, application_id),
                 debug_voice: self.debug_voice,
-                whisper_models_dir: self.data_dir.join("models").join("whisper"),
+                whisper_models_dir: stt_client::whisper_models_dir(&self.data_dir),
             },
         );
         let mut builder = Client::builder(&credentials.token, INTENTS)

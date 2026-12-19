@@ -5,11 +5,9 @@ use gpui::{
     SharedString, Toggled, Window, div, list, prelude::*, px, rgb,
 };
 
-use crate::{
-    AppData,
-    meeting_rows::{DayGroup, MeetingHistory},
-    theme,
-};
+use web_api::ops::{self, DayGroup};
+
+use crate::{AppData, meeting_rows::MeetingHistory, theme};
 
 use super::{Navigate, Screen, button, coming, heading};
 
@@ -48,13 +46,19 @@ impl Meetings {
     }
 
     pub fn refresh(&mut self, cx: &mut Context<Self>) {
-        if self.loading || self.data.guild_id.is_none() {
+        let Some(guild) = self.data.guild_id.clone().filter(|_| !self.loading) else {
             return;
-        }
+        };
         self.loading = true;
-        let data = self.data.clone();
+        let state = self.data.state.clone();
         let task = cx.background_spawn(async move {
-            MeetingHistory::load(&data.store, data.guild_id.as_deref())
+            let live = state
+                .bot
+                .as_ref()
+                .map_or_else(Vec::new, |bot| bot.live_meetings());
+            MeetingHistory::load(&state.store, &guild, &live, |id| {
+                ops::is_reprocessing(&state, id)
+            })
         });
         cx.spawn(async move |view, cx| {
             let result = task.await;

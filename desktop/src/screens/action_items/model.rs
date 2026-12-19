@@ -1,89 +1,30 @@
-use std::collections::HashMap;
-
 use gpui::SharedString;
 use store::{Store, Todo, TodoAssignee, TodoFilter, TodoPatch};
-use web_api::ops;
-
-#[derive(Clone, Debug, Eq, Hash, PartialEq, Ord, PartialOrd)]
-pub(super) enum PersonKey {
-    Discord(String),
-    Name(String),
-    Unassigned,
-}
-
-impl PersonKey {
-    pub(super) fn of(person: &TodoAssignee) -> Self {
-        match &person.user_id {
-            Some(id) => Self::Discord(id.clone()),
-            None => Self::Name(person_name(person).to_lowercase()),
-        }
-    }
-
-    pub(super) fn matches(&self, todo: &Todo) -> bool {
-        match self {
-            Self::Unassigned => todo.assignees.is_empty(),
-            Self::Discord(id) => todo
-                .assignees
-                .iter()
-                .any(|person| person.user_id.as_ref() == Some(id)),
-            Self::Name(_) => todo
-                .assignees
-                .iter()
-                .any(|person| Self::of(person) == *self),
-        }
-    }
-}
-
-pub(super) fn person_name(person: &TodoAssignee) -> &str {
-    person
-        .name
-        .as_deref()
-        .filter(|name| !name.trim().is_empty())
-        .or(person.user_id.as_deref())
-        .unwrap_or("Unknown assignee")
-}
+use web_api::ops::{self, UNASSIGNED_ASSIGNEE};
 
 pub(super) struct Filter {
-    pub key: Option<PersonKey>,
+    pub key: Option<String>,
     pub name: SharedString,
     pub count: usize,
 }
 
 pub(super) fn filters(rows: &[Todo], completed: bool, current: Option<&Filter>) -> Vec<Filter> {
-    let mut people = HashMap::new();
-    let mut total = 0;
-    let mut unassigned = 0;
-    for todo in rows.iter().filter(|todo| completed || todo.done == 0) {
-        total += 1;
-        unassigned += usize::from(todo.assignees.is_empty());
-        for person in &todo.assignees {
-            let (name, count, last_item) =
-                people
-                    .entry(PersonKey::of(person))
-                    .or_insert((person_name(person), 0, None));
-            if *last_item != Some(todo.id) {
-                *count += 1;
-                *last_item = Some(todo.id);
-                *name = person_name(person);
-            }
-        }
-    }
-    let mut chips = Vec::with_capacity(people.len() + 2);
+    let counts = ops::assignee_counts(rows, completed);
+    let mut chips = Vec::with_capacity(counts.people.len() + 2);
     chips.push(Filter {
         key: None,
         name: "Everyone".into(),
-        count: total,
+        count: counts.total,
     });
-    for (key, (name, count, _)) in people {
-        chips.push(Filter {
-            key: Some(key),
-            name: name.to_owned().into(),
-            count,
-        });
-    }
+    chips.extend(counts.people.into_iter().map(|(key, person)| Filter {
+        key: Some(key),
+        name: person.last_name.to_owned().into(),
+        count: person.count,
+    }));
+    let current_key = current.and_then(|chip| chip.key.as_deref());
     if let Some(current) = current
         && !chips.iter().any(|chip| chip.key == current.key)
-        && current.key != Some(PersonKey::Unassigned)
+        && current_key != Some(UNASSIGNED_ASSIGNEE)
     {
         chips.push(Filter {
             key: current.key.clone(),
@@ -92,11 +33,11 @@ pub(super) fn filters(rows: &[Todo], completed: bool, current: Option<&Filter>) 
         });
     }
     chips[1..].sort_by_cached_key(|chip| (chip.name.to_lowercase(), chip.key.clone()));
-    if unassigned > 0 || current.is_some_and(|chip| chip.key == Some(PersonKey::Unassigned)) {
+    if counts.unassigned > 0 || current_key == Some(UNASSIGNED_ASSIGNEE) {
         chips.push(Filter {
-            key: Some(PersonKey::Unassigned),
+            key: Some(UNASSIGNED_ASSIGNEE.into()),
             name: "Unassigned".into(),
-            count: unassigned,
+            count: counts.unassigned,
         });
     }
     chips

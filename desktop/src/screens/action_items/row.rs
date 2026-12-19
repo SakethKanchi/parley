@@ -9,14 +9,16 @@ use gpui_component::{
     input::Input,
 };
 use store::{Todo, TodoAssignee, TodoPatch};
+use web_api::ops::{assignee_name, parse_utc};
 
-use crate::{icons::icon, meeting_rows::parse_utc, theme};
-
-use super::{ActionItems, Mode, Mutation, Navigate, Screen, model::person_name};
-use crate::screens::{
-    button,
-    live::{dot, person_color},
+use crate::{
+    icons::icon,
+    meeting_rows::person_color,
+    screens::{button, live::dot},
+    theme,
 };
+
+use super::{ActionItems, Mode, Mutation, Navigate, Screen};
 
 impl ActionItems {
     pub(super) fn row(
@@ -299,7 +301,7 @@ impl ActionItems {
                         .children(options.iter().zip(checked).enumerate().map(
                             |(index, (person, checked))| {
                                 Checkbox::new(("assignee-option", index))
-                                    .label(person_name(person).to_owned())
+                                    .label(assignee_name(person).to_owned())
                                     .debug_selector(|| format!("assign-{id}-{index}"))
                                     .checked(*checked)
                                     .disabled(self.pending)
@@ -333,7 +335,7 @@ impl ActionItems {
 }
 
 fn assignee(person: &TodoAssignee) -> Div {
-    let name = person_name(person);
+    let name = assignee_name(person);
     div()
         .flex()
         .items_center()

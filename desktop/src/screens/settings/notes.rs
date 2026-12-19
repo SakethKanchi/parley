@@ -5,13 +5,14 @@ use gpui_component::{
     select::{Select, SelectEvent},
 };
 use serde_json::{Map, Value, json};
+use setup::provider_label;
 use store::config::GuildConfig;
 use summarizers::{CURATED_MODELS, DEFAULT_MODELS, SUMMARY_PROMPT, SUPPORTED_PROVIDERS};
 use web_api::ops;
 
 use crate::theme;
 
-use super::{Settings, connection::provider_label, forms::*};
+use super::{Settings, forms::*};
 
 pub(super) struct NotesForm {
     provider: ChoiceState,

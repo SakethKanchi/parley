@@ -29,7 +29,7 @@ use self::{
     notes::NotesForm,
     transcription::SpeechForm,
 };
-use super::{Navigate, Screen, heading};
+use super::{Navigate, Screen, heading, op_error};
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 enum Section {
@@ -360,8 +360,4 @@ impl Render for Settings {
                     ),
             )
     }
-}
-
-fn op_error(error: ops::Error) -> String {
-    error.message().to_owned()
 }

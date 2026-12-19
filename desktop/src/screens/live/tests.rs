@@ -2,9 +2,9 @@ use super::*;
 
 #[test]
 fn tape_counter_uses_hours_only_when_needed() {
-    assert_eq!(clock(-1), "00:00");
-    assert_eq!(clock(61), "01:01");
-    assert_eq!(clock(3661), "1:01:01");
+    assert_eq!(offset(-1_000), "00:00");
+    assert_eq!(offset(61_000), "01:01");
+    assert_eq!(offset(3_661_000), "1:01:01");
 }
 
 #[test]

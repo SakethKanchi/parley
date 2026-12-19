@@ -4,11 +4,11 @@ use serde_json::json;
 use store::config::GuildConfig;
 
 use super::{
-    Settings,
+    Section, Settings,
     notes::NotesValues,
     transcription::{progress_percent, speech_patch},
 };
-use crate::{AppData, Screen, theme};
+use crate::{AppData, Screen, screens::test_support::TempDir, theme};
 
 pub(super) fn open_settings(
     cx: &mut TestAppContext,
@@ -26,6 +26,52 @@ pub(super) fn open_settings(
         VisualTestContext::from_window(window.into(), cx),
         settings.unwrap(),
     )
+}
+
+#[gpui::test]
+async fn login_switch_uses_the_autostart_file_and_keeps_its_value_on_error(
+    cx: &mut TestAppContext,
+) {
+    let temp = TempDir::new();
+    let dir = temp.0.join("autostart");
+    let entry = dir.join("parley-desktop.desktop");
+    std::fs::create_dir(&dir).unwrap();
+    std::fs::write(&entry, "[Desktop Entry]\n").unwrap();
+    let (mut window, settings) = open_settings(cx, temp.app_data());
+    window.update(|_, cx| {
+        settings.update(cx, |view, cx| {
+            view.autostart_dir = Some(dir.clone());
+            view.show(Section::App, cx);
+        });
+    });
+    cx.condition(&settings, |view, _| view.autostart_enabled == Some(true))
+        .await;
+
+    let click_switch = |window: &mut VisualTestContext| {
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        let switch = window
+            .debug_bounds("app-autostart")
+            .expect("autostart switch");
+        window.simulate_click(switch.center(), Default::default());
+    };
+    click_switch(&mut window);
+    cx.condition(&settings, |view, _| view.autostart_enabled == Some(false))
+        .await;
+    assert!(!entry.exists());
+
+    click_switch(&mut window);
+    cx.condition(&settings, |view, _| view.autostart_enabled == Some(true))
+        .await;
+    assert!(entry.is_file());
+
+    std::fs::remove_file(&entry).unwrap();
+    std::fs::create_dir(&entry).unwrap();
+    click_switch(&mut window);
+    cx.condition(&settings, |view, _| {
+        matches!(view.feedback, Some((Section::App, Err(_))))
+    })
+    .await;
+    window.update(|_, cx| assert_eq!(settings.read(cx).autostart_enabled, Some(true)));
 }
 
 #[test]

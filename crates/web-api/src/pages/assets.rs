@@ -38,6 +38,7 @@ static ASSETS: LazyLock<Vec<(&str, Asset)>> = LazyLock::new(|| {
         asset!("htmx.min.js", "text/javascript; charset=utf-8"),
         asset!("hx-sse.min.js", "text/javascript; charset=utf-8"),
         asset!("settings.js", "text/javascript; charset=utf-8"),
+        asset!("icon.svg", "image/svg+xml"),
         asset!("Barlow-Regular.woff2", "font/woff2"),
         asset!("Barlow-Medium.woff2", "font/woff2"),
         asset!("Barlow-SemiBold.woff2", "font/woff2"),

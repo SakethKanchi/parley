@@ -15,7 +15,8 @@ use delivery::RenderMeta;
 use serde_json::{Value, json};
 use setup::javascript::{js_string, js_trim, js_truthy};
 use store::{
-    Attendee, GuildStats, Meeting, RichMeeting, SearchHit, Store, Summary, TalkTime, Utterance,
+    Attendee, GuildStats, Meeting, RichMeeting, SearchHit, Store, Summary, TalkTime, Todo,
+    TodoFilter, Utterance,
     config::{GuildConfig, get_guild_config},
 };
 use stt_client::SttEnv;
@@ -46,13 +47,13 @@ pub(crate) fn routes() -> Router<AppState> {
 }
 
 #[derive(serde::Serialize)]
-pub(crate) struct Guild {
+pub struct Guild {
     pub id: String,
     pub name: String,
 }
 
 /// Every server with stored data or a live bot connection, named from the bot cache first.
-pub(crate) async fn guild_list(state: &AppState) -> Result<Vec<Guild>> {
+pub async fn guild_list(state: &AppState) -> Result<Vec<Guild>> {
     let cached = state.bot.as_ref().map_or_else(Vec::new, |bot| bot.guilds());
     state
         .db(move |db| {
@@ -84,7 +85,7 @@ async fn guilds(State(state): State<AppState>) -> Reply {
     Ok(Json(json!(guild_list(&state).await?)))
 }
 
-pub(crate) async fn recent_meetings(
+pub async fn recent_meetings(
     state: &AppState,
     guild: String,
     limit: Option<i64>,
@@ -103,13 +104,13 @@ async fn recent(State(state): State<AppState>, Path(guild): Path<String>) -> Rep
 
 #[derive(PartialEq, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct LiveAttendee {
+pub struct LiveAttendee {
     pub id: Option<String>,
     pub display_name: Option<String>,
 }
 
 #[derive(serde::Serialize)]
-pub(crate) struct LiveSession {
+pub struct LiveSession {
     #[serde(flatten)]
     pub meeting: LiveMeeting,
     pub attendees: Vec<LiveAttendee>,
@@ -142,7 +143,7 @@ impl LiveSession {
     }
 }
 
-pub(crate) fn is_recording(state: &AppState, guild: &str) -> bool {
+pub fn is_recording(state: &AppState, guild: &str) -> bool {
     state.bot.as_ref().is_some_and(|bot| {
         bot.live_meetings()
             .iter()
@@ -150,7 +151,7 @@ pub(crate) fn is_recording(state: &AppState, guild: &str) -> bool {
     })
 }
 
-pub(crate) async fn live_sessions(state: &AppState, guild: &str) -> Result<Vec<LiveSession>> {
+pub async fn live_sessions(state: &AppState, guild: &str) -> Result<Vec<LiveSession>> {
     let Some(bot) = state.bot.as_ref() else {
         return Ok(Vec::new());
     };
@@ -206,7 +207,7 @@ async fn stop(
     Ok(Json(json!({"ok":true})))
 }
 
-pub(crate) async fn stop_recording(state: &AppState, guild: &str, channel: &str) -> Result<()> {
+pub async fn stop_recording(state: &AppState, guild: &str, channel: &str) -> Result<()> {
     let bot = state
         .bot
         .as_ref()
@@ -224,12 +225,12 @@ pub(crate) async fn stop_recording(state: &AppState, guild: &str, channel: &str)
     Ok(())
 }
 
-pub(crate) struct GuildAnalytics {
+pub struct GuildAnalytics {
     pub stats: GuildStats,
     pub leaderboard: Vec<TalkTime>,
 }
 
-pub(crate) fn guild_analytics(db: &Store, guild: &str) -> store::Result<GuildAnalytics> {
+pub fn guild_analytics(db: &Store, guild: &str) -> store::Result<GuildAnalytics> {
     Ok(GuildAnalytics {
         stats: db.guild_stats(guild)?,
         leaderboard: db.talk_time_leaderboard(guild)?,
@@ -265,7 +266,7 @@ async fn search(
     )))
 }
 
-pub(crate) async fn search_transcripts(
+pub async fn search_transcripts(
     state: &AppState,
     guild: String,
     query: String,
@@ -298,7 +299,7 @@ fn get_meeting(db: &Store, id: i64) -> Result<Meeting> {
 }
 
 #[derive(serde::Serialize)]
-pub(crate) struct MeetingDetail {
+pub struct MeetingDetail {
     pub meeting: Meeting,
     pub summary: Option<Summary>,
     pub attendees: Vec<Attendee>,
@@ -307,7 +308,7 @@ pub(crate) struct MeetingDetail {
 }
 
 #[derive(serde::Serialize)]
-pub(crate) struct MeetingRetry {
+pub struct MeetingRetry {
     pub eligible: bool,
     pub action: pipeline::RetryAction,
     pub reason: Option<&'static str>,
@@ -317,7 +318,7 @@ async fn detail(State(state): State<AppState>, Path(id): Path<String>) -> Reply 
     Ok(Json(json!(meeting_detail(&state, meeting_id(&id)?).await?)))
 }
 
-pub(crate) async fn meeting_detail(state: &AppState, id: i64) -> Result<MeetingDetail> {
+pub async fn meeting_detail(state: &AppState, id: i64) -> Result<MeetingDetail> {
     let data_dir = state.data_dir.clone();
     state
         .db(move |db| {
@@ -335,6 +336,13 @@ pub(crate) async fn meeting_detail(state: &AppState, id: i64) -> Result<MeetingD
             })
         })
         .await
+}
+
+pub fn meeting_action_items(db: &Store, guild: &str, id: i64) -> Result<Vec<Todo>> {
+    let mut todos = db.list_todos(guild, TodoFilter::default())?;
+    todos.retain(|todo| todo.meeting_id == Some(id));
+    todos.reverse();
+    Ok(todos)
 }
 
 async fn export(
@@ -368,7 +376,7 @@ impl MeetingExport {
     }
 }
 
-pub(crate) async fn download(state: &AppState, id: i64, markdown: bool) -> Result<Response> {
+pub async fn download(state: &AppState, id: i64, markdown: bool) -> Result<Response> {
     state
         .db(move |db| {
             let MeetingExport {
@@ -444,12 +452,19 @@ pub(crate) async fn download(state: &AppState, id: i64, markdown: bool) -> Resul
         .await
 }
 
+pub async fn download_markdown(state: &AppState, id: i64) -> Result<axum::body::Bytes> {
+    let markdown = download(state, id, true).await?;
+    axum::body::to_bytes(markdown.into_body(), usize::MAX)
+        .await
+        .map_err(|_| Error::internal())
+}
+
 async fn delete_meeting(State(state): State<AppState>, Path(id): Path<String>) -> Reply {
     remove_meeting(&state, meeting_id(&id)?).await?;
     Ok(Json(json!({"ok":true})))
 }
 
-pub(crate) async fn remove_meeting(state: &AppState, id: i64) -> Result<()> {
+pub async fn remove_meeting(state: &AppState, id: i64) -> Result<()> {
     state
         .db(move |db| {
             get_meeting(db, id)?;
@@ -461,7 +476,7 @@ pub(crate) async fn remove_meeting(state: &AppState, id: i64) -> Result<()> {
     Ok(())
 }
 
-pub(crate) async fn remove_dashboard_meeting(state: &AppState, id: i64) -> Result<()> {
+pub async fn remove_dashboard_meeting(state: &AppState, id: i64) -> Result<()> {
     let shared = state.clone();
     state
         .db(move |db| {
@@ -541,7 +556,7 @@ pub(crate) fn retrying(state: &AppState) -> HashSet<i64> {
         .clone()
 }
 
-pub(crate) fn is_reprocessing(state: &AppState, id: i64) -> bool {
+pub fn is_reprocessing(state: &AppState, id: i64) -> bool {
     state
         .retrying
         .lock()
@@ -556,11 +571,11 @@ fn retry_failures(state: &AppState) -> MutexGuard<'_, HashMap<i64, &'static str>
         .unwrap_or_else(|e| e.into_inner())
 }
 
-pub(crate) fn retry_failure(state: &AppState, id: i64) -> Option<&'static str> {
+pub fn retry_failure(state: &AppState, id: i64) -> Option<&'static str> {
     retry_failures(state).get(&id).copied()
 }
 
-pub(crate) async fn start_retry(state: AppState, id: i64) -> Result<()> {
+pub async fn start_retry(state: AppState, id: i64) -> Result<()> {
     let shared = state.clone();
     state
         .db(move |db| {
@@ -669,6 +684,7 @@ impl RetryContext {
                 stt_url: Some(&self.stt_url),
                 openai_base_url: Some(&self.env.openai.base_url),
                 openai_api_key: self.env.openai.api_key.as_deref(),
+                whisper_models_dir: Some(&state.whisper_models_dir),
             },
             deliver: self.deliver.as_deref(),
         };
@@ -775,7 +791,7 @@ async fn merge_recordings(state: AppState, id: i64, sources: Vec<Result<i64>>) -
     .await
 }
 
-pub(crate) async fn start_merge(state: AppState, id: i64, sources: Vec<Result<i64>>) -> Result<()> {
+pub async fn start_merge(state: AppState, id: i64, sources: Vec<Result<i64>>) -> Result<()> {
     let shared = state.clone();
     state
         .db(move |_| {
@@ -916,11 +932,7 @@ async fn ask(
     ))
 }
 
-pub(crate) async fn ask_recording(
-    state: &AppState,
-    id: i64,
-    question: Result<String>,
-) -> Result<String> {
+pub async fn ask_recording(state: &AppState, id: i64, question: Result<String>) -> Result<String> {
     let (cfg, question, transcript, meta) = state
         .db(move |db| {
             let meeting = get_meeting(db, id)?;

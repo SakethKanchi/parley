@@ -30,6 +30,7 @@ pub enum Error {
     Invalid(&'static str),
     Duplicate(&'static str),
     NotFound(&'static str),
+    SecretStoreUnavailable,
     MeetingBusy,
     Poisoned,
 }
@@ -52,6 +53,9 @@ impl fmt::Display for Error {
             Self::Json(e) => e.fmt(f),
             Self::Io(e) => e.fmt(f),
             Self::Invalid(e) | Self::Duplicate(e) | Self::NotFound(e) => f.write_str(e),
+            Self::SecretStoreUnavailable => f.write_str(
+                "Parley could not access your system keychain. Start or unlock the keychain, then restart Parley.",
+            ),
             Self::MeetingBusy => f.write_str("This meeting is still being recorded or processed."),
             Self::Poisoned => f.write_str("Store connection lock is poisoned."),
         }
@@ -75,7 +79,10 @@ from_error!(std::io::Error, Io);
 
 pub type Result<T> = std::result::Result<T, Error>;
 
-pub struct Store(Mutex<Connection>);
+pub struct Store {
+    db: Mutex<Connection>,
+    default_stt_provider: &'static str,
+}
 
 impl Store {
     pub fn open(path: impl AsRef<Path>) -> Result<Self> {
@@ -106,13 +113,22 @@ impl Store {
             }
         }
         todos::migrate_editable_todos(&db)?;
-        Ok(Self(Mutex::new(db)))
+        Ok(Self {
+            db: Mutex::new(db),
+            default_stt_provider: config::DEFAULT_STT_PROVIDER,
+        })
+    }
+
+    /// Changes the fallback for guilds without a saved transcription provider.
+    pub fn with_default_stt_provider(mut self, provider: &'static str) -> Self {
+        self.default_stt_provider = provider;
+        self
     }
 
     /// Runs a synchronous operation using the same connection as the store.
     /// The callback must use the provided connection without calling Store methods.
     pub fn with_connection<T>(&self, f: impl FnOnce(&Connection) -> Result<T>) -> Result<T> {
-        let db = self.0.lock().map_err(|_| Error::Poisoned)?;
+        let db = self.db.lock().map_err(|_| Error::Poisoned)?;
         f(&db)
     }
 }

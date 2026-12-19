@@ -120,6 +120,11 @@ impl Updates {
         lock(&self.status).clone()
     }
 
+    /// The latest published release, once a check has found one.
+    pub fn latest(&self) -> Option<Release> {
+        lock(&self.status).latest.clone()
+    }
+
     /// The latest release when it is newer than this build.
     pub fn available(&self) -> Option<Release> {
         lock(&self.status)
@@ -152,7 +157,7 @@ pub async fn run(state: AppState) {
     }
 }
 
-pub(crate) async fn check(state: &AppState) -> Result<()> {
+pub async fn check(state: &AppState) -> Result<()> {
     let result = fetch(&state.updates.source).await;
     let checked_at = chrono::DateTime::from_timestamp_millis((state.clock)() as i64)
         .map(|time| time.to_rfc3339());

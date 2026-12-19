@@ -24,7 +24,12 @@ async fn main() -> Result<()> {
         "meeting {id} has not finished capture"
     );
     let sidecar = Arc::new(
-        SidecarController::new(&env::current_dir()?, Some(&stt_url)).map_err(anyhow::Error::msg)?,
+        SidecarController::new(
+            &env::current_dir()?,
+            Some(&stt_url),
+            env::var("STT_IDLE_UNLOAD_SECONDS").ok().as_deref(),
+        )
+        .map_err(anyhow::Error::msg)?,
     );
     use_sidecar_lease(Some(&sidecar));
     // The capture-only recorder left the meeting in processing without running the pipeline.

@@ -4,7 +4,9 @@ pub mod javascript;
 
 use serde::Serialize;
 use serde_json::{Map, Value};
-use stt_client::{STT_PROVIDERS, SttEnv, stt_provider_ready};
+use stt_client::{
+    STT_PROVIDERS, SttConfig, SttEnv, resolve_stt_model, stt_provider_ready, whisper_model_ready,
+};
 use summarizers::{
     DEFAULT_MODELS, Env, LANGUAGE_CODES, SUMMARY_LANGUAGE_VALUES, SUPPORTED_PROVIDERS,
 };
@@ -156,15 +158,31 @@ pub fn validate_setup(
             })?;
         let status = stt_provider_ready(provider_name, stt_env);
         if !status.ok {
-            return Err(format!(
-                "Cannot use {provider_name} STT: {} is not set in .env.",
-                status.missing.unwrap()
-            ));
+            return Err(match status.missing {
+                Some(key) => format!("Cannot use {provider_name} STT: {key} is not set in .env."),
+                None => format!("Cannot use {provider_name} STT: download a Whisper model first."),
+            });
         }
         patch.insert("sttProvider".into(), provider.clone());
         if let Some(model) = stt_model.filter(|_| provider_name != "sidecar") {
             check_stt_model(model, provider_name)?;
             patch.insert("sttModel".into(), model.clone());
+        }
+        if provider_name == "whisper" {
+            // Transcription uses this exact model, so it must be on disk, and a model left over
+            // from another provider must not stay selected.
+            let model = match stt_model.and_then(Value::as_str) {
+                Some(model) => model,
+                None => {
+                    resolve_stt_model(&SttConfig::default(), Some("whisper")).unwrap_or_default()
+                }
+            };
+            if !whisper_model_ready(model, stt_env) {
+                return Err(format!(
+                    "Cannot use whisper STT: download the Whisper model \"{model}\" first."
+                ));
+            }
+            patch.insert("sttModel".into(), model.into());
         }
     } else if let Some(model) = stt_model {
         let provider = input["currentSttProvider"].as_str().unwrap_or("sidecar");

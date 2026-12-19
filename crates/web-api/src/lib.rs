@@ -8,6 +8,26 @@ mod system;
 mod todos;
 pub mod updates;
 
+/// Dashboard operations for in-process callers such as the desktop app.
+pub mod ops {
+    pub use crate::meetings::{
+        MeetingDetail, MeetingRetry, ask_recording, download, download_markdown, guild_analytics,
+        guild_list, is_recording, is_reprocessing, live_sessions, meeting_action_items,
+        meeting_detail, recent_meetings, remove_dashboard_meeting, remove_meeting, retry_failure,
+        search_transcripts, start_merge, start_retry, stop_recording,
+    };
+    pub use crate::system::{
+        CONNECTION_ERROR, CredentialIssue, bot_status, control_bot, discord_invite_url,
+        guild_text_channels, model_catalog, needs_onboarding, read_guild_config,
+        save_command_webhook_secret, save_connection, save_guild_config, save_ollama_url,
+        save_provider_key, save_update_check, setup_credentials, system_status,
+    };
+    pub use crate::todos::{apply_patch, delete_item, merge_items, restore_item};
+    pub use crate::updates::check as check_for_updates;
+    pub use crate::{Error, Result};
+    pub use pipeline::RetryAction;
+}
+
 use std::{
     io,
     net::SocketAddr,
@@ -56,11 +76,12 @@ impl Env {
         }
     }
 
-    pub fn stt(&self) -> SttEnv<'_> {
+    pub fn stt<'a>(&'a self, whisper_models_dir: &'a Path) -> SttEnv<'a> {
         SttEnv {
             stt_url: Some(&self.settings.stt_url),
             openai_base_url: Some(&self.summarizers.openai.base_url),
             openai_api_key: self.summarizers.openai.api_key.as_deref(),
+            whisper_models_dir: Some(whisper_models_dir),
         }
     }
 }
@@ -72,6 +93,8 @@ pub struct AppState {
     pub bot: Option<Arc<dyn BotControl>>,
     pub sidecar: Option<Arc<dyn SidecarControl>>,
     pub data_dir: PathBuf,
+    whisper_models_dir: PathBuf,
+    /// An empty path makes settings saves in memory only.
     pub env_file: PathBuf,
     proxy: request::TrustedProxy,
     login_limiter: Arc<Mutex<auth::LoginLimiter>>,
@@ -91,24 +114,21 @@ impl AppState {
         env: Arc<RwLock<Env>>,
         data_dir: PathBuf,
     ) -> io::Result<Self> {
-        let proxy =
-            request::TrustedProxy::parse(&std::env::var("TRUSTED_PROXY").unwrap_or_default())?;
         blocking({
             let store = store.clone();
             move || store.install_users().map_err(io::Error::other)
         })
         .await?;
-        let env_file = std::env::var_os("PARLEY_ENV_FILE")
-            .filter(|s| !s.is_empty())
-            .map_or_else(|| data_dir.join(".env"), PathBuf::from);
+        let env_file = data_dir.join(".env");
         Ok(Self {
             store,
             env,
             bot: None,
             sidecar: None,
+            whisper_models_dir: data_dir.join("models").join("whisper"),
             data_dir,
             env_file,
-            proxy,
+            proxy: request::TrustedProxy::parse("loopback")?,
             login_limiter: Arc::default(),
             auth_writes: Arc::default(),
             retrying: Arc::default(),
@@ -121,12 +141,7 @@ impl AppState {
                     .unwrap_or_default()
                     .as_millis() as u64
             }),
-            updates: Arc::new(updates::Updates::new(
-                std::env::var("UPDATE_CHECK")
-                    .ok()
-                    .and_then(|value| updates::Frequency::parse(&value))
-                    .unwrap_or(updates::Frequency::Daily),
-            )),
+            updates: Arc::new(updates::Updates::new(updates::Frequency::Daily)),
         })
     }
 
@@ -138,6 +153,11 @@ impl AppState {
     pub fn with_trusted_proxy(mut self, value: &str) -> io::Result<Self> {
         self.proxy = request::TrustedProxy::parse(value)?;
         Ok(self)
+    }
+
+    pub fn with_update_check(mut self, frequency: updates::Frequency) -> Self {
+        self.updates = Arc::new(updates::Updates::new(frequency));
+        self
     }
 
     async fn db<T, F>(&self, f: F) -> Result<T>
@@ -236,11 +256,11 @@ async fn blocking<T: Send + 'static>(
         .map_err(io::Error::other)?
 }
 
-type Result<T> = std::result::Result<T, Error>;
+pub type Result<T> = std::result::Result<T, Error>;
 type Reply = Result<Json<Value>>;
 
 #[derive(Debug)]
-struct Error {
+pub struct Error {
     status: StatusCode,
     body: Value,
 }
@@ -273,8 +293,12 @@ impl Error {
         Self::new(StatusCode::BAD_GATEWAY, message)
     }
 
+    pub fn status(&self) -> StatusCode {
+        self.status
+    }
+
     /// The human-readable message, for pages that show the error inline.
-    fn message(&self) -> &str {
+    pub fn message(&self) -> &str {
         self.body["error"]
             .as_str()
             .unwrap_or("Something went wrong.")

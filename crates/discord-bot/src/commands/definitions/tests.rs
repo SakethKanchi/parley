@@ -126,12 +126,39 @@ fn summary_language_option_offers_match() {
     assert!(languages.iter().any(|name| name == "en"));
 }
 
+/// Node's command body; the desktop build (feature `whisper`) adds the built-in provider choice.
+fn expected_commands() -> Value {
+    let golden = super::super::tests::node_golden("commands");
+    if cfg!(feature = "whisper") {
+        with_builtin_whisper(golden)
+    } else {
+        golden
+    }
+}
+
+fn with_builtin_whisper(mut commands: Value) -> Value {
+    let setup = commands
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .find(|command| command["name"] == "setup")
+        .unwrap();
+    let provider = setup["options"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .find(|option| option["name"] == "stt_provider")
+        .unwrap();
+    provider["choices"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"name": "whisper", "value": "whisper"}));
+    commands
+}
+
 #[test]
 fn guild_command_put_body_matches_node_golden() {
-    assert_eq!(
-        json!(commands_json()),
-        super::super::tests::node_golden("commands")
-    );
+    assert_eq!(json!(commands_json()), expected_commands());
 }
 
 #[test]
@@ -166,5 +193,5 @@ fn guild_commands_append_custom_meeting_and_input_options() {
             ]
         })
     );
-    assert_eq!(json!(body), super::super::tests::node_golden("commands"));
+    assert_eq!(json!(body), expected_commands());
 }

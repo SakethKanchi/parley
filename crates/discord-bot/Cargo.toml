@@ -4,6 +4,9 @@ version = "0.1.0"
 edition.workspace = true
 publish = false
 
+[features]
+whisper = ["pipeline/whisper", "stt-client/whisper"]
+
 [dependencies]
 anyhow = "1"
 chrono = "0.4"

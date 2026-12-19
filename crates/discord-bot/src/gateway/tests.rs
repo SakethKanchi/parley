@@ -31,6 +31,10 @@ fn voice_updates_recheck_departed_channel_before_destination() {
 }
 
 fn test_bot(config: ReadConfig) -> Arc<Bot> {
+    test_bot_with_models(config, PathBuf::new())
+}
+
+fn test_bot_with_models(config: ReadConfig, whisper_models_dir: PathBuf) -> Arc<Bot> {
     Bot::new(
         Arc::new(Store::open(":memory:").unwrap()),
         PathBuf::new(),
@@ -46,8 +50,49 @@ fn test_bot(config: ReadConfig) -> Arc<Bot> {
                 has_creds: false,
             })),
             http: discord_http(test_secret(), ApplicationId::new(2)),
+            whisper_models_dir,
         },
     )
+}
+
+#[cfg(feature = "whisper")]
+#[test]
+fn setup_requires_a_download_for_builtin_whisper() {
+    let bot = test_bot(Arc::new(BotConfig::default));
+    assert_eq!(
+        bot.validate_setup(&json!({"sttProvider": "whisper"}))
+            .unwrap_err(),
+        "Cannot use whisper STT: download a Whisper model first."
+    );
+}
+
+#[cfg(feature = "whisper")]
+#[test]
+fn builtin_whisper_setup_checks_the_model_transcription_will_use() {
+    let dir = std::env::temp_dir().join(format!("parley-setup-whisper-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let tiny = stt_client::whisper::whisper_model("tiny").unwrap();
+    std::fs::File::create(dir.join(tiny.file_name))
+        .unwrap()
+        .set_len(tiny.size_bytes)
+        .unwrap();
+    let bot = test_bot_with_models(Arc::new(BotConfig::default), dir.clone());
+
+    // Only `tiny` is on disk, so the default model would fail at transcription time.
+    assert_eq!(
+        bot.validate_setup(&json!({"sttProvider": "whisper"}))
+            .unwrap_err(),
+        format!(
+            "Cannot use whisper STT: download the Whisper model \"{}\" first.",
+            stt_client::whisper::DEFAULT_WHISPER_MODEL
+        )
+    );
+    // With the chosen model on disk, the save selects it.
+    let patch = bot
+        .validate_setup(&json!({"sttProvider": "whisper", "sttModel": "tiny"}))
+        .unwrap();
+    assert_eq!(patch["sttModel"], "tiny");
+    std::fs::remove_dir_all(dir).unwrap();
 }
 
 #[test]
@@ -197,6 +242,7 @@ async fn process_fixture(
         &config,
         &http,
         &audio_root,
+        &audio_root.join("models").join("whisper"),
         session.clone(),
         &tracks,
     )

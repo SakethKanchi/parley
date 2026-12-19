@@ -746,7 +746,12 @@ async fn apply(
                         .iter()
                         .any(|entry| entry.provider == *id && !entry.ok),
                     Section::Transcription => {
-                        *id == "openai" && !stt_client::stt_provider_ready(id, &env.stt()).ok
+                        *id == "openai"
+                            && !stt_client::stt_provider_ready(
+                                id,
+                                &env.stt(&state.whisper_models_dir),
+                            )
+                            .ok
                     }
                     _ => false,
                 };

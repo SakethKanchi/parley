@@ -5,6 +5,9 @@ edition.workspace = true
 rust-version.workspace = true
 publish = false
 
+[features]
+whisper = ["discord-bot/whisper", "pipeline/whisper", "stt-client/whisper"]
+
 [dependencies]
 anyhow = "1"
 async-trait = "0.1"
@@ -20,3 +23,6 @@ summarizers = { path = "../summarizers" }
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "signal", "time"] }
 tracing-subscriber = "0.3"
 web-api = { path = "../web-api" }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["io-util", "net"] }

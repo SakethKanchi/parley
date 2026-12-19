@@ -7,6 +7,7 @@ use std::{
     io::{ErrorKind, Write},
     net::{Ipv4Addr, Ipv6Addr},
     path::Path,
+    sync::Arc,
 };
 use url::{Host, Url};
 
@@ -22,14 +23,28 @@ pub const CONNECTION_SETTINGS: [(&str, &str); 3] = [
     ("sttUrl", "STT_URL"),
 ];
 const DEFAULT_STT_URL: &str = "http://127.0.0.1:8000";
+pub const COMMAND_WEBHOOK_SECRET: &str = "COMMAND_WEBHOOK_SECRET";
+
+pub fn secret_keys() -> impl Iterator<Item = &'static str> {
+    ["DISCORD_TOKEN", COMMAND_WEBHOOK_SECRET]
+        .into_iter()
+        .chain(PROVIDER_SECRETS.map(|(_, key)| key))
+}
+
+pub trait SecretWriter: Send + Sync {
+    /// Saves a secret, or removes it if `value` is empty. Errors must not include the value.
+    fn write(&self, key: &str, value: &str) -> Result<()>;
+}
 
 pub struct Settings {
+    secret_writer: Option<Arc<dyn SecretWriter>>,
     provider_keys: [String; 4],
     discord_token: String,
     /// Signs requests to custom webhook commands; never sent to the browser.
     command_webhook_secret: String,
     pub discord_client_id: String,
     pub stt_url: String,
+    pub allow_remote_stt: bool,
 }
 
 impl Settings {
@@ -43,11 +58,59 @@ impl Settings {
         stt_url: String,
     ) -> Self {
         Self {
+            secret_writer: None,
             provider_keys: [gemini, openai, opencode, openrouter],
             discord_token,
             command_webhook_secret: String::new(),
             discord_client_id,
             stt_url,
+            allow_remote_stt: false,
+        }
+    }
+
+    pub fn set_secret_writer(&mut self, writer: Arc<dyn SecretWriter>) {
+        self.secret_writer = Some(writer);
+    }
+
+    fn persist(&self, path: &Path, values: &[(&str, &str)]) -> Result<()> {
+        let Some(writer) = &self.secret_writer else {
+            return persist_env(path, values.iter().copied());
+        };
+        let is_secret = |key| secret_keys().any(|secret| secret == key);
+        // A failed keychain write must not change dotenv or the running settings.
+        let mut written = Vec::new();
+        let mut result = Ok(());
+        for &(key, value) in values.iter().filter(|(key, _)| is_secret(*key)) {
+            result = writer.write(key, value);
+            if result.is_err() {
+                break;
+            }
+            written.push(key);
+        }
+        if result.is_ok() {
+            result = persist_env(
+                path,
+                values.iter().copied().filter(|(key, _)| !is_secret(*key)),
+            );
+        }
+        if result.is_err() {
+            // The running settings still hold the previous values; put them back so the
+            // keychain and dotenv never disagree after a failed save.
+            for key in written {
+                let _ = writer.write(key, self.secret(key));
+            }
+        }
+        result
+    }
+
+    fn secret(&self, key: &str) -> &str {
+        match key {
+            "DISCORD_TOKEN" => &self.discord_token,
+            COMMAND_WEBHOOK_SECRET => &self.command_webhook_secret,
+            _ => PROVIDER_SECRETS
+                .iter()
+                .position(|(_, name)| *name == key)
+                .map_or("", |index| &self.provider_keys[index]),
         }
     }
 
@@ -169,7 +232,11 @@ fn assert_env_safe(value: &str) -> Result<()> {
     Ok(())
 }
 
-fn persist_env(path: &Path, values: &[(&str, &str)]) -> Result<()> {
+fn persist_env<'a>(path: &Path, values: impl Iterator<Item = (&'a str, &'a str)>) -> Result<()> {
+    let mut values = values.peekable();
+    if path.as_os_str().is_empty() || values.peek().is_none() {
+        return Ok(());
+    }
     let path = match fs::canonicalize(path) {
         Ok(path) => path,
         Err(err) if err.kind() == ErrorKind::NotFound => path.to_owned(),
@@ -180,7 +247,7 @@ fn persist_env(path: &Path, values: &[(&str, &str)]) -> Result<()> {
         Err(err) if err.kind() == ErrorKind::NotFound => String::new(),
         Err(err) => return Err(err.into()),
     };
-    for &(key, value) in values {
+    for (key, value) in values {
         text = upsert_env_line(&text, key, value);
     }
     let temp = path.with_file_name(format!(".env-{:032x}.tmp", rand::random::<u128>()));
@@ -210,8 +277,6 @@ fn persist_env(path: &Path, values: &[(&str, &str)]) -> Result<()> {
     Ok(())
 }
 
-pub const COMMAND_WEBHOOK_SECRET: &str = "COMMAND_WEBHOOK_SECRET";
-
 /// Saves the secret that signs webhook command requests. An empty value removes it.
 pub fn set_command_webhook_secret(env: &mut Settings, env_path: &Path, value: &str) -> Result<()> {
     let value = js_trim(value);
@@ -221,14 +286,35 @@ pub fn set_command_webhook_secret(env: &mut Settings, env_path: &Path, value: &s
             "Use a signing secret of at least 16 characters.",
         ));
     }
-    persist_env(env_path, &[(COMMAND_WEBHOOK_SECRET, value)])?;
+    env.persist(env_path, &[(COMMAND_WEBHOOK_SECRET, value)])?;
     env.command_webhook_secret = value.to_owned();
     Ok(())
 }
 
+/// Persists an Ollama endpoint override. An empty value restores the default endpoint.
+pub fn set_ollama_url(env_path: &Path, value: &str) -> Result<()> {
+    assert_env_safe(value)?;
+    if !value.is_empty() {
+        let url = Url::parse(value).map_err(|_| Error::Invalid("Enter a valid Ollama URL."))?;
+        if !matches!(url.scheme(), "http" | "https") || url.host().is_none() {
+            return Err(Error::Invalid("Ollama URL must use http or https."));
+        }
+        if !url.username().is_empty()
+            || url.password().is_some()
+            || url.query().is_some()
+            || url.fragment().is_some()
+        {
+            return Err(Error::Invalid(
+                "Ollama URL cannot include credentials, a query, or a fragment.",
+            ));
+        }
+    }
+    persist_env(env_path, [("OLLAMA_URL", value)].into_iter())
+}
+
 /// Saves how often the dashboard checks for a new release. The caller validates `frequency`.
 pub fn set_update_check(env_path: &Path, frequency: &str) -> Result<()> {
-    persist_env(env_path, &[("UPDATE_CHECK", frequency)])
+    persist_env(env_path, [("UPDATE_CHECK", frequency)].into_iter())
 }
 
 pub fn set_provider_key(
@@ -245,7 +331,7 @@ pub fn set_provider_key(
     };
     let value = js_trim(value);
     assert_env_safe(value)?;
-    persist_env(env_path, &[(PROVIDER_SECRETS[index].1, value)])?;
+    env.persist(env_path, &[(PROVIDER_SECRETS[index].1, value)])?;
     env.provider_keys[index] = value.to_owned();
     Ok(secret_status(env))
 }
@@ -263,16 +349,11 @@ pub fn set_connection(
         let value = js_trim(value.unwrap_or_default());
         assert_env_safe(value)?;
         if var == "STT_URL" {
-            assert_stt_url_safe(
-                value,
-                std::env::var("ALLOW_REMOTE_STT").as_deref() == Ok("1"),
-            )?;
+            assert_stt_url_safe(value, env.allow_remote_stt)?;
         }
         values.push((var, value));
     }
-    if !values.is_empty() {
-        persist_env(env_path, &values)?;
-    }
+    env.persist(env_path, &values)?;
     for (var, value) in values {
         match var {
             "DISCORD_TOKEN" => env.discord_token = value.to_owned(),

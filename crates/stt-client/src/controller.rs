@@ -124,14 +124,17 @@ struct Snapshot {
 
 impl SidecarController {
     /// Resolve the Python installation relative to the repository root.
-    pub fn new(repo_root: &Path, stt_url: Option<&str>) -> Result<Self, String> {
-        let seconds = std::env::var("STT_IDLE_UNLOAD_SECONDS").ok();
+    pub fn new(
+        repo_root: &Path,
+        stt_url: Option<&str>,
+        idle_unload_seconds: Option<&str>,
+    ) -> Result<Self, String> {
         Self::with_settings(Settings {
             url: Mutex::new(nonempty(stt_url).unwrap_or(DEFAULT_URL).to_owned()),
             python: repo_root.join("stt_sidecar/.venv/bin/python"),
             python_args: Vec::new(),
             server: repo_root.join("stt_sidecar/server.py"),
-            idle_seconds: idle_seconds(seconds.as_deref()),
+            idle_seconds: idle_seconds(idle_unload_seconds),
         })
     }
 

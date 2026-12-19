@@ -9,15 +9,15 @@ use std::{
 use regex::Regex;
 use setup::javascript::js_trim;
 
-pub(crate) type Vars = HashMap<String, String>;
+pub type Vars = HashMap<String, String>;
 
-pub(crate) struct BootEnv {
-    pub(crate) vars: Vars,
-    pub(crate) data_dir: PathBuf,
-    pub(crate) env_file: PathBuf,
+pub struct BootEnv {
+    pub vars: Vars,
+    pub data_dir: PathBuf,
+    pub env_file: PathBuf,
 }
 
-pub(crate) fn value<'a>(vars: &'a Vars, key: &str) -> Option<&'a str> {
+pub fn value<'a>(vars: &'a Vars, key: &str) -> Option<&'a str> {
     vars.get(key).map(String::as_str).filter(|s| !s.is_empty())
 }
 
@@ -38,7 +38,8 @@ fn env_file(vars: &Vars, cwd: &Path, data_exists: bool) -> PathBuf {
     )
 }
 
-pub(crate) fn load(mut vars: Vars, cwd: &Path, data_exists: bool) -> BootEnv {
+/// Applies the working-directory and persistent env files to the inherited settings.
+pub fn load(mut vars: Vars, cwd: &Path, data_exists: bool) -> BootEnv {
     overlay(&mut vars, &cwd.join(".env"));
     let persistent = env_file(&vars, cwd, data_exists);
     overlay(&mut vars, &cwd.join(persistent));
@@ -49,6 +50,12 @@ pub(crate) fn load(mut vars: Vars, cwd: &Path, data_exists: bool) -> BootEnv {
     }
 }
 
+/// Reads one dotenv file; a missing file gives no values.
+pub fn read(path: &Path) -> Vars {
+    let mut vars = Vars::new();
+    overlay(&mut vars, path);
+    vars
+}
 fn overlay(vars: &mut Vars, path: &Path) {
     match fs::read(path) {
         Ok(bytes) => {
@@ -112,7 +119,8 @@ fn parse(bytes: &[u8]) -> Vars {
     values
 }
 
-pub(crate) fn settings(vars: &Vars) -> web_api::Env {
+/// Builds the bot and dashboard settings from the caller's key/value settings.
+pub fn settings(vars: &Vars) -> web_api::Env {
     let mut providers = summarizers::Env::default();
     for (name, provider) in [
         ("GEMINI", &mut providers.gemini),
@@ -145,6 +153,7 @@ pub(crate) fn settings(vars: &Vars) -> web_api::Env {
             .unwrap_or_default()
             .to_owned(),
     );
+    env.settings.allow_remote_stt = value(vars, "ALLOW_REMOTE_STT") == Some("1");
     env
 }
 

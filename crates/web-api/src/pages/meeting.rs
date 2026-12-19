@@ -18,7 +18,7 @@ use axum::{
 };
 use serde::Deserialize;
 use serde_json::Value;
-use store::{Meeting, Todo, TodoFilter, Utterance};
+use store::{Meeting, Todo, Utterance};
 
 use super::{
     Clock, Shell, duration,
@@ -251,9 +251,7 @@ async fn related(state: &AppState, meeting: &Meeting, pick: bool) -> Result<Rela
             }
             Ok(related)
         })?;
-        related.todos = db.list_todos(&guild, TodoFilter::default())?;
-        related.todos.retain(|todo| todo.meeting_id == Some(id));
-        related.todos.reverse();
+        related.todos = meetings::meeting_action_items(db, &guild, id)?;
         Ok(related)
     }).await
 }

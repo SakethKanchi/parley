@@ -1,7 +1,5 @@
 //! Connect a managed Discord bot before the dashboard is used for the first time.
 
-use std::num::NonZeroU64;
-
 use askama::Template;
 use axum::{
     Form, Router,
@@ -16,16 +14,14 @@ use setup::{COMMAND_CATALOG, javascript::js_trim};
 use store::secrets::{ConnectionStatus, connection_status};
 
 use super::{is_htmx, render, to_login};
-use crate::{AppState, Error, Result, auth::SessionUser, system};
+use crate::{
+    AppState, Error, Result,
+    auth::SessionUser,
+    system::{self, CONNECTION_ERROR},
+};
 
 const SETUP: &str = "/setup";
 const INVITE_STEP: &str = "/setup?step=3";
-const CONNECTION_ERROR: &str =
-    "Could not connect to Discord. Check the bot token and Application ID, then try again.";
-// Discord flags: View Channels, Send Messages, Embed Links, Connect, Speak, Use Voice
-// Activity, Create Public Threads, and Send Messages in Threads (default notes delivery).
-const INVITE_PERMISSIONS: u64 =
-    (1 << 10) | (1 << 11) | (1 << 14) | (1 << 20) | (1 << 21) | (1 << 25) | (1 << 35) | (1 << 38);
 
 pub(super) fn routes() -> Router<AppState> {
     Router::new().route(SETUP, get(setup_page).post(connect))
@@ -110,15 +106,6 @@ impl SetupIssue {
     }
 }
 
-fn application_id(value: &str) -> Option<NonZeroU64> {
-    let value = js_trim(value);
-    value
-        .bytes()
-        .all(|digit| digit.is_ascii_digit())
-        .then(|| value.parse().ok())
-        .flatten()
-}
-
 fn connection_settings(state: &AppState) -> Result<ConnectionStatus> {
     let env = state.env.read().map_err(|_| Error::internal())?;
     Ok(connection_status(&env.settings))
@@ -130,9 +117,11 @@ fn setup_view(
     retry: Option<(&Credentials, &SetupIssue)>,
 ) -> Result<Response> {
     let connection = connection_settings(state)?;
-    let invite = application_id(&connection.discord_client_id.value)
-        .filter(|_| connection.discord_token.set)
-        .map(|id| format!("https://discord.com/oauth2/authorize?client_id={id}&scope=bot%20applications.commands&permissions={INVITE_PERMISSIONS}"));
+    let invite = connection
+        .discord_token
+        .set
+        .then(|| system::discord_invite_url(&connection.discord_client_id.value))
+        .flatten();
     let step = match requested {
         Some(1) => 1,
         Some(2) => 2,
@@ -196,12 +185,8 @@ async fn connect(
     }
     let current = connection_settings(&state)?;
     let result = async {
-        let token = js_trim(&form.token);
-        if token.is_empty() && !current.discord_token.set {
-            return Err(SetupIssue::bad("Enter your Discord bot token.", "token"));
-        }
-        let id = application_id(&form.client_id)
-            .ok_or_else(|| SetupIssue::bad("Enter a valid Discord Application ID.", "client_id"))?;
+        let patch = system::setup_credentials(&form.token, &form.client_id, current.discord_token.set)
+            .map_err(|issue| SetupIssue::bad(issue.message, issue.field))?;
 
         // A saved URL may not have reached the sidecar. Retry when its running URL differs.
         if let Some(url) = form.stt_url.as_deref().map(js_trim).filter(|url| {
@@ -222,10 +207,6 @@ async fn connect(
                 })?;
         }
 
-        let mut patch = json!({"discordClientId": id.to_string()});
-        if !token.is_empty() {
-            patch["discordToken"] = Value::String(token.to_owned());
-        }
         let result = system::save_connection(state.clone(), patch)
             .await
             .map_err(|error| {

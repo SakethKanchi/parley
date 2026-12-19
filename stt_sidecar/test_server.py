@@ -551,7 +551,7 @@ def test_batched_transcription_finishes_before_loading_a_different_model(monkeyp
         if pipeline.model is small:
             small_running.set()
             assert small_finish.wait(3)
-        return pipeline.model.transcribe(audio, **kwargs)
+        return pipeline.model.transcribe(audio)
 
     def request(name):
         if name == "medium":
@@ -576,7 +576,7 @@ def test_batched_transcription_finishes_before_loading_a_different_model(monkeyp
     assert batched_models == [small, medium]
 
 
-def test_batched_transcription_keeps_model_timestamps_and_drops_blank_segments(monkeypatch):
+def test_batched_transcription_ends_at_spoken_words_and_drops_blank_segments(monkeypatch):
     monkeypatch.setattr("server.STT_BATCH_SIZE", 4)
     model = FakeModel()
     model.feature_extractor = object()
@@ -585,13 +585,16 @@ def test_batched_transcription_keeps_model_timestamps_and_drops_blank_segments(m
 
     def transcribe_batch(pipeline, audio, **kwargs):
         seen.update(kwargs)
-        segments, info = pipeline.model.transcribe(audio)
-        return [*segments, SimpleNamespace(text="  ", start=1.0, end=1.4)], info
+        # Word-timestamped segments carry numpy floats.
+        return [
+            SimpleNamespace(text=" hello world ", start=np.float64(0.2), end=np.float64(1.0)),
+            SimpleNamespace(text="  ", start=np.float64(1.0), end=np.float64(1.4)),
+        ], SimpleNamespace(language="en", language_probability=0.95)
 
     monkeypatch.setattr(server.BatchedInferencePipeline, "transcribe", transcribe_batch)
     response = TestClient(app).post("/transcribe", files={"file": ("a.wav", make_silent_wav(), "audio/wav")})
-    assert seen["without_timestamps"] is False
-    assert [w["end"] for w in response.json()["words"]] == [0.6, 1.0]
+    assert seen["word_timestamps"] is True and "without_timestamps" not in seen
+    assert response.json()["words"] == [{"word": "hello world", "start": 0.2, "end": 1.0}]
 
 
 # --- idle unload: free the model's RAM/VRAM between meetings ---

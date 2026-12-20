@@ -211,6 +211,34 @@ jobs:
           path: ${{ runner.temp }}/parley-windows.png
           if-no-files-found: ignore
 
+  desktop-macos:
+    name: Desktop app (macOS)
+    needs: changes
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.changes.outputs.desktop == 'true') }}
+    runs-on: macos-latest
+    defaults:
+      run:
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+
+      - name: Set up Rust
+        # Installs the toolchain pinned in desktop/rust-toolchain.toml.
+        run: rustup toolchain install
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: desktop -> target
+
+      - name: Run desktop tests
+        run: cargo test --locked
+
+      - name: Run Clippy
+        run: cargo clippy --all-targets --locked -- -D warnings
+
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+
   docker:
     name: Docker bot image
     needs: changes

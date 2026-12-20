@@ -7,7 +7,7 @@ use ksni::{
 use tokio::{sync::mpsc::UnboundedSender, time};
 use web_api::BotControl;
 
-use super::{Availability, Request, icon_bgra, status_text};
+use super::{Availability, ICON_SVG, Request, render_bgra, status_text};
 
 struct ParleyTray {
     requests: UnboundedSender<Request>,
@@ -137,7 +137,7 @@ fn raster_icons() -> anyhow::Result<Vec<Icon>> {
         .into_iter()
         .map(|px| {
             // StatusNotifierItem expects ARGB in network byte order.
-            let data = icon_bgra(px)?
+            let data = render_bgra(ICON_SVG, px)?
                 .into_iter()
                 .flat_map(|[b, g, r, a]| [a, r, g, b])
                 .collect();

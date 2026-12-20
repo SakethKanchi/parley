@@ -131,7 +131,7 @@ fn main() -> anyhow::Result<()> {
             }
             theme::install_components(cx);
             bind_keys(cx);
-            #[cfg(windows)]
+            #[cfg(any(windows, target_os = "macos"))]
             if let Err(error) = tray::start(
                 cx,
                 requests.clone(),

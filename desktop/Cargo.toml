@@ -28,8 +28,10 @@ web-api = { path = "../crates/web-api" }
 [target.'cfg(target_os = "linux")'.dependencies]
 ksni = { version = "0.3", default-features = false, features = ["async-io"] }
 
-[target."cfg(windows)".dependencies]
+[target.'cfg(any(windows, target_os = "macos"))'.dependencies]
 tray-icon = "0.28.0"
+
+[target.'cfg(windows)'.dependencies]
 windows-registry = "0.101.0"
 
 [dev-dependencies]

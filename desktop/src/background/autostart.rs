@@ -40,7 +40,21 @@ pub fn set_enabled(dir: &Path, exe: &Path, on: bool) -> io::Result<()> {
 
     let exe = quote_executable(exe)?;
     DirBuilder::new().recursive(true).mode(0o700).create(dir)?;
+    let entry = format!(
+        "[Desktop Entry]\n\
+         Type=Application\n\
+         Name=Parley\n\
+         Comment=Record Discord voice meetings and read the notes\n\
+         Exec=\"{exe}\" --background\n\
+         Icon=parley-desktop\n\
+         Terminal=false\n\
+         X-GNOME-Autostart-enabled=true\n"
+    );
+    write_atomic(dir, ENTRY, entry.as_bytes())
+}
 
+/// Replaces `dir/name` through a temporary file, so readers never see a partial file.
+pub(super) fn write_atomic(dir: &Path, name: &str, contents: &[u8]) -> io::Result<()> {
     static NEXT: AtomicU64 = AtomicU64::new(0);
     let (temporary, mut file) = loop {
         let id = NEXT.fetch_add(1, Ordering::Relaxed);
@@ -56,26 +70,16 @@ pub fn set_enabled(dir: &Path, exe: &Path, on: bool) -> io::Result<()> {
         }
     };
 
-    let result = write!(
-        file,
-        "[Desktop Entry]\n\
-         Type=Application\n\
-         Name=Parley\n\
-         Comment=Record Discord voice meetings and read the notes\n\
-         Exec=\"{exe}\" --background\n\
-         Icon=parley-desktop\n\
-         Terminal=false\n\
-         X-GNOME-Autostart-enabled=true\n"
-    );
+    let result = file.write_all(contents);
     drop(file);
-    let result = result.and_then(|()| fs::rename(&temporary, entry));
+    let result = result.and_then(|()| fs::rename(&temporary, dir.join(name)));
     if result.is_err() {
         let _ = fs::remove_file(temporary);
     }
     result
 }
 
-fn quote_executable(exe: &Path) -> io::Result<String> {
+pub(super) fn quote_executable(exe: &Path) -> io::Result<String> {
     let invalid = || {
         io::Error::new(
             io::ErrorKind::InvalidInput,

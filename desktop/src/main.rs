@@ -16,7 +16,7 @@ use parley::{Runtime, RuntimeConfig};
 use parley_desktop::{
     AppData, AppShell, Icons,
     background::{
-        instance,
+        instance, launcher,
         tray::{self, Availability, Request},
     },
     bind_keys, initial_screen,
@@ -32,7 +32,14 @@ fn main() -> anyhow::Result<()> {
     }
     let background = env::args_os().skip(1).any(|arg| arg == "--background");
     fs::create_dir_all(&data_dir)?;
+    if let (Some(home), Ok(exe)) = (launcher::data_home(), env::current_exe())
+        && let Err(error) = launcher::install(&home, &exe)
+    {
+        eprintln!("Could not add Parley to the app menu: {error}");
+    }
     let tokio = tokio::runtime::Builder::new_multi_thread()
+        // Light I/O load: the bot, HTTP calls and timers. Transcription and SQLite use blocking threads.
+        .worker_threads(2)
         .enable_all()
         .build()?;
     let (config, keychain_unavailable) = runtime_config(&data_dir);

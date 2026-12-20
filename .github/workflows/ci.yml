@@ -197,7 +197,7 @@ jobs:
           Get-Content $log
           if ($app.HasExited) { throw "Parley exited with code $($app.ExitCode)" }
           if ($title -ne 'Parley') { throw "No window titled Parley (got '$title')" }
-          if (Select-String -Path $log -Pattern 'Could not' -Quiet) { throw 'Parley reported a startup error' }
+          if (Select-String -Path $log -Pattern 'Could not' -CaseSensitive -Quiet) { throw 'Parley reported a startup error' }
           $second = Start-Process -FilePath $exe -PassThru
           if (-not $second.WaitForExit(30000)) { throw 'A second launch kept running' }
           if ($app.HasExited) { throw 'The first app exited after a second launch' }

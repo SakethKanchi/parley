@@ -4,6 +4,8 @@ on:
   pull_request:
   push:
     branches: [master]
+  # Runs the desktop jobs on a branch without a pull request.
+  workflow_dispatch:
 
 # Cancel superseded runs on the same ref
 concurrency:
@@ -109,7 +111,7 @@ jobs:
   desktop:
     name: Desktop app (Linux)
     needs: changes
-    if: ${{ !cancelled() && (github.event_name == 'push' || needs.changes.outputs.desktop == 'true') }}
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.changes.outputs.desktop == 'true') }}
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -140,6 +142,74 @@ jobs:
 
       - name: Check formatting
         run: cargo fmt --all -- --check
+
+  desktop-windows:
+    name: Desktop app (Windows)
+    needs: changes
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.changes.outputs.desktop == 'true') }}
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+
+      - name: Set up Rust
+        # Installs the toolchain pinned in desktop/rust-toolchain.toml.
+        run: rustup toolchain install
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: desktop -> target
+
+      - name: Run desktop tests
+        run: cargo test --locked
+
+      - name: Run Clippy
+        run: cargo clippy --all-targets --locked -- -D warnings
+
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+
+      - name: Open the app
+        # Reuses the test build's dev profile. A second launch must hand over to the first.
+        run: |
+          cargo build --locked
+          $exe = (Resolve-Path target/debug/parley-desktop.exe).Path
+          $version = (Select-String -Path ../Cargo.toml -Pattern '^version = "(.+)"' | Select-Object -First 1).Matches.Groups[1].Value
+          $info = (Get-Item $exe).VersionInfo
+          if ($info.ProductVersion -ne $version) { throw "Exe version '$($info.ProductVersion)' is not '$version'" }
+          $env:PARLEY_DATA_DIR = Join-Path $env:RUNNER_TEMP 'parley-data'
+          $log = Join-Path $env:RUNNER_TEMP 'parley-stderr.log'
+          $app = Start-Process -FilePath $exe -PassThru -RedirectStandardError $log
+          $title = ''
+          for ($i = 0; $i -lt 90 -and -not $app.HasExited -and $title -ne 'Parley'; $i++) {
+            Start-Sleep -Seconds 1
+            $app.Refresh()
+            $title = $app.MainWindowTitle
+          }
+          Start-Sleep -Seconds 5
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $shot = New-Object System.Drawing.Bitmap $bounds.Width, $bounds.Height
+          [System.Drawing.Graphics]::FromImage($shot).CopyFromScreen($bounds.Location, [System.Drawing.Point]::Empty, $bounds.Size)
+          $shot.Save((Join-Path $env:RUNNER_TEMP 'parley-windows.png'))
+          Get-Content $log
+          if ($app.HasExited) { throw "Parley exited with code $($app.ExitCode)" }
+          if ($title -ne 'Parley') { throw "No window titled Parley (got '$title')" }
+          if (Select-String -Path $log -Pattern 'Could not' -Quiet) { throw 'Parley reported a startup error' }
+          $second = Start-Process -FilePath $exe -PassThru
+          if (-not $second.WaitForExit(30000)) { throw 'A second launch kept running' }
+          if ($app.HasExited) { throw 'The first app exited after a second launch' }
+          Stop-Process -Id $app.Id
+
+      - name: Upload the screenshot
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: parley-windows-screenshot
+          path: ${{ runner.temp }}/parley-windows.png
+          if-no-files-found: ignore
 
   docker:
     name: Docker bot image

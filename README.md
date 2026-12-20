@@ -76,9 +76,11 @@ Local transcription also got faster in 3.0. The faster-whisper sidecar reads Par
   </tr>
 </table>
 
-## Desktop app (Linux)
+## Desktop app (Linux and Windows)
 
-The desktop app runs the whole install in one program: the bot, recording, built-in Whisper transcription, notes, and the screens to read them. There is no server, login, or Python to set up. Download it from the [GitHub releases](https://github.com/SakethKanchi/parley/releases) page:
+The desktop app runs the whole install in one program: the bot, recording, built-in Whisper transcription, notes, and the screens to read them. There is no server, login, or Python to set up. Download it from the [GitHub releases](https://github.com/SakethKanchi/parley/releases) page.
+
+### Linux
 
 - **AppImage:** `parley-desktop-x86_64.AppImage`. Make it executable and open it.
 - **Tarball:** `parley-desktop-x86_64-unknown-linux-gnu.tar.gz`. Extract it and run `./parley-desktop`.
@@ -94,6 +96,14 @@ The first launch adds Parley to your app menu and walks you through connecting y
 It needs glibc 2.35 or newer (Debian bookworm, Ubuntu 22.04, Fedora 36, or later), GPU drivers with Vulkan, and the X11 or Wayland libraries every desktop has (`libxkbcommon`, `libxkbcommon-x11`, `libxcb`, `libwayland-client`, `libwayland-egl`, `libvulkan`, `libEGL`).
 
 If the AppImage says it cannot mount, your system has no working FUSE. Run it as `./parley-desktop-x86_64.AppImage --appimage-extract-and-run`, or use the tarball.
+
+### Windows
+
+Download `parley-desktop-x86_64-pc-windows-msvc.exe` (Windows 10 or 11, 64-bit) and open it. Nothing is installed.
+
+The exe is not signed yet, so the first time Windows SmartScreen says it protected your PC. Click **More info**, then **Run anyway**.
+
+The first launch walks you through connecting your Discord bot. Closing the window keeps Parley running in the notification area: click its icon to open it again, or right-click it and choose **Quit Parley**. **Settings → App** turns on start at login. Parley keeps its data, including downloaded Whisper models, in `%LOCALAPPDATA%\parley`, and your bot token and API keys in Windows Credential Manager. To add Parley to the Start menu, right-click the exe and choose **Pin to Start**.
 
 The builds are not signed yet. `SHA256SUMS` on the release page lists each file's checksum.
 

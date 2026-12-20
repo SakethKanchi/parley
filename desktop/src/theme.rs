@@ -199,6 +199,8 @@ pub fn load_fonts(cx: &App) -> gpui::Result<()> {
         include_bytes!("../assets/fonts/Barlow-Regular.ttf"),
         include_bytes!("../assets/fonts/Barlow-Medium.ttf"),
         include_bytes!("../assets/fonts/Barlow-SemiBold.ttf"),
+        // Carries name IDs 21/22 ("Barlow Condensed" / "SemiBold"). Without them Windows
+        // files it under "Barlow" as a condensed width, and LABEL_FONT falls back to Segoe UI.
         include_bytes!("../assets/fonts/BarlowCondensed-SemiBold.ttf"),
     ];
     cx.text_system()

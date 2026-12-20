@@ -32,8 +32,10 @@ fn main() -> anyhow::Result<()> {
     }
     let background = env::args_os().skip(1).any(|arg| arg == "--background");
     fs::create_dir_all(&data_dir)?;
-    if let (Some(home), Ok(exe)) = (launcher::data_home(), env::current_exe())
-        && let Err(error) = launcher::install(&home, &exe)
+    if let (Some(home), Ok(exe)) = (
+        launcher::data_home(),
+        launcher::launch_path(env::var_os("APPIMAGE"), env::current_exe()),
+    ) && let Err(error) = launcher::install(&home, &exe)
     {
         eprintln!("Could not add Parley to the app menu: {error}");
     }

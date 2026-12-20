@@ -76,7 +76,7 @@ Local transcription also got faster in 3.0. The faster-whisper sidecar reads Par
   </tr>
 </table>
 
-## Desktop app (Linux and Windows)
+## Desktop app (Linux, Windows and macOS)
 
 The desktop app runs the whole install in one program: the bot, recording, built-in Whisper transcription, notes, and the screens to read them. There is no server, login, or Python to set up. Download it from the [GitHub releases](https://github.com/SakethKanchi/parley/releases) page.
 
@@ -104,6 +104,14 @@ Download `parley-desktop-x86_64-pc-windows-msvc.exe` (Windows 10 or 11, 64-bit) 
 The exe is not signed yet, so the first time Windows SmartScreen says it protected your PC. Click **More info**, then **Run anyway**.
 
 The first launch walks you through connecting your Discord bot. Closing the window keeps Parley running in the notification area: click its icon to open it again, or right-click it and choose **Quit Parley**. **Settings → App** turns on start at login. Parley keeps its data, including downloaded Whisper models, in `%LOCALAPPDATA%\parley`, and your bot token and API keys in Windows Credential Manager. To add Parley to the Start menu, right-click the exe and choose **Pin to Start**.
+
+### macOS
+
+Download `Parley-aarch64-apple-darwin.dmg` (Apple Silicon, macOS 11 or newer), open it, and drag **Parley** to **Applications**.
+
+The app is not signed yet, so macOS blocks the first launch. Open Parley once, then go to **System Settings → Privacy & Security** and click **Open Anyway** next to the Parley message. After each update macOS asks once whether Parley may use the token saved in your Keychain; click **Always Allow**.
+
+The first launch walks you through connecting your Discord bot. Closing the window keeps Parley running in the menu bar: click its icon for **Open Parley** or **Quit Parley**, or press ⌘Q. **Settings → App** turns on start at login. Parley keeps its data, including downloaded Whisper models, in `~/Library/Application Support/parley`, and your bot token and API keys in the Keychain. Transcription uses the Mac's GPU.
 
 The builds are not signed yet. `SHA256SUMS` on the release page lists each file's checksum.
 

@@ -1,3 +1,4 @@
+mod app;
 mod connection;
 mod forms;
 mod guild;
@@ -6,7 +7,7 @@ mod notes;
 mod tests;
 mod transcription;
 
-use std::{future::Future, time::Duration};
+use std::{future::Future, path::PathBuf, time::Duration};
 
 use gpui::{
     Context, Div, Entity, EventEmitter, IntoElement, Render, Role, SharedString, Task, Window, div,
@@ -21,7 +22,7 @@ use serde_json::Value;
 use store::config::GuildConfig;
 use web_api::ops;
 
-use crate::{AppData, theme};
+use crate::{AppData, background::autostart, theme};
 
 use self::{
     connection::{ConnectionForm, KeyEditor},
@@ -43,10 +44,11 @@ enum Section {
     Updates,
     MemberDashboard,
     Commands,
+    App,
 }
 
 impl Section {
-    const ALL: [Self; 9] = [
+    const ALL: [Self; 10] = [
         Self::Connection,
         Self::Notes,
         Self::Transcription,
@@ -56,6 +58,7 @@ impl Section {
         Self::Updates,
         Self::MemberDashboard,
         Self::Commands,
+        Self::App,
     ];
 
     fn label(self) -> &'static str {
@@ -69,6 +72,7 @@ impl Section {
             Self::Updates => "Updates",
             Self::MemberDashboard => "Member dashboard",
             Self::Commands => "Commands",
+            Self::App => "App",
         }
     }
 
@@ -87,6 +91,7 @@ impl Section {
             }
             Self::MemberDashboard => "Give server members a web dashboard for meeting notes.",
             Self::Commands => "Review this server’s custom slash commands.",
+            Self::App => "Choose how Parley starts on this computer.",
         }
     }
 
@@ -113,6 +118,9 @@ pub struct Settings {
     auto_join: Option<bool>,
     updates: Option<UpdateForm>,
     commands: Option<Result<Vec<store::commands::CustomCommand>, String>>,
+    autostart_dir: Option<PathBuf>,
+    autostart_enabled: Option<bool>,
+    _autostart_load: Option<Task<()>>,
     _poll: Task<()>,
 }
 
@@ -149,6 +157,9 @@ impl Settings {
             auto_join: None,
             updates: None,
             commands: None,
+            autostart_dir: autostart::autostart_dir(),
+            autostart_enabled: None,
+            _autostart_load: None,
             _poll: poll,
         };
         view.load_config(cx);
@@ -191,8 +202,10 @@ impl Settings {
             self.section = section;
             self.key_editor = None;
             self.connection = None;
-            if section == Section::Commands {
-                self.load_commands(cx);
+            match section {
+                Section::Commands => self.load_commands(cx),
+                Section::App => self.load_autostart(cx),
+                _ => {}
             }
             cx.notify();
         }
@@ -286,6 +299,7 @@ impl Settings {
             Section::Updates => self.updates_view(window, cx),
             Section::MemberDashboard => self.member_dashboard(),
             Section::Commands => self.commands_view(),
+            Section::App => self.app_view(cx),
         }
     }
 }

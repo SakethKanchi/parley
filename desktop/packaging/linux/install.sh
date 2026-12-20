@@ -12,5 +12,5 @@ data="${XDG_DATA_HOME:-$HOME/.local/share}"
 install -Dm755 target/release/parley-desktop "$bin/parley-desktop"
 # The entry's file name matches the window's app_id, so Wayland shells find its icon.
 install -Dm644 packaging/linux/parley-desktop.desktop "$data/applications/parley-desktop.desktop"
-install -Dm644 ../crates/web-api/assets/icon.svg "$data/icons/hicolor/scalable/apps/parley.svg"
+install -Dm644 ../crates/web-api/assets/icon.svg "$data/icons/hicolor/scalable/apps/parley-desktop.svg"
 printf 'Installed %s\n' "$bin/parley-desktop"

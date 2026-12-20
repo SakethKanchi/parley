@@ -76,6 +76,27 @@ Local transcription also got faster in 3.0. The faster-whisper sidecar reads Par
   </tr>
 </table>
 
+## Desktop app (Linux)
+
+The desktop app runs the whole install in one program: the bot, recording, built-in Whisper transcription, notes, and the screens to read them. There is no server, login, or Python to set up. Download it from the [GitHub releases](https://github.com/SakethKanchi/parley/releases) page:
+
+- **AppImage:** `parley-desktop-x86_64.AppImage`. Make it executable and open it.
+- **Tarball:** `parley-desktop-x86_64-unknown-linux-gnu.tar.gz`. Extract it and run `./parley-desktop`.
+
+```bash
+chmod +x parley-desktop-x86_64.AppImage && ./parley-desktop-x86_64.AppImage
+# or
+tar -xzf parley-desktop-x86_64-unknown-linux-gnu.tar.gz && ./parley-desktop
+```
+
+The first launch adds Parley to your app menu and walks you through connecting your Discord bot. Keep the file where it is afterwards: the menu entry points at it. Closing the window keeps Parley running in the tray, and **Settings → App** turns on start at login.
+
+It needs glibc 2.35 or newer (Debian bookworm, Ubuntu 22.04, Fedora 36, or later), GPU drivers with Vulkan, and the X11 or Wayland libraries every desktop has (`libxkbcommon`, `libxkbcommon-x11`, `libxcb`, `libwayland-client`, `libwayland-egl`, `libvulkan`, `libEGL`).
+
+If the AppImage says it cannot mount, your system has no working FUSE. Run it as `./parley-desktop-x86_64.AppImage --appimage-extract-and-run`, or use the tarball.
+
+The builds are not signed yet. `SHA256SUMS` on the release page lists each file's checksum.
+
 ## Quick start (Docker)
 
 You need Docker with Compose v2.20.2 or newer (or Podman with Compose) and a Discord bot token.

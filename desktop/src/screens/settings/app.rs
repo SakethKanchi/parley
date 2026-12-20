@@ -1,7 +1,7 @@
 use gpui::{Context, Div, div, prelude::*};
 use gpui_component::{Disableable, switch::Switch};
 
-use crate::background::autostart;
+use crate::background::{autostart, launcher};
 
 use super::{Section, Settings, forms::*};
 
@@ -65,7 +65,10 @@ impl Settings {
             cx,
             async move {
                 tokio::task::spawn_blocking(move || {
-                    let exe = std::env::current_exe()?;
+                    let exe = launcher::launch_path(
+                        std::env::var_os("APPIMAGE"),
+                        std::env::current_exe(),
+                    )?;
                     autostart::set_enabled(&dir, &exe, enabled)
                 })
                 .await

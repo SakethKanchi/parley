@@ -1,14 +1,21 @@
-name: Linux release
+name: Release
 
 on:
   push:
     tags: ['v*']
+  # Both build every asset as workflow artifacts; only a tag push publishes a release.
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/release.yml
+      - desktop/packaging/**
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
-  linux:
+  server-linux:
+    name: Server (Linux)
     # Build against an older glibc so the asset also runs on Debian bookworm.
     runs-on: ubuntu-22.04
     env:
@@ -27,8 +34,80 @@ jobs:
           rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target "$RUST_TARGET"
           cargo build --release --locked -p parley --target "$RUST_TARGET"
 
+      - name: Package the server
+        run: tar -czf "parley-$RUST_TARGET.tar.gz" -C "target/$RUST_TARGET/release" parley
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: parley-x86_64-unknown-linux-gnu
+          path: parley-x86_64-unknown-linux-gnu.tar.gz
+          if-no-files-found: error
+
+  desktop-linux:
+    name: Desktop (Linux)
+    # The same glibc floor as the server asset.
+    runs-on: ubuntu-22.04
+    defaults:
+      run:
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        with:
+          persist-credentials: false
+
+      - name: Install GPUI and whisper.cpp build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            cmake clang libclang-dev libfontconfig-dev libfreetype-dev libvulkan-dev \
+            libwayland-dev libx11-xcb-dev libxcb1-dev libxkbcommon-dev libxkbcommon-x11-dev
+
+      - name: Set up Rust
+        # Installs the toolchain pinned in desktop/rust-toolchain.toml.
+        run: rustup toolchain install
+
+      - name: Build the desktop app
+        run: cargo build --release --locked
+
+      - name: Check the glibc requirement
+        run: |
+          newest=$(objdump -T target/release/parley-desktop | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -1)
+          echo "Needs $newest"
+          if [ "$(printf '%s\n' GLIBC_2.35 "$newest" | sort -V | tail -1)" != GLIBC_2.35 ]; then
+            echo "The binary needs $newest; the release supports glibc 2.35 and newer." >&2
+            exit 1
+          fi
+
+      - name: List the shared libraries the app loads
+        run: readelf -d target/release/parley-desktop | grep NEEDED
+
+      - name: Package the tarball and AppImage
+        run: |
+          tar -czf ../parley-desktop-x86_64-unknown-linux-gnu.tar.gz -C target/release parley-desktop
+          packaging/linux/appimage.sh target/release/parley-desktop ../parley-desktop-x86_64.AppImage
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: parley-desktop-x86_64-unknown-linux-gnu
+          path: |
+            parley-desktop-x86_64-unknown-linux-gnu.tar.gz
+            parley-desktop-x86_64.AppImage
+          if-no-files-found: error
+
+  publish:
+    name: Publish the release
+    needs: [server-linux, desktop-linux]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        with:
+          persist-credentials: false
+
       - name: Check the tag matches the version
-        # The dashboard's update check compares this version with the latest release tag.
+        # The update check in both apps compares this version with the latest release tag.
         run: |
           version=$(cargo pkgid -p parley | sed 's/.*[#@]//')
           if [ "$GITHUB_REF_NAME" != "v$version" ]; then
@@ -36,18 +115,18 @@ jobs:
             exit 1
           fi
 
-      - name: Package the release
-        run: |
-          mkdir -p release
-          install -m 755 "target/$RUST_TARGET/release/parley" release/parley
-          tar -czf "parley-$RUST_TARGET.tar.gz" -C release parley
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: assets
+          merge-multiple: true
 
-      - name: Publish the release asset
+      - name: Publish the release assets
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          (cd assets && sha256sum -- * > SHA256SUMS)
           args=(--verify-tag --generate-notes)
           if [[ "$GITHUB_REF_NAME" == v3.0.0 ]]; then
             args+=(--notes 'If you skipped `v2.1.0`, run `scripts/update.sh --rebuild` once after updating so the Rust rebuild steps run.')
           fi
-          gh release create "$GITHUB_REF_NAME" "parley-$RUST_TARGET.tar.gz" "${args[@]}"
+          gh release create "$GITHUB_REF_NAME" assets/* "${args[@]}"

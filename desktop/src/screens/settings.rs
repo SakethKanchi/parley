@@ -7,7 +7,7 @@ mod notes;
 mod tests;
 mod transcription;
 
-use std::{future::Future, path::PathBuf, time::Duration};
+use std::{future::Future, time::Duration};
 
 use gpui::{
     Context, Div, Entity, EventEmitter, IntoElement, Render, Role, SharedString, Task, Window, div,
@@ -118,7 +118,7 @@ pub struct Settings {
     auto_join: Option<bool>,
     updates: Option<UpdateForm>,
     commands: Option<Result<Vec<store::commands::CustomCommand>, String>>,
-    autostart_dir: Option<PathBuf>,
+    autostart: Option<autostart::Location>,
     autostart_enabled: Option<bool>,
     _autostart_load: Option<Task<()>>,
     _poll: Task<()>,
@@ -157,7 +157,7 @@ impl Settings {
             auto_join: None,
             updates: None,
             commands: None,
-            autostart_dir: autostart::autostart_dir(),
+            autostart: autostart::location(),
             autostart_enabled: None,
             _autostart_load: None,
             _poll: poll,

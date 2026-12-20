@@ -1,7 +1,7 @@
 use gpui::{Context, Div, div, prelude::*};
 use gpui_component::{Disableable, switch::Switch};
 
-use crate::background::{autostart, launcher};
+use crate::background::{autostart, launch_path};
 
 use super::{Section, Settings, forms::*};
 
@@ -10,13 +10,13 @@ impl Settings {
         if self.busy == Some(Section::App) {
             return;
         }
-        let Some(dir) = self.autostart_dir.clone() else {
+        let Some(location) = self.autostart.clone() else {
             return;
         };
         self.autostart_enabled = None;
         let read = cx
             .background_executor()
-            .spawn(async move { autostart::is_enabled(&dir) });
+            .spawn(async move { autostart::is_enabled(&location) });
         self._autostart_load = Some(cx.spawn(async move |view, cx| {
             let enabled = read.await;
             let _ = view.update(cx, |view, cx| {
@@ -27,7 +27,7 @@ impl Settings {
     }
 
     pub(super) fn app_view(&self, cx: &mut Context<Self>) -> Div {
-        let available = self.autostart_dir.is_some();
+        let available = self.autostart.is_some();
         panel().child(
             stack()
                 .child(
@@ -58,18 +58,15 @@ impl Settings {
     }
 
     fn save_autostart(&mut self, enabled: bool, cx: &mut Context<Self>) {
-        let Some(dir) = self.autostart_dir.clone() else {
+        let Some(location) = self.autostart.clone() else {
             return;
         };
         self.run(
             cx,
             async move {
                 tokio::task::spawn_blocking(move || {
-                    let exe = launcher::launch_path(
-                        std::env::var_os("APPIMAGE"),
-                        std::env::current_exe(),
-                    )?;
-                    autostart::set_enabled(&dir, &exe, enabled)
+                    let exe = launch_path(std::env::var_os("APPIMAGE"), std::env::current_exe())?;
+                    autostart::set_enabled(&location, &exe, enabled)
                 })
                 .await
                 .map_err(|error| error.to_string())?

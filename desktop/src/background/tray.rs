@@ -4,28 +4,34 @@ use std::{
         Arc,
         atomic::{AtomicU8, Ordering},
     },
-    time::Duration,
 };
 
 use gpui::{DevicePixels, SvgRenderer, SvgSize, size};
-use ksni::{
-    Icon, OfflineReason, ToolTip, Tray, TrayMethods,
-    menu::{MenuItem, StandardItem},
-};
-use tokio::{sync::mpsc::UnboundedSender, time};
-use web_api::{BotControl, LiveMeeting};
+use web_api::LiveMeeting;
 
 use crate::Icons;
+
+#[cfg(target_os = "linux")]
+mod linux;
+#[cfg(target_os = "linux")]
+pub use linux::run;
+
+#[cfg(windows)]
+mod windows;
+#[cfg(windows)]
+pub use windows::start;
 
 pub enum Request {
     Open,
     Quit,
 }
 
+/// Whether a tray icon is showing, so closing the window can keep Parley running.
 #[derive(Default)]
 pub struct Availability(AtomicU8);
 
 impl Availability {
+    #[cfg(target_os = "linux")]
     const PENDING: u8 = 0;
     const ONLINE: u8 = 1;
     const OFFLINE: u8 = 2;
@@ -33,140 +39,24 @@ impl Availability {
     pub fn is_online(&self) -> bool {
         self.0.load(Ordering::Relaxed) == Self::ONLINE
     }
-}
 
-struct ParleyTray {
-    requests: UnboundedSender<Request>,
-    availability: Arc<Availability>,
-    pixmaps: Vec<Icon>,
-    status: Cow<'static, str>,
-}
-
-impl Tray for ParleyTray {
-    fn id(&self) -> String {
-        "parley-desktop".into()
+    fn set_online(&self) {
+        self.0.store(Self::ONLINE, Ordering::Relaxed);
     }
 
-    fn title(&self) -> String {
-        "Parley".into()
+    fn set_offline(&self) {
+        self.0.store(Self::OFFLINE, Ordering::Relaxed);
     }
 
-    // Use only the embedded mark: KDE also ships an icon named "parley".
-    fn icon_pixmap(&self) -> Vec<Icon> {
-        self.pixmaps.clone()
+    #[cfg(target_os = "linux")]
+    fn set_online_if_pending(&self) {
+        let _ = self.0.compare_exchange(
+            Self::PENDING,
+            Self::ONLINE,
+            Ordering::Relaxed,
+            Ordering::Relaxed,
+        );
     }
-
-    fn tool_tip(&self) -> ToolTip {
-        let mut description = String::with_capacity(self.status.len());
-        for ch in self.status.chars() {
-            match ch {
-                '&' => description.push_str("&amp;"),
-                '<' => description.push_str("&lt;"),
-                '>' => description.push_str("&gt;"),
-                _ => description.push(ch),
-            }
-        }
-        ToolTip {
-            title: self.title(),
-            description,
-            ..Default::default()
-        }
-    }
-
-    fn activate(&mut self, _x: i32, _y: i32) {
-        let _ = self.requests.send(Request::Open);
-    }
-
-    fn menu(&self) -> Vec<MenuItem<Self>> {
-        vec![
-            StandardItem {
-                label: "Open Parley".into(),
-                activate: Box::new(|tray: &mut Self| {
-                    let _ = tray.requests.send(Request::Open);
-                }),
-                ..Default::default()
-            }
-            .into(),
-            StandardItem {
-                label: self.status.replace('_', "__"),
-                enabled: false,
-                ..Default::default()
-            }
-            .into(),
-            MenuItem::Separator,
-            StandardItem {
-                label: "Quit Parley".into(),
-                activate: Box::new(|tray: &mut Self| {
-                    let _ = tray.requests.send(Request::Quit);
-                }),
-                ..Default::default()
-            }
-            .into(),
-        ]
-    }
-
-    fn watcher_online(&self) {
-        self.availability
-            .0
-            .store(Availability::ONLINE, Ordering::Relaxed);
-    }
-
-    fn watcher_offline(&self, _reason: OfflineReason) -> bool {
-        self.availability
-            .0
-            .store(Availability::OFFLINE, Ordering::Relaxed);
-        true
-    }
-}
-
-pub async fn run(
-    requests: UnboundedSender<Request>,
-    availability: Arc<Availability>,
-    bot: Option<Arc<dyn BotControl>>,
-) -> anyhow::Result<()> {
-    let mut status = Cow::Borrowed("Idle");
-    let handle = ParleyTray {
-        requests,
-        availability: availability.clone(),
-        pixmaps: raster_icons()?,
-        status: status.clone(),
-    }
-    .spawn()
-    .await?;
-    // ksni only calls watcher_online on re-registration; a callback can race startup.
-    let _ = availability.0.compare_exchange(
-        Availability::PENDING,
-        Availability::ONLINE,
-        Ordering::Relaxed,
-        Ordering::Relaxed,
-    );
-
-    let mut refresh = time::interval(Duration::from_secs(3));
-    refresh.set_missed_tick_behavior(time::MissedTickBehavior::Skip);
-    loop {
-        refresh.tick().await;
-        if handle.is_closed() {
-            break;
-        }
-        let meetings = bot
-            .as_ref()
-            .map_or_else(Vec::new, |bot| bot.live_meetings());
-        let next = status_text(&meetings);
-        if next != status {
-            status = next;
-            if handle
-                .update(|tray| tray.status = status.clone())
-                .await
-                .is_none()
-            {
-                break;
-            }
-        }
-    }
-    availability
-        .0
-        .store(Availability::OFFLINE, Ordering::Relaxed);
-    Ok(())
 }
 
 fn status_text(meetings: &[LiveMeeting]) -> Cow<'static, str> {
@@ -183,32 +73,20 @@ fn status_text(meetings: &[LiveMeeting]) -> Cow<'static, str> {
     }
 }
 
-fn raster_icons() -> anyhow::Result<Vec<Icon>> {
+/// The Parley mark as square BGRA pixels, the order GPUI renders.
+fn icon_bgra(px: i32) -> anyhow::Result<Vec<[u8; 4]>> {
     let renderer = SvgRenderer::new(Arc::new(Icons));
     let svg = renderer.parse_svg(include_bytes!("../../../crates/web-api/assets/icon.svg"))?;
-    [22, 32, 48]
-        .into_iter()
-        .map(|px| {
-            let image = renderer.render_parsed(
-                &svg,
-                SvgSize::ExactSize(size(DevicePixels(px), DevicePixels(px))),
-            )?;
-            // GPUI returns BGRA, while StatusNotifierItem expects ARGB in network byte order.
-            let data = image
-                .as_bytes(0)
-                .expect("an SVG raster has one frame")
-                .as_chunks::<4>()
-                .0
-                .iter()
-                .flat_map(|&[b, g, r, a]| [a, r, g, b])
-                .collect();
-            Ok(Icon {
-                width: px,
-                height: px,
-                data,
-            })
-        })
-        .collect()
+    let image = renderer.render_parsed(
+        &svg,
+        SvgSize::ExactSize(size(DevicePixels(px), DevicePixels(px))),
+    )?;
+    Ok(image
+        .as_bytes(0)
+        .expect("an SVG raster has one frame")
+        .as_chunks::<4>()
+        .0
+        .to_vec())
 }
 
 #[cfg(test)]

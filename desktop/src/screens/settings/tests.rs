@@ -3,12 +3,16 @@ use gpui_component::Root;
 use serde_json::json;
 use store::config::GuildConfig;
 
+#[cfg(target_os = "linux")]
+use super::Section;
 use super::{
-    Section, Settings,
+    Settings,
     notes::NotesValues,
     transcription::{progress_percent, speech_patch},
 };
-use crate::{AppData, Screen, screens::test_support::TempDir, theme};
+#[cfg(target_os = "linux")]
+use crate::screens::test_support::TempDir;
+use crate::{AppData, Screen, theme};
 
 pub(super) fn open_settings(
     cx: &mut TestAppContext,
@@ -28,6 +32,7 @@ pub(super) fn open_settings(
     )
 }
 
+#[cfg(target_os = "linux")]
 #[gpui::test]
 async fn login_switch_uses_the_autostart_file_and_keeps_its_value_on_error(
     cx: &mut TestAppContext,
@@ -40,7 +45,7 @@ async fn login_switch_uses_the_autostart_file_and_keeps_its_value_on_error(
     let (mut window, settings) = open_settings(cx, temp.app_data());
     window.update(|_, cx| {
         settings.update(cx, |view, cx| {
-            view.autostart_dir = Some(dir.clone());
+            view.autostart = Some(dir.clone());
             view.show(Section::App, cx);
         });
     });

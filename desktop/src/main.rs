@@ -1,3 +1,6 @@
+// A GUI app on Windows: no console window opens beside it.
+#![cfg_attr(windows, windows_subsystem = "windows")]
+
 use std::{
     env, fs, io,
     path::{Path, PathBuf},
@@ -13,10 +16,12 @@ use gpui::{
 use gpui_component::Root;
 use gpui_platform::application;
 use parley::{Runtime, RuntimeConfig};
+#[cfg(target_os = "linux")]
+use parley_desktop::background::{launch_path, launcher};
 use parley_desktop::{
     AppData, AppShell, Icons,
     background::{
-        instance, launcher,
+        instance,
         tray::{self, Availability, Request},
     },
     bind_keys, initial_screen,
@@ -32,9 +37,10 @@ fn main() -> anyhow::Result<()> {
     }
     let background = env::args_os().skip(1).any(|arg| arg == "--background");
     fs::create_dir_all(&data_dir)?;
+    #[cfg(target_os = "linux")]
     if let (Some(home), Ok(exe)) = (
         launcher::data_home(),
-        launcher::launch_path(env::var_os("APPIMAGE"), env::current_exe()),
+        launch_path(env::var_os("APPIMAGE"), env::current_exe()),
     ) && let Err(error) = launcher::install(&home, &exe)
     {
         eprintln!("Could not add Parley to the app menu: {error}");
@@ -77,6 +83,7 @@ fn main() -> anyhow::Result<()> {
         }
     };
     let availability = Arc::new(Availability::default());
+    #[cfg(target_os = "linux")]
     data.spawn({
         let requests = requests.clone();
         let availability = availability.clone();
@@ -124,6 +131,15 @@ fn main() -> anyhow::Result<()> {
             }
             theme::install_components(cx);
             bind_keys(cx);
+            #[cfg(windows)]
+            if let Err(error) = tray::start(
+                cx,
+                requests.clone(),
+                availability.clone(),
+                data.state.bot.clone(),
+            ) {
+                eprintln!("Could not start the Parley tray: {error}");
+            }
             if keychain_unavailable {
                 cx.set_global(KeychainUnavailable);
             }
@@ -324,7 +340,9 @@ fn data_dir() -> io::Result<PathBuf> {
     if let Some(path) = env::var_os("PARLEY_DATA_DIR").filter(|path| !path.is_empty()) {
         return Ok(path.into());
     }
-    dirs::data_dir()
+    // The local folder on Windows keeps Whisper models out of the roaming profile; it is
+    // the same folder as `data_dir` on Linux.
+    dirs::data_local_dir()
         .map(|path| path.join("parley"))
         .ok_or_else(|| {
             io::Error::new(

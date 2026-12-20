@@ -110,67 +110,75 @@ fn main() -> anyhow::Result<()> {
     let runtime = Arc::new(Mutex::new(Some(runtime)));
     let handle = tokio.handle().clone();
 
-    application()
+    let app = application()
         .with_assets(Icons)
-        .with_quit_mode(QuitMode::Explicit)
-        .run(move |cx: &mut App| {
-            cx.on_app_quit(move |_| {
-                drop(instance.take());
-                // GPUI waits only briefly for quit futures, so stop the runtime here, before
-                // the window goes away. The GPUI thread is not a Tokio thread, so this may block.
-                if let Some(runtime) = runtime.lock().unwrap().take() {
-                    handle.block_on(runtime.shutdown());
+        .with_quit_mode(QuitMode::Explicit);
+    // Clicking the Dock icon or opening the app again while it runs.
+    #[cfg(target_os = "macos")]
+    app.on_reopen({
+        let requests = requests.clone();
+        move |_| {
+            let _ = requests.send(Request::Open);
+        }
+    });
+    app.run(move |cx: &mut App| {
+        cx.on_app_quit(move |_| {
+            drop(instance.take());
+            // GPUI waits only briefly for quit futures, so stop the runtime here, before
+            // the window goes away. The GPUI thread is not a Tokio thread, so this may block.
+            if let Some(runtime) = runtime.lock().unwrap().take() {
+                handle.block_on(runtime.shutdown());
+            }
+            async {}
+        })
+        .detach();
+        if let Err(error) = theme::load_fonts(cx) {
+            eprintln!("Could not load Parley's embedded fonts: {error}");
+            cx.quit();
+            return;
+        }
+        theme::install_components(cx);
+        bind_keys(cx);
+        #[cfg(target_os = "macos")]
+        mac::install_menus(cx, requests.clone(), availability.clone());
+        #[cfg(any(windows, target_os = "macos"))]
+        if let Err(error) = tray::start(
+            cx,
+            requests.clone(),
+            availability.clone(),
+            data.state.bot.clone(),
+        ) {
+            eprintln!("Could not start the Parley tray: {error}");
+        }
+        if keychain_unavailable {
+            cx.set_global(KeychainUnavailable);
+        }
+        cx.spawn(async move |cx| {
+            while let Some(request) = pending.recv().await {
+                let quitting = matches!(request, Request::Quit);
+                if quitting && !is_busy(&data, cx).await {
+                    cx.update(|cx| cx.quit());
+                    break;
                 }
-                async {}
-            })
-            .detach();
-            if let Err(error) = theme::load_fonts(cx) {
-                eprintln!("Could not load Parley's embedded fonts: {error}");
-                cx.quit();
-                return;
-            }
-            theme::install_components(cx);
-            bind_keys(cx);
-            #[cfg(any(windows, target_os = "macos"))]
-            if let Err(error) = tray::start(
-                cx,
-                requests.clone(),
-                availability.clone(),
-                data.state.bot.clone(),
-            ) {
-                eprintln!("Could not start the Parley tray: {error}");
-            }
-            if keychain_unavailable {
-                cx.set_global(KeychainUnavailable);
-            }
-            cx.spawn(async move |cx| {
-                while let Some(request) = pending.recv().await {
-                    let quitting = matches!(request, Request::Quit);
-                    if quitting && !is_busy(&data, cx).await {
-                        cx.update(|cx| cx.quit());
-                        break;
+                match open_main_window(cx, &data, &availability, &requests).await {
+                    Ok(window) if quitting => {
+                        let _ = cx.update(|cx| {
+                            window.update(cx, |_, window, cx| confirm_close_while_busy(window, cx))
+                        });
                     }
-                    match open_main_window(cx, &data, &availability, &requests).await {
-                        Ok(window) if quitting => {
-                            let _ = cx.update(|cx| {
-                                window.update(cx, |_, window, cx| {
-                                    confirm_close_while_busy(window, cx)
-                                })
-                            });
-                        }
-                        Ok(_) => {}
-                        Err(error) => {
-                            eprintln!("Could not open Parley: {error}");
-                            if !quitting && !availability.is_online() {
-                                cx.update(|cx| cx.quit());
-                                break;
-                            }
+                    Ok(_) => {}
+                    Err(error) => {
+                        eprintln!("Could not open Parley: {error}");
+                        if !quitting && !availability.is_online() {
+                            cx.update(|cx| cx.quit());
+                            break;
                         }
                     }
                 }
-            })
-            .detach();
-        });
+            }
+        })
+        .detach();
+    });
     // A local transcription on a blocking thread must not keep the process (and its data-dir
     // lock) alive after quitting; the next start marks that meeting for retry.
     tokio.shutdown_timeout(Duration::from_secs(1));
@@ -241,6 +249,57 @@ fn on_main_window_close(tray_online: bool, requests: &UnboundedSender<Request>) 
         let _ = requests.send(Request::Quit);
     }
     tray_online
+}
+
+/// The macOS menu bar: the app menu and Window › Close, with their usual shortcuts.
+#[cfg(target_os = "macos")]
+mod mac {
+    use std::sync::Arc;
+
+    use gpui::{App, KeyBinding, Menu, MenuItem, actions};
+    use parley_desktop::background::tray::{Availability, Request};
+    use tokio::sync::mpsc::UnboundedSender;
+
+    actions!(parley, [Quit, Hide, HideOthers, ShowAll, CloseWindow]);
+
+    pub fn install_menus(
+        cx: &mut App,
+        requests: UnboundedSender<Request>,
+        availability: Arc<Availability>,
+    ) {
+        // Quit goes through the same busy check as the tray's Quit.
+        let quit_requests = requests.clone();
+        cx.on_action(move |_: &Quit, _| {
+            let _ = quit_requests.send(Request::Quit);
+        });
+        cx.on_action(|_: &Hide, cx| cx.hide());
+        cx.on_action(|_: &HideOthers, cx| cx.hide_other_apps());
+        cx.on_action(|_: &ShowAll, cx| cx.unhide_other_apps());
+        cx.on_action(move |_: &CloseWindow, cx| {
+            let Some(window) = cx.active_window() else {
+                return;
+            };
+            if super::on_main_window_close(availability.is_online(), &requests) {
+                let _ = window.update(cx, |_, window, _| window.remove_window());
+            }
+        });
+        cx.bind_keys([
+            KeyBinding::new("cmd-q", Quit, None),
+            KeyBinding::new("cmd-h", Hide, None),
+            KeyBinding::new("alt-cmd-h", HideOthers, None),
+            KeyBinding::new("cmd-w", CloseWindow, None),
+        ]);
+        cx.set_menus([
+            Menu::new("Parley").items([
+                MenuItem::action("Hide Parley", Hide),
+                MenuItem::action("Hide Others", HideOthers),
+                MenuItem::action("Show All", ShowAll),
+                MenuItem::separator(),
+                MenuItem::action("Quit Parley", Quit),
+            ]),
+            Menu::new("Window").items([MenuItem::action("Close Window", CloseWindow)]),
+        ]);
+    }
 }
 
 async fn is_busy(data: &AppData, cx: &AsyncApp) -> bool {

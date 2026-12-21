@@ -82,6 +82,7 @@ mod tests {
     use std::{
         fs,
         path::{Path, PathBuf},
+        sync::atomic::{AtomicUsize, Ordering},
         time::{SystemTime, UNIX_EPOCH},
     };
 
@@ -91,13 +92,16 @@ mod tests {
 
     impl TempDir {
         fn new() -> Self {
+            // macOS clocks tick in microseconds, so parallel tests can read the same time.
+            static NEXT: AtomicUsize = AtomicUsize::new(0);
             let nonce = SystemTime::now()
                 .duration_since(UNIX_EPOCH)
                 .unwrap()
                 .as_nanos();
             let path = std::env::temp_dir().join(format!(
-                "parley-launch-agent-test-{}-{nonce}",
-                std::process::id()
+                "parley-launch-agent-test-{}-{nonce}-{}",
+                std::process::id(),
+                NEXT.fetch_add(1, Ordering::Relaxed)
             ));
             fs::create_dir(&path).unwrap();
             Self(path)

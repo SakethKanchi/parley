@@ -169,30 +169,28 @@ impl Settings {
                             }),
                     )),
             )
-            .when(form.channels.is_empty(), |panel| {
-                panel.child(
-                    actions()
-                        .child(secondary("No voice channels are listed."))
-                        .child(
-                            ui::button("recording-connection", ui::Variant::Quiet)
-                                .label("Open Connection")
-                                .on_click(
-                                    cx.listener(|view, _, _, cx| {
+            .child(
+                actions()
+                    .when(form.channels.is_empty(), |row| {
+                        row.child(secondary("No voice channels are listed."))
+                            .child(
+                                ui::button("recording-connection", ui::Variant::Quiet)
+                                    .label("Open Connection")
+                                    .on_click(cx.listener(|view, _, _, cx| {
                                         view.show(Section::Connection, cx)
-                                    }),
-                                ),
-                        )
-                        .child(
-                            ui::button("refresh-recording-channels", ui::Variant::Quiet)
-                                .label("Reload channels")
-                                .disabled(busy)
-                                .on_click(cx.listener(|view, _, _, cx| {
-                                    view.recording = None;
-                                    cx.notify();
-                                })),
-                        ),
-                )
-            })
+                                    })),
+                            )
+                    })
+                    .child(
+                        ui::button("refresh-recording-channels", ui::Variant::Quiet)
+                            .label("Reload channels")
+                            .disabled(busy)
+                            .on_click(cx.listener(|view, _, _, cx| {
+                                view.recording = None;
+                                cx.notify();
+                            })),
+                    ),
+            )
             .child(
                 save_actions().child(
                     ui::button("save-recording", ui::Variant::Primary)

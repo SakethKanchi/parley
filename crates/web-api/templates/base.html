@@ -137,11 +137,13 @@
   }
   wide.addEventListener('change', syncMenu);
   syncMenu();
-  // Keep the current tab or filter in view inside its scrolling row.
+  // Bring the current tab or filter into view once, so a polling panel never undoes a manual scroll.
+  const centered = new WeakSet();
   function centerCurrent() {
     for (const row of document.querySelectorAll('.scroll-x')) {
       const current = row.querySelector('[aria-current]');
-      if (current && row.scrollWidth > row.clientWidth) {
+      if (current && !centered.has(current) && row.scrollWidth > row.clientWidth) {
+        centered.add(current);
         row.scrollLeft = current.offsetLeft - row.offsetLeft - (row.clientWidth - current.offsetWidth) / 2;
       }
     }

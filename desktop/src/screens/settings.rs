@@ -22,7 +22,7 @@ use crate::{AppData, background::autostart, icons::icon, theme, ui};
 
 use self::{
     connection::{ConnectionForm, KeyEditor},
-    guild::{DeliveryForm, UpdateForm},
+    guild::{DeliveryForm, RecordingForm, UpdateForm},
     notes::NotesForm,
     transcription::SpeechForm,
 };
@@ -152,7 +152,7 @@ pub struct Settings {
     note_prompt: Option<Entity<TextareaState>>,
     speech: Option<SpeechForm>,
     delivery: Option<DeliveryForm>,
-    auto_join: Option<bool>,
+    recording: Option<RecordingForm>,
     updates: Option<UpdateForm>,
     commands: Option<Result<Vec<store::commands::CustomCommand>, String>>,
     autostart: Option<autostart::Location>,
@@ -192,7 +192,7 @@ impl Settings {
             note_prompt: None,
             speech: None,
             delivery: None,
-            auto_join: None,
+            recording: None,
             updates: None,
             commands: None,
             autostart: autostart::location(),
@@ -253,6 +253,7 @@ impl Settings {
             self.section = section;
             self.key_editor = None;
             self.connection = None;
+            self.recording = None;
             match section {
                 Section::Commands => self.load_commands(cx),
                 Section::App => self.load_autostart(cx),

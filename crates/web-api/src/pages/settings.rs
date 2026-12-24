@@ -138,6 +138,8 @@ struct View {
     ollama_pull: Option<crate::ollama_pull::Pull>,
     config_error: bool,
     channels: Vec<Channel>,
+    /// Voice channels, each with whether auto-join skips it.
+    voice_channels: Vec<(Channel, bool)>,
     feedback: Feedback,
 }
 
@@ -151,6 +153,7 @@ impl View {
         let mut cfg = None;
         let mut config_error = false;
         let mut channels = Vec::new();
+        let mut voice_channels = Vec::new();
         let update_status = state.updates.status();
         let mut commands = Vec::new();
         if section == Section::Commands
@@ -171,6 +174,9 @@ impl View {
                 Ok(config) => {
                     if section == Section::Delivery {
                         channels = system::guild_text_channels(state, &guild.id);
+                    }
+                    if section == Section::Recording {
+                        voice_channels = system::auto_join_channels(state, &config);
                     }
                     cfg = Some(config);
                 }
@@ -214,6 +220,7 @@ impl View {
             ollama_pull,
             config_error,
             channels,
+            voice_channels,
             feedback,
         })
     }
@@ -1087,6 +1094,12 @@ fn guild_patch(
                 "autoJoin".into(),
                 (field("autoJoin").as_deref() == Some("on")).into(),
             );
+            let mut skipped = form
+                .keys()
+                .filter_map(|name| name.strip_prefix("skip-"))
+                .collect::<Vec<_>>();
+            skipped.sort_unstable();
+            patch.insert("autoJoinExcludedChannels".into(), skipped.into());
         }
         _ => return Err(Error::bad("Unknown settings action.")),
     }

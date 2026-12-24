@@ -3,10 +3,8 @@ use gpui_component::Root;
 use serde_json::json;
 use store::config::GuildConfig;
 
-#[cfg(target_os = "linux")]
-use super::Section;
 use super::{
-    Settings,
+    Section, Settings,
     notes::NotesValues,
     transcription::{progress_percent, speech_patch},
 };
@@ -43,6 +41,33 @@ async fn selecting_app_in_the_section_list_shows_app_controls(cx: &mut TestAppCo
     visual.simulate_click(app.center(), Default::default());
     visual.update(|window, cx| window.draw(cx).clear(cx));
     assert!(visual.debug_bounds("app-autostart").is_some());
+}
+
+#[gpui::test]
+async fn unchecking_a_skipped_channel_saves_the_rest(cx: &mut TestAppContext) {
+    let temp = TempDir::new();
+    let mut data = temp.app_data();
+    data.guild_id = Some("guild".into());
+    let store = data.state.store.clone();
+    let patch = json!({"autoJoinExcludedChannels": ["11", "12"]});
+    store::config::set_guild_config(&store, "guild", patch.as_object().unwrap()).unwrap();
+    let (mut visual, settings) = open_settings(cx, data);
+    cx.condition(&settings, |view, _| view.config.is_some())
+        .await;
+    visual.update(|_, cx| settings.update(cx, |view, cx| view.show(Section::Recording, cx)));
+    for selector in ["skip-11", "save-recording"] {
+        visual.update(|window, cx| window.draw(cx).clear(cx));
+        let control = visual.debug_bounds(selector).expect("recording control");
+        visual.simulate_click(control.center(), Default::default());
+    }
+    cx.condition(
+        &settings,
+        |view, _| matches!(&view.config, Some(Ok(config)) if config.auto_join_excluded_channels == ["12"]),
+    )
+    .await;
+    let saved = store::config::get_guild_config(&store, "guild").unwrap();
+    assert_eq!(saved.auto_join_excluded_channels, ["12"]);
+    assert_eq!(saved.auto_join, Some(true));
 }
 
 #[cfg(target_os = "linux")]

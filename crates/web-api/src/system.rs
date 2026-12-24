@@ -55,6 +55,33 @@ pub fn guild_text_channels(state: &AppState, guild: &str) -> Vec<Channel> {
         .map_or_else(Vec::new, |bot| bot.text_channels(guild))
 }
 
+/// The server's voice channels, each with whether auto-join skips it. Skipped channels that the
+/// bot cannot list stay in the result, so saving the form never drops them.
+pub fn auto_join_channels(state: &AppState, config: &GuildConfig) -> Vec<(Channel, bool)> {
+    let excluded = &config.auto_join_excluded_channels;
+    let mut channels = state
+        .bot
+        .as_ref()
+        .map_or_else(Vec::new, |bot| bot.voice_channels(&config.guild_id));
+    channels.sort_unstable_by(|a, b| (&a.name, &a.id).cmp(&(&b.name, &b.id)));
+    let unlisted = excluded
+        .iter()
+        .filter(|id| !channels.iter().any(|channel| channel.id == **id))
+        .map(|id| Channel {
+            id: id.clone(),
+            name: format!("Channel {id} (not listed)"),
+        })
+        .collect::<Vec<_>>();
+    channels
+        .into_iter()
+        .chain(unlisted)
+        .map(|channel| {
+            let skipped = excluded.contains(&channel.id);
+            (channel, skipped)
+        })
+        .collect()
+}
+
 pub async fn read_guild_config(state: &AppState, guild: String) -> Result<GuildConfig> {
     state.db(move |db| Ok(get_guild_config(db, &guild)?)).await
 }

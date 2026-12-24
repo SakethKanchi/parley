@@ -5,6 +5,22 @@
   <form {{ controls::form("recording-settings", "recording", "recording") }} class="group">
     <input type="hidden" name="guild" value="{{ config.guild_id }}">
     {{ controls::toggle_row("autoJoin", "Auto-join voice", "Start recording when two or more people are in a voice channel.", config.auto_join == Some(true)) }}
+    <fieldset class="mt-3 border-b border-border pb-3" aria-describedby="skip-channels-hint">
+      <legend class="font-medium">Channels to skip</legend>
+      <p id="skip-channels-hint" class="mt-0.5 text-muted">Parley never auto-joins the channels you check. <code>/join</code> still works there.</p>
+      {% if view.voice_channels.is_empty() %}
+      <p class="mt-2 text-muted">No voice channels are listed. <a class="text-accent underline" href="/settings?section=connection">Open Connection</a> to check the bot.</p>
+      {% else %}
+      <div class="mt-3 grid gap-x-6 sm:grid-cols-2">
+        {% for (channel, skipped) in view.voice_channels %}
+        <label class="flex min-w-0 cursor-pointer items-center gap-2 py-1.5">
+          <input type="checkbox" name="skip-{{ channel.id }}" class="size-4 shrink-0"{% if *skipped %} checked{% endif %}>
+          <span class="min-w-0 wrap-anywhere">{{ channel.name }}</span>
+        </label>
+        {% endfor %}
+      </div>
+      {% endif %}
+    </fieldset>
     {{ controls::save("Save recording") }}
   </form>
 </section>

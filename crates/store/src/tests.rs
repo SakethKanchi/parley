@@ -566,6 +566,7 @@ fn guild_defaults_patch_aggregation_and_timeline() {
     for patch in [
         json!({"guildId":"different", "summarizerProvider":"ollama", "whisperModel":"medium", "notesChannelId":"123"}),
         json!({"language":"es", "summaryLanguage":"de", "useThread":false, "autoJoin":false, "summaryPrompt":"Write notes.", "sttProvider":"openai", "sttModel":"whisper-1"}),
+        json!({"autoJoinExcludedChannels":["11", "12"]}),
         json!({"notesChannelId":null}),
     ] {
         assert_eq!(
@@ -584,6 +585,7 @@ fn guild_defaults_patch_aggregation_and_timeline() {
         ("sttProvider", json!("openai")),
         ("sttModel", json!("whisper-1")),
         ("summaryPrompt", json!("Write notes.")),
+        ("autoJoinExcludedChannels", json!(["11", "12"])),
     ] {
         assert_eq!(config[key], expected);
     }

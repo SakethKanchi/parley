@@ -186,6 +186,19 @@ impl BotControl for DemoBot {
             .map(|(id, name)| Channel { id, name })
             .collect()
     }
+    fn voice_channels(&self, _: &str) -> Vec<Channel> {
+        [
+            ("901", "standup"),
+            ("902", "playtest"),
+            ("903", "afk"),
+            ("904", "music"),
+        ]
+        .map(|(id, name)| Channel {
+            id: id.into(),
+            name: name.into(),
+        })
+        .into()
+    }
     fn text_channels(&self, _: &str) -> Vec<Channel> {
         Vec::new()
     }

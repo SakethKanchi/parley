@@ -1198,7 +1198,7 @@
       "type": "table",
       "name": "guild_config",
       "tbl_name": "guild_config",
-      "sql": "CREATE TABLE guild_config (\n  guild_id TEXT PRIMARY KEY,\n  summarizer_provider TEXT, summarizer_model TEXT,\n  summarizer_fallback_provider TEXT, summarizer_fallback_model TEXT,\n  stt_provider TEXT, stt_model TEXT,\n  whisper_model TEXT, notes_channel_id TEXT,\n  use_thread INTEGER, auto_join INTEGER, language TEXT, summary_language TEXT,\n  summary_prompt TEXT\n)"
+      "sql": "CREATE TABLE guild_config (\n  guild_id TEXT PRIMARY KEY,\n  summarizer_provider TEXT, summarizer_model TEXT,\n  summarizer_fallback_provider TEXT, summarizer_fallback_model TEXT,\n  stt_provider TEXT, stt_model TEXT,\n  whisper_model TEXT, notes_channel_id TEXT,\n  use_thread INTEGER, auto_join INTEGER, language TEXT, summary_language TEXT,\n  summary_prompt TEXT\n, auto_join_excluded_channels TEXT)"
     },
     {
       "type": "table",
@@ -1392,7 +1392,7 @@
       "type": "table",
       "name": "guild_config",
       "tbl_name": "guild_config",
-      "sql": "CREATE TABLE guild_config (\n      guild_id TEXT PRIMARY KEY,\n      summarizer_provider TEXT, summarizer_model TEXT,\n      whisper_model TEXT, notes_channel_id TEXT,\n      use_thread INTEGER, auto_join INTEGER, language TEXT\n    , summary_language TEXT, summary_prompt TEXT, stt_provider TEXT, stt_model TEXT, summarizer_fallback_provider TEXT, summarizer_fallback_model TEXT)"
+      "sql": "CREATE TABLE guild_config (\n      guild_id TEXT PRIMARY KEY,\n      summarizer_provider TEXT, summarizer_model TEXT,\n      whisper_model TEXT, notes_channel_id TEXT,\n      use_thread INTEGER, auto_join INTEGER, language TEXT\n    , summary_language TEXT, summary_prompt TEXT, stt_provider TEXT, stt_model TEXT, summarizer_fallback_provider TEXT, summarizer_fallback_model TEXT, auto_join_excluded_channels TEXT)"
     },
     {
       "type": "table",
@@ -1586,7 +1586,7 @@
       "type": "table",
       "name": "guild_config",
       "tbl_name": "guild_config",
-      "sql": "CREATE TABLE guild_config (\n      guild_id TEXT PRIMARY KEY,\n      summarizer_provider TEXT, summarizer_model TEXT,\n      whisper_model TEXT, notes_channel_id TEXT,\n      use_thread INTEGER, auto_join INTEGER, language TEXT\n    , summary_language TEXT, summary_prompt TEXT, stt_provider TEXT, stt_model TEXT, summarizer_fallback_provider TEXT, summarizer_fallback_model TEXT)"
+      "sql": "CREATE TABLE guild_config (\n      guild_id TEXT PRIMARY KEY,\n      summarizer_provider TEXT, summarizer_model TEXT,\n      whisper_model TEXT, notes_channel_id TEXT,\n      use_thread INTEGER, auto_join INTEGER, language TEXT\n    , summary_language TEXT, summary_prompt TEXT, stt_provider TEXT, stt_model TEXT, summarizer_fallback_provider TEXT, summarizer_fallback_model TEXT, auto_join_excluded_channels TEXT)"
     },
     {
       "type": "table",

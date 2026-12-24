@@ -1,6 +1,15 @@
 use std::collections::HashSet;
 
 use setup::javascript::js_trim;
+use store::config::GuildConfig;
+
+pub(crate) fn auto_join_allowed(cfg: &GuildConfig, channel: &str) -> bool {
+    cfg.auto_join.unwrap_or_default()
+        && !cfg
+            .auto_join_excluded_channels
+            .iter()
+            .any(|id| id == channel)
+}
 
 pub(crate) fn should_auto_join(human_count: usize, auto_join: bool, connected: bool) -> bool {
     auto_join && !connected && human_count > 1
@@ -31,6 +40,18 @@ mod tests {
     #[test]
     fn should_auto_join_true_when_more_than_one_human_and_auto_join_enabled_and_not_connected() {
         assert!(should_auto_join(2, true, false));
+    }
+
+    #[test]
+    fn auto_join_skips_only_the_excluded_channels() {
+        let mut cfg = GuildConfig {
+            auto_join_excluded_channels: vec!["20".into()],
+            ..GuildConfig::default()
+        };
+        assert!(!auto_join_allowed(&cfg, "20"));
+        assert!(auto_join_allowed(&cfg, "21"));
+        cfg.auto_join = Some(false);
+        assert!(!auto_join_allowed(&cfg, "21"));
     }
 
     #[test]

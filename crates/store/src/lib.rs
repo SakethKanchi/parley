@@ -108,6 +108,7 @@ impl Store {
                     ("stt_model", "TEXT"),
                     ("summarizer_fallback_provider", "TEXT"),
                     ("summarizer_fallback_model", "TEXT"),
+                    ("auto_join_excluded_channels", "TEXT"),
                 ][..],
             ),
             ("summaries", &[("timings_json", "TEXT")][..]),

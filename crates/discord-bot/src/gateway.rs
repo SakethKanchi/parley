@@ -27,7 +27,7 @@ use voice_capture::{CaptureEvent, JoinError, Recorder, Session, Track};
 use crate::{
     commands::{self, replies},
     controller::{BotConfig, Lifecycle, ReadConfig},
-    decisions::{counts_as_person, should_auto_join, should_auto_leave},
+    decisions::{auto_join_allowed, counts_as_person, should_auto_join, should_auto_leave},
     meetings::{Attendees, MeetingManager, MeetingSession, Room, Stopped},
 };
 
@@ -475,7 +475,7 @@ impl Bot {
             };
             let cfg = get_guild_config(&self.store, &guild.to_string())?;
             let connected = self.manager.is_active(room);
-            let auto_join = cfg.auto_join.unwrap_or_default();
+            let auto_join = auto_join_allowed(&cfg, &channel.to_string());
             if self.gateway.debug_voice {
                 tracing::info!(%guild, %channel, user = %new.user_id, ?old_channel, new_channel = ?new.channel_id, count, connected, auto_join, "[vSU]");
             }

@@ -206,7 +206,7 @@ impl Settings {
                                     .accessibility_label("Model catalog")
                                     .placeholder("Browse models")
                                     .disabled(busy)
-                                    .bg(rgb(theme::RAIL)),
+                                    .bg(rgb(theme::active().rail)),
                             )
                             .child(
                                 ui::button("notes-refresh-models", ui::Variant::Quiet)
@@ -274,7 +274,7 @@ impl Settings {
                             .aria_label("Summary prompt")
                             .h(px(156.))
                             .disabled(busy)
-                            .bg(rgb(theme::RAIL)),
+                            .bg(rgb(theme::active().rail)),
                     )
                     .child(
                         save_actions()

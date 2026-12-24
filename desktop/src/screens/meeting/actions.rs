@@ -1,16 +1,19 @@
 use std::{cell::RefCell, collections::BTreeSet, future::Future, path::PathBuf, rc::Rc};
 
-use gpui::{Context, IntoElement, Role, SharedString, Window, div, prelude::*, px, rgb};
+use gpui::{
+    App, Context, IntoElement, Role, SharedString, WeakEntity, Window, div, prelude::*, px, rgb,
+};
 use gpui_component::{
-    Disableable, Icon, WindowExt, checkbox::Checkbox, notification::Notification,
+    Disableable, Icon, WindowExt, checkbox::Checkbox, dialog::DialogEntrance,
+    notification::Notification,
 };
 use store::TodoPatch;
 use web_api::{AppState, ops};
 
-use crate::{theme, ui};
+use crate::{AppData, theme, ui};
 
 use super::{
-    Meeting, Navigate, Screen,
+    Meeting, MeetingChange, Navigate, Screen,
     model::{Detail, message},
     secondary,
 };
@@ -30,6 +33,85 @@ pub(super) struct Ask {
 }
 
 impl Meeting {
+    pub(crate) fn open_row_action(
+        data: AppData,
+        id: i64,
+        action: super::Id,
+        window: &mut Window,
+        cx: &mut App,
+        on_change: impl Fn(MeetingChange, &mut App) + 'static,
+    ) -> WeakEntity<Self> {
+        let handle = window.window_handle();
+        let view = cx.new(|cx| {
+            let mut view = Self::unloaded(data.clone(), id, cx);
+            view.list_changed = Some(Box::new(on_change));
+            view.window = Some(handle);
+            view
+        });
+        let pending = view.downgrade();
+        if action == super::Id::Export {
+            view.update(cx, |view, cx| view.export(cx));
+        } else {
+            let task = data.spawn(Detail::load(data.state.clone(), id, None));
+            window
+                .spawn(cx, async move |cx| {
+                    let result = task
+                        .await
+                        .map_err(anyhow::Error::from)
+                        .and_then(|result| result);
+                    let _ = cx.update(|window, cx| {
+                        view.update(cx, |view, cx| match result {
+                            Ok(Some(detail)) if detail.can_manage => {
+                                view.detail = Some(detail);
+                                view.run_action(action, window, cx);
+                            }
+                            Ok(_) => view.report_error(
+                                "This meeting is no longer available for that action.",
+                                cx,
+                            ),
+                            Err(error) => view.report_error(error.to_string(), cx),
+                        })
+                    });
+                })
+                .detach();
+        }
+        pending
+    }
+
+    fn report_error(&mut self, message: impl Into<SharedString>, cx: &mut Context<Self>) {
+        if self.list_changed.is_some() {
+            ui::notify(self.window, Notification::error(message), cx);
+        } else {
+            self.error = Some(message.into());
+        }
+        cx.notify();
+    }
+
+    pub(crate) fn action_available(&self, id: super::Id) -> bool {
+        self.work.is_none()
+            && self.detail.as_ref().is_some_and(|detail| match id {
+                super::Id::Export => true,
+                super::Id::Merge | super::Id::DeleteMeeting => detail.can_manage,
+                _ => false,
+            })
+    }
+
+    pub(crate) fn run_action(
+        &mut self,
+        id: super::Id,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.action_available(id) {
+            match id {
+                super::Id::Export => self.export(cx),
+                super::Id::Merge => self.confirm_merge(window, cx),
+                super::Id::DeleteMeeting => self.confirm_delete(window, cx),
+                _ => {}
+            }
+        }
+    }
+
     pub(super) fn header_actions(&self, detail: &Detail, cx: &Context<Self>) -> impl IntoElement {
         let busy = self.work.is_some();
         div()
@@ -42,8 +124,9 @@ impl Meeting {
             .flex_shrink_0()
             .child(
                 ui::button("meeting-export", ui::Variant::Quiet)
-                    .icon(Icon::empty().path("icons/download.svg"))
+                    .icon(Icon::empty().path(super::app_actions::entry(super::Id::Export).icon))
                     .label("Export")
+                    .tooltip(super::app_actions::entry(super::Id::Export).tip())
                     .accessibility_label("Export meeting as Markdown")
                     .loading(self.work == Some(Work::Export))
                     .disabled(busy)
@@ -54,8 +137,12 @@ impl Meeting {
                 actions
                     .child(
                         ui::button("meeting-merge", ui::Variant::Quiet)
-                            .icon(Icon::empty().path("icons/merge.svg"))
+                            .icon(
+                                Icon::empty()
+                                    .path(super::app_actions::entry(super::Id::Merge).icon),
+                            )
                             .label("Merge")
+                            .tooltip(super::app_actions::entry(super::Id::Merge).tip())
                             .disabled(busy)
                             .loading(self.work == Some(Work::Merge))
                             .debug_selector(|| "open-merge-meeting".into())
@@ -65,8 +152,12 @@ impl Meeting {
                     )
                     .child(
                         ui::button("meeting-delete", ui::Variant::quiet_danger(cx))
-                            .icon(Icon::empty().path("icons/trash.svg"))
+                            .icon(
+                                Icon::empty()
+                                    .path(super::app_actions::entry(super::Id::DeleteMeeting).icon),
+                            )
                             .label("Delete")
+                            .tooltip(super::app_actions::entry(super::Id::DeleteMeeting).label)
                             .disabled(busy)
                             .loading(self.work == Some(Work::Delete))
                             .debug_selector(|| "open-delete-meeting".into())
@@ -81,6 +172,7 @@ impl Meeting {
         self.run(
             Work::Retry,
             ops::start_retry(self.data.state.clone(), self.id),
+            None,
             cx,
         );
     }
@@ -89,6 +181,7 @@ impl Meeting {
         &mut self,
         work: Work,
         operation: impl Future<Output = ops::Result<()>> + Send + 'static,
+        change: Option<MeetingChange>,
         cx: &mut Context<Self>,
     ) {
         if self.work.is_some() {
@@ -97,7 +190,9 @@ impl Meeting {
         self.work = Some(work);
         self.error = None;
         let task = self.data.spawn(operation);
+        let keep_alive = self.list_changed.as_ref().map(|_| cx.entity());
         cx.spawn(async move |view, cx| {
+            let _keep_alive = keep_alive;
             let result = task
                 .await
                 .map_err(anyhow::Error::from)
@@ -112,13 +207,17 @@ impl Meeting {
                             _ => "Retry started.",
                         };
                         ui::notify(view.window, Notification::success(message), cx);
-                        if work == Work::Delete {
+                        if let Some(changed) = &view.list_changed {
+                            if let Some(change) = change {
+                                changed(change, cx);
+                            }
+                        } else if work == Work::Delete {
                             cx.emit(Navigate(Screen::Meetings));
                         } else {
                             view.reload(cx);
                         }
                     }
-                    Err(error) => view.error = Some(error.to_string().into()),
+                    Err(error) => view.report_error(error.to_string(), cx),
                 }
                 cx.notify();
             });
@@ -129,6 +228,12 @@ impl Meeting {
 
     fn confirm_delete(&self, window: &mut Window, cx: &mut Context<Self>) {
         let view = cx.weak_entity();
+        let keep_alive = self.list_changed.as_ref().map(|_| cx.entity());
+        let entrance = if keep_alive.is_some() {
+            DialogEntrance::None
+        } else {
+            DialogEntrance::SlideDown
+        };
         let title = self
             .detail
             .as_ref()
@@ -136,8 +241,10 @@ impl Meeting {
             .title
             .clone();
         window.open_dialog(cx, move |dialog, _, _| {
+            // The dialog owns the off-screen view until it closes.
+            let _ = &keep_alive;
             let view = view.clone();
-            dialog.title("Delete this meeting?")
+            dialog.title("Delete this meeting?").entrance(entrance)
                 .child(secondary(format!("Delete {title}, its transcript, notes, action items and saved audio. This cannot be undone.")))
                 .footer(div().flex().justify_end().gap(px(theme::SPACE_2))
                     .child(ui::button("cancel-meeting-delete", ui::Variant::Default).label("Cancel")
@@ -148,7 +255,7 @@ impl Meeting {
                             let _ = view.update(cx, |meeting, cx| {
                                 let state = meeting.data.state.clone();
                                 let id = meeting.id;
-                                meeting.run(Work::Delete, async move { ops::remove_dashboard_meeting(&state, id).await }, cx);
+                                meeting.run(Work::Delete, async move { ops::remove_dashboard_meeting(&state, id).await }, Some(MeetingChange::Deleted(id)), cx);
                             });
                             window.close_dialog(cx);
                         })))
@@ -156,19 +263,22 @@ impl Meeting {
     }
 
     fn confirm_merge(&self, window: &mut Window, cx: &mut Context<Self>) {
-        let links = self
-            .detail
-            .as_ref()
-            .expect("merge requires a meeting")
-            .links
-            .sources
-            .clone();
+        let detail = self.detail.as_ref().expect("merge requires a meeting");
+        let links = detail.links.sources.clone();
+        let title = format!("Merge into {}", detail.title);
         let selected = Rc::new(RefCell::new(BTreeSet::new()));
         let view = cx.weak_entity();
+        let keep_alive = self.list_changed.as_ref().map(|_| cx.entity());
+        let entrance = if keep_alive.is_some() {
+            DialogEntrance::None
+        } else {
+            DialogEntrance::SlideDown
+        };
         window.open_dialog(cx, move |dialog, _, _| {
+            let _ = &keep_alive;
             let cancel = ui::button("cancel-meeting-merge", ui::Variant::Default).label("Cancel")
                 .on_click(|_, window, cx| window.close_dialog(cx));
-            let dialog = dialog.title("Merge into this meeting");
+            let dialog = dialog.title(title.clone()).entrance(entrance);
             if links.is_empty() {
                 return dialog.child(secondary("There are no other finished meetings in this server to merge."))
                     .footer(div().flex().justify_end().child(cancel));
@@ -179,11 +289,11 @@ impl Meeting {
                     let selected = selected.clone();
                     let id = link.id;
                     Checkbox::new(("merge-meeting-source", id as u64))
-                        .w_full().py(px(theme::SPACE_2)).border_b_1().border_color(rgb(theme::RULE))
+                        .w_full().py(px(theme::SPACE_2)).border_b_1().border_color(rgb(theme::active().rule))
                         .accessibility_label(link.title.clone()).checked(checked.contains(&id))
                         .debug_selector(|| format!("merge-source-{id}"))
                         .child(div().min_w_0().flex().flex_col().child(link.title.clone())
-                            .when(link.date != link.title, |row| row.child(theme::META.style(div()).text_color(rgb(theme::MUTED)).child(link.date.clone()))))
+                            .when(link.date != link.title, |row| row.child(theme::META.style(div()).text_color(rgb(theme::active().muted)).child(link.date.clone()))))
                         .on_change(move |checked, window, _| {
                             if *checked { selected.borrow_mut().insert(id); } else { selected.borrow_mut().remove(&id); }
                             window.refresh();
@@ -195,10 +305,20 @@ impl Meeting {
                 ui::button("confirm-meeting-merge", ui::Variant::Danger).label("Merge selected meetings")
                     .disabled(checked.is_empty()).debug_selector(|| "confirm-merge-meeting".into())
                     .on_click(move |_, window, cx| {
-                        let sources = selected.borrow().iter().copied().map(Ok).collect();
                         let _ = view.update(cx, |meeting, cx| {
+                            let sources = selected.borrow();
+                            let target = meeting.id;
                             let state = meeting.data.state.clone();
-                            meeting.run(Work::Merge, ops::start_merge(state, meeting.id, sources), cx);
+                            let change = meeting.list_changed.as_ref().map(|_| MeetingChange::Merged {
+                                target,
+                                sources: sources.iter().copied().collect(),
+                            });
+                            meeting.run(
+                                Work::Merge,
+                                ops::start_merge(state, target, sources.iter().copied().map(Ok).collect()),
+                                change,
+                                cx,
+                            );
                         });
                         window.close_dialog(cx);
                     })
@@ -296,8 +416,7 @@ impl Meeting {
             return;
         }
         let Some(home) = dirs::home_dir() else {
-            self.error = Some("Parley could not find your home folder.".into());
-            cx.notify();
+            self.report_error("Parley could not find your home folder.", cx);
             return;
         };
         let downloads = dirs::download_dir().unwrap_or_else(|| home.join("Downloads"));
@@ -313,7 +432,9 @@ impl Meeting {
         let data = self.data.clone();
         self.work = Some(Work::Export);
         self.error = None;
+        let keep_alive = self.list_changed.as_ref().map(|_| cx.entity());
         cx.spawn(async move |view, cx| {
+            let _keep_alive = keep_alive;
             let saved = match dialog.await {
                 Ok(Ok(None)) => None,
                 Ok(Ok(Some(path))) => Some(data.spawn(save_markdown(state, id, path, false)).await),
@@ -335,7 +456,7 @@ impl Meeting {
                             cx,
                         ),
                         Err(error) => {
-                            view.error = Some(format!("Could not export Markdown: {error}").into())
+                            view.report_error(format!("Could not export Markdown: {error}"), cx);
                         }
                     }
                 }

@@ -3,12 +3,12 @@ use gpui::{
     Context, Div, FontWeight, InteractiveElement, IntoElement, Role, div, prelude::*, px, rgb,
 };
 use gpui_component::{Disableable, checkbox::Checkbox, input::Input};
-use store::{Todo, TodoAssignee, TodoPatch};
+use store::{Todo, TodoAssignee};
 use web_api::ops::{assignee_name, parse_utc};
 
-use crate::{icons::icon, meeting_rows::person_color, screens::live::dot, theme, ui};
+use crate::{actions::Id, icons::icon, meeting_rows::person_color, screens::live::dot, theme, ui};
 
-use super::{ActionItems, Mode, Mutation, Navigate, Screen};
+use super::{ActionItems, Mode, Navigate, Screen};
 
 impl ActionItems {
     pub(super) fn row(
@@ -29,10 +29,14 @@ impl ActionItems {
             .flex_wrap()
             .gap_x(px(theme::SPACE_2))
             .gap_y(px(theme::SPACE_1))
-            .text_color(rgb(theme::SECONDARY))
+            .text_color(rgb(theme::active().secondary))
             .min_w_0()
             .when(item.assignees.is_empty(), |group| {
-                group.child(div().text_color(rgb(theme::MUTED)).child("Unassigned"))
+                group.child(
+                    div()
+                        .text_color(rgb(theme::active().muted))
+                        .child("Unassigned"),
+                )
             })
             .children(item.assignees.iter().map(assignee));
         let task = div()
@@ -44,7 +48,7 @@ impl ActionItems {
                 FontWeight::MEDIUM
             })
             .when(done, |task| {
-                task.line_through().text_color(rgb(theme::MUTED))
+                task.line_through().text_color(rgb(theme::active().muted))
             })
             .child(item.task.clone());
         let source = self.source(item, wide, cx);
@@ -54,7 +58,7 @@ impl ActionItems {
             .flex()
             .items_center()
             .gap(px(theme::SPACE_3));
-        let mut details = if wide {
+        let details = if wide {
             details
                 .child(task)
                 .child(
@@ -82,50 +86,80 @@ impl ActionItems {
                     ),
             )
         };
-        if !merging {
-            details = details.child(
-                div()
-                    .flex()
-                    .flex_shrink_0()
-                    .flex_wrap()
-                    .gap(px(theme::SPACE_1))
-                    .child(
-                        ui::icon_button(
-                            "edit",
-                            "icons/pencil.svg",
-                            "Edit text",
-                            ui::Variant::Quiet,
-                        )
-                        .debug_selector(|| format!("edit-{id}"))
-                        .accessibility_label(format!("Edit text: {}", item.task))
-                        .disabled(busy)
-                        .on_click(
-                            cx.listener(move |view, _, window, cx| view.edit(id, window, cx)),
-                        ),
-                    )
-                    .child(
-                        ui::icon_button(
-                            "reassign",
-                            "icons/user-round-pen.svg",
-                            "Reassign",
-                            ui::Variant::Quiet,
-                        )
-                        .debug_selector(|| format!("reassign-{id}"))
-                        .accessibility_label(format!("Reassign: {}", item.task))
-                        .disabled(busy)
-                        .on_click(cx.listener(move |view, _, _, cx| view.assign(id, cx))),
-                    )
-                    .child(
-                        ui::icon_button("delete", "icons/trash.svg", "Delete", ui::Variant::Quiet)
-                            .debug_selector(|| format!("delete-{id}"))
-                            .accessibility_label(format!("Delete: {}", item.task))
-                            .disabled(busy)
-                            .on_click(cx.listener(move |view, _, _, cx| {
-                                view.mutate(Mutation::Delete(id), None, cx)
-                            })),
-                    ),
-            );
-        }
+        let line = div()
+            .id(("action-item-main", id as u64))
+            .flex()
+            .items_center()
+            .gap(px(theme::SPACE_3))
+            .min_h(px(theme::NAV_HEIGHT))
+            .px(px(theme::SPACE_3))
+            .py(px(theme::SPACE_2))
+            .border_1()
+            .border_color(gpui::transparent_black())
+            .rounded(px(theme::CONTROL))
+            .child(details);
+        let line = if merging {
+            line.child(
+                ui::checkbox(
+                    "item-checkbox",
+                    format!("Select: {}", item.task),
+                    selected,
+                    self.pending,
+                    None,
+                    cx.listener(move |view, _, _, cx| {
+                        if let Mode::Merge(ids) = &mut view.mode {
+                            if selected {
+                                ids.retain(|selected| *selected != id);
+                            } else {
+                                ids.push(id);
+                            }
+                            cx.notify();
+                        }
+                    }),
+                )
+                .debug_selector(|| format!("check-{id}")),
+            )
+            .into_any_element()
+        } else {
+            let view = cx.weak_entity();
+            let mut actions = [
+                Id::ToggleItem,
+                Id::EditItem,
+                Id::ReassignItem,
+                Id::DeleteItem,
+            ]
+            .map(|id| ui::RowAction {
+                disabled: busy,
+                label: if id == Id::ToggleItem {
+                    if done { "Reopen" } else { "Complete" }
+                } else {
+                    crate::actions::entry(id).label
+                },
+                ..ui::RowAction::new(id)
+            })
+            .to_vec();
+            if item.meeting_id.is_some() {
+                actions.insert(
+                    0,
+                    ui::RowAction {
+                        disabled: busy,
+                        ..ui::RowAction::new(Id::OpenMeeting)
+                    },
+                );
+            }
+            ui::row_actions(
+                line,
+                (id, item.task.clone().into()),
+                self.selected == Some(id),
+                actions,
+                &self.selection_focus,
+                ui::StripPlacement::Item { wide },
+                move |action, window, cx| {
+                    let _ = view.update(cx, |view, cx| view.row_action(id, action, window, cx));
+                },
+            )
+            .into_any_element()
+        };
         div()
             .id(("action-item", id as u64))
             .role(Role::ListItem)
@@ -134,71 +168,18 @@ impl ActionItems {
             .flex_col()
             .gap(px(theme::SPACE_2))
             .when(!first, |row| {
-                row.border_t_1().border_color(rgb(theme::RULE))
+                row.border_t_1().border_color(rgb(theme::active().rule))
             })
-            .when(selected, |row| row.bg(rgb(theme::HOVER)))
-            .px(px(theme::SPACE_3))
-            .py(px(theme::SPACE_2))
-            .child(
-                div()
-                    .flex()
-                    .items_start()
-                    .gap(px(theme::SPACE_3))
-                    .min_h(px(36.))
-                    .when(wide, |row| row.items_center())
-                    .child(
-                        div()
-                            .size(px(24.))
-                            .flex_shrink_0()
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .child(
-                                ui::checkbox(
-                                    "item-checkbox",
-                                    format!(
-                                        "{}: {}",
-                                        if merging {
-                                            "Select"
-                                        } else if done {
-                                            "Reopen"
-                                        } else {
-                                            "Complete"
-                                        },
-                                        item.task
-                                    ),
-                                    if merging { selected } else { done },
-                                    self.pending || (busy && !merging),
-                                    None,
-                                    cx.listener(move |view, _, _, cx| {
-                                        if let Mode::Merge(ids) = &mut view.mode {
-                                            if selected {
-                                                ids.retain(|selected| *selected != id);
-                                            } else {
-                                                ids.push(id);
-                                            }
-                                            cx.notify();
-                                        } else {
-                                            view.mutate(
-                                                Mutation::Patch(
-                                                    id,
-                                                    TodoPatch {
-                                                        done: Some(!done),
-                                                        ..Default::default()
-                                                    },
-                                                ),
-                                                None,
-                                                cx,
-                                            );
-                                        }
-                                    }),
-                                )
-                                .debug_selector(|| format!("check-{id}")),
-                            ),
-                    )
-                    .child(details),
-            )
-            .when(editors, |row| row.child(self.editor(cx)))
+            .when(selected, |row| row.bg(rgb(theme::active().selected)))
+            .child(self.reveal.track(id, div().child(line)))
+            .when(editors, |row| {
+                row.child(
+                    div()
+                        .px(px(theme::SPACE_3))
+                        .pb(px(theme::SPACE_2))
+                        .child(self.editor(cx)),
+                )
+            })
     }
 
     fn source(&self, item: &Todo, wide: bool, cx: &Context<Self>) -> Div {
@@ -223,7 +204,7 @@ impl ActionItems {
         let wrapper = theme::META
             .style(div())
             .min_w_0()
-            .text_color(rgb(theme::MUTED))
+            .text_color(rgb(theme::active().muted))
             .when(wide, |source| {
                 source.w(px(theme::ACTION_SOURCE_WIDTH)).flex_shrink_0()
             });
@@ -239,7 +220,7 @@ impl ActionItems {
                 .items_center()
                 .gap(px(theme::SPACE_1))
                 .rounded(px(theme::CONTROL))
-                .child(icon("meetings", 14., theme::MUTED))
+                .child(icon("meetings", 14., theme::active().muted))
                 .child(div().truncate().child(title.to_owned()))
                 .when(!date.is_empty(), |source| {
                     source.child(div().flex_shrink_0().child(format!("· {date}")))
@@ -271,7 +252,7 @@ impl ActionItems {
                             theme::BODY
                                 .style(Input::new(input))
                                 .py_0()
-                                .bg(rgb(theme::RAIL))
+                                .bg(rgb(theme::active().rail))
                                 .aria_label("Action item text")
                                 .disabled(self.pending),
                         ),
@@ -293,7 +274,7 @@ impl ActionItems {
                 .child(
                     theme::META
                         .style(div())
-                        .text_color(rgb(theme::MUTED))
+                        .text_color(rgb(theme::active().muted))
                         .child(if options.is_empty() {
                             "Nobody has attended a meeting yet."
                         } else {

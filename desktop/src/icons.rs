@@ -38,6 +38,47 @@ gpui_kit_assets::icon_assets!(
 );
 
 const ICONS: &[(&str, &[u8])] = &[
+    (
+        "icons/meetings.svg",
+        include_bytes!("../assets/icons/file-text.svg"),
+    ),
+    (
+        "icons/live.svg",
+        include_bytes!("../assets/icons/circle-dot.svg"),
+    ),
+    (
+        "icons/action-items.svg",
+        include_bytes!("../assets/icons/square-check.svg"),
+    ),
+    (
+        "icons/search.svg",
+        include_bytes!("../assets/icons/search.svg"),
+    ),
+    (
+        "icons/analytics.svg",
+        include_bytes!("../assets/icons/chart-no-axes-column-increasing.svg"),
+    ),
+    (
+        "icons/settings.svg",
+        include_bytes!("../assets/icons/settings.svg"),
+    ),
+    (
+        "icons/arrow-up-right.svg",
+        include_bytes!("../assets/icons/arrow-up-right.svg"),
+    ),
+    (
+        "icons/chevron-up.svg",
+        include_bytes!("../assets/icons/chevron-up.svg"),
+    ),
+    (
+        "icons/command.svg",
+        include_bytes!("../assets/icons/command.svg"),
+    ),
+    ("icons/copy.svg", include_bytes!("../assets/icons/copy.svg")),
+    (
+        "icons/keyboard.svg",
+        include_bytes!("../assets/icons/keyboard.svg"),
+    ),
     ("meetings", include_bytes!("../assets/icons/file-text.svg")),
     ("live", include_bytes!("../assets/icons/circle-dot.svg")),
     (

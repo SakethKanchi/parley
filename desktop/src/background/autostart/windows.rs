@@ -54,7 +54,7 @@ fn command(exe: &Path) -> io::Result<String> {
 mod tests {
     use std::{
         path::Path,
-        time::{SystemTime, UNIX_EPOCH},
+        sync::atomic::{AtomicU32, Ordering},
     };
 
     use windows_registry::CURRENT_USER;
@@ -66,13 +66,12 @@ mod tests {
 
     impl TestKey {
         fn new() -> Self {
-            let nonce = SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .unwrap()
-                .as_nanos();
+            // The Windows clock is too coarse to tell parallel tests apart.
+            static NEXT: AtomicU32 = AtomicU32::new(0);
             Self(format!(
-                r"Software\Parley-test-{}-{nonce}",
-                std::process::id()
+                r"Software\Parley-test-{}-{}",
+                std::process::id(),
+                NEXT.fetch_add(1, Ordering::Relaxed)
             ))
         }
     }

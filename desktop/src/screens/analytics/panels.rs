@@ -59,10 +59,14 @@ pub(super) fn summary(report: &Report) -> Div {
                         .flex_1()
                         .min_w_0()
                         .p(px(theme::SPACE_4))
-                        .border_color(rgb(theme::RULE))
+                        .border_color(rgb(theme::active().rule))
                         .when(index > 0, |tile| tile.border_l_1())
                         .child(theme::HEADLINE.style(div()).child(value))
-                        .child(div().text_color(rgb(theme::SECONDARY)).child(label))
+                        .child(
+                            div()
+                                .text_color(rgb(theme::active().secondary))
+                                .child(label),
+                        )
                         .when_some(detail, |tile, detail| tile.child(ui::meta(detail)))
                 }),
         )
@@ -92,14 +96,14 @@ pub(super) fn timeline(
         .h(height)
         .border_t_1()
         .border_b_1()
-        .border_color(rgb(theme::RULE))
+        .border_color(rgb(theme::active().rule))
         .children(report.days.iter().map(|day| {
             let bar = div().min_w_0().flex_1().rounded_t(px(theme::MARK));
             if day.count == 0 {
-                bar.h(px(2.)).bg(rgb(theme::RULE))
+                bar.h(px(2.)).bg(rgb(theme::active().rule))
             } else {
                 bar.h(relative(day.count as f32 / max as f32))
-                    .bg(rgb(theme::SECONDARY))
+                    .bg(rgb(theme::active().secondary))
             }
         }));
 
@@ -196,7 +200,7 @@ fn daily_counts(report: &Report, has_meetings: bool) -> Div {
                 .flex_wrap()
                 .gap_x(px(theme::SPACE_6))
                 .gap_y(px(theme::SPACE_1))
-                .text_color(rgb(theme::SECONDARY))
+                .text_color(rgb(theme::active().secondary))
                 .when(!has_meetings, |list| {
                     list.child(
                         div()
@@ -254,7 +258,7 @@ pub(super) fn people(report: &Report, wide: bool) -> Div {
             .child(
                 theme::COLUMN_HEAD
                     .style(table_row(0))
-                    .text_color(rgb(theme::MUTED))
+                    .text_color(rgb(theme::active().muted))
                     .children(
                         [
                             "Person",
@@ -274,7 +278,7 @@ pub(super) fn people(report: &Report, wide: bool) -> Div {
                 let share = percent(person.ms, report.total_ms).min(100);
                 table_row(index + 1)
                     .border_t_1()
-                    .border_color(rgb(theme::RULE))
+                    .border_color(rgb(theme::active().rule))
                     .child(
                         cell(0, wide)
                             .role(Role::RowHeader)
@@ -296,7 +300,7 @@ pub(super) fn people(report: &Report, wide: bool) -> Div {
                                     .min_w_0()
                                     .h(px(theme::TALK_SHARE_HEIGHT))
                                     .rounded(px(theme::MARK))
-                                    .bg(rgb(theme::RAIL))
+                                    .bg(rgb(theme::active().rail))
                                     .child(
                                         div()
                                             .h_full()

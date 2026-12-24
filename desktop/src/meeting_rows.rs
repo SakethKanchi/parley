@@ -134,24 +134,11 @@ impl MeetingRow {
         now: DateTime<Local>,
         status: MeetingStatus,
     ) -> Self {
-        let meeting = record.meeting;
-        let end = meeting.ended_at.as_deref().and_then(parse_utc);
         let local = start.map(|start| start.with_timezone(&Local));
         let today = now.date_naive();
-        let title = nonblank(record.title.as_str())
-            .filter(|_| !record.failed)
-            .map_or_else(
-                || {
-                    local.as_ref().map_or_else(
-                        || "Untitled meeting".into(),
-                        |time| {
-                            format!("{}, {}", date_label(time, today), time.format("%-I:%M %p"))
-                                .into()
-                        },
-                    )
-                },
-                |title| title.to_owned().into(),
-            );
+        let title = meeting_title_at(&record, local, today);
+        let meeting = record.meeting;
+        let end = meeting.ended_at.as_deref().and_then(parse_utc);
         let summary = nonblank(record.tldr.as_str())
             .filter(|_| !record.failed)
             .map(|summary| summary.to_owned().into());
@@ -191,12 +178,42 @@ impl MeetingRow {
     }
 }
 
+pub(crate) fn meeting_title(record: &RichMeeting, today: chrono::NaiveDate) -> SharedString {
+    let local = record
+        .meeting
+        .started_at
+        .as_deref()
+        .and_then(parse_utc)
+        .map(|start| start.with_timezone(&Local));
+    meeting_title_at(record, local, today)
+}
+
+fn meeting_title_at(
+    record: &RichMeeting,
+    local: Option<DateTime<Local>>,
+    today: chrono::NaiveDate,
+) -> SharedString {
+    nonblank(record.title.as_str())
+        .filter(|_| !record.failed)
+        .map_or_else(
+            || {
+                local.as_ref().map_or_else(
+                    || "Untitled meeting".into(),
+                    |time| {
+                        format!("{}, {}", date_label(time, today), time.format("%-I:%M %p")).into()
+                    },
+                )
+            },
+            |title| title.to_owned().into(),
+        )
+}
+
 fn nonblank(value: Option<&str>) -> Option<&str> {
     value.filter(|text| !text.trim().is_empty())
 }
 
 pub(crate) fn person_color(name: &str) -> u32 {
-    theme::PENCIL[person_index(name)]
+    theme::active().pencil[person_index(name)]
 }
 
 #[cfg(test)]

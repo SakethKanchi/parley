@@ -7,7 +7,7 @@ pub mod meetings;
 pub mod search;
 pub mod settings;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Screen {
     Meetings,
     Meeting(i64),

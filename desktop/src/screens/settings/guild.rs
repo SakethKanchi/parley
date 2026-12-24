@@ -1,6 +1,7 @@
 use gpui::{Context, Div, Window, div, prelude::*, px, rgb};
 use gpui_component::{Disableable, checkbox::Checkbox, switch::Switch};
 use serde_json::json;
+use store::config::GuildConfig;
 use web_api::{
     Channel, ops,
     updates::{Frequency, VERSION},
@@ -137,14 +138,16 @@ impl Settings {
                 stack().flex_1().child("Auto-join voice").child(ui::meta(
                     "Start recording when two or more people are in a voice channel.",
                 )),
-                Switch::new("recording-auto-join")
-                    .accessibility_label("Auto-join voice")
-                    .checked(form.auto_join)
-                    .disabled(busy)
-                    .on_change(cx.listener(|view, enabled, _, cx| {
-                        view.recording.as_mut().unwrap().auto_join = *enabled;
-                        cx.notify();
-                    })),
+                div().debug_selector(|| "recording-auto-join".into()).child(
+                    Switch::new("recording-auto-join")
+                        .accessibility_label("Auto-join voice")
+                        .checked(form.auto_join)
+                        .disabled(busy)
+                        .on_change(cx.listener(|view, enabled, _, cx| {
+                            view.recording.as_mut().unwrap().auto_join = *enabled;
+                            cx.notify();
+                        })),
+                ),
             ))
             .child(
                 stack()
@@ -184,9 +187,20 @@ impl Settings {
                     .child(
                         ui::button("refresh-recording-channels", ui::Variant::Quiet)
                             .label("Reload channels")
+                            .debug_selector(|| "refresh-recording-channels".into())
                             .disabled(busy)
                             .on_click(cx.listener(|view, _, _, cx| {
-                                view.recording = None;
+                                let guild_id = view.saved_config().guild_id.clone();
+                                let form = view.recording.as_mut().unwrap();
+                                let config = GuildConfig {
+                                    guild_id,
+                                    auto_join_excluded_channels: form.channels.iter()
+                                        .filter(|(_, skipped)| *skipped)
+                                        .map(|(channel, _)| channel.id.clone())
+                                        .collect(),
+                                    ..GuildConfig::default()
+                                };
+                                form.channels = ops::auto_join_channels(&view.data.state, &config);
                                 cx.notify();
                             })),
                     ),
@@ -356,7 +370,7 @@ impl Settings {
                 Some(Ok(commands)) => stack().children(commands.iter().map(|command| {
                     stack()
                         .border_t_1()
-                        .border_color(rgb(theme::RULE))
+                        .border_color(rgb(theme::active().rule))
                         .py(px(theme::SPACE_2))
                         .child(ui::section(format!("/{}", command.spec.name)))
                         .child(secondary(command.spec.description.clone()))

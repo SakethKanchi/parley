@@ -14,6 +14,8 @@ pub const MUTED: u32 = 0x958c7f;
 pub const AMBER: u32 = 0xf0a640;
 pub const ON_AMBER: u32 = GROUND;
 pub const RECORD_RED: u32 = 0xe5484d;
+pub const DANGER_HOVER: u32 = 0x3a2220;
+pub const DANGER_ACTIVE: u32 = 0x492727;
 pub const PENCIL: [u32; 6] = [0xd9776b, 0x7fa7a0, 0xa58fd0, 0xd2b25c, 0x8fb46a, 0x6f9fd8];
 
 pub const MARK: f32 = 3.;
@@ -26,7 +28,57 @@ pub const SPACE_4: f32 = 16.;
 pub const SPACE_6: f32 = 24.;
 pub const SPACE_8: f32 = 32.;
 pub const RAIL_WIDTH: f32 = 232.;
+pub const COMPACT_RAIL_WIDTH: f32 = 176.;
 pub const CONTENT_MAX: f32 = 1536.;
+pub const CONTENT_INSET: f32 = SPACE_6;
+pub const SCROLL_GUTTER: f32 = SPACE_3;
+pub const TOOLBAR_HEIGHT: f32 = 52.;
+pub const TRAFFIC_LIGHT_CLEARANCE: f32 = 88.;
+pub const BANNER_HEIGHT: f32 = 40.;
+pub const BUTTON_HEIGHT: f32 = 32.;
+pub const NAV_HEIGHT: f32 = 36.;
+pub const SKELETON_ROW: f32 = 56.;
+pub const COMPACT: f32 = 1024.;
+pub const WIDE: f32 = 1200.;
+pub const MEETING_RAIL_SHARE: f32 = 0.38;
+pub const MEETING_RAIL_MIN: f32 = 340.;
+pub const MEETING_RAIL_MAX: f32 = 480.;
+pub const MEETING_NOTE_WIDTH: f32 = 600.;
+pub const MEETING_COLUMN_GAP: f32 = 40.;
+pub const TRANSCRIPT_WIDTH: f32 = 860.;
+pub const SETTINGS_NAV_WIDTH: f32 = 200.;
+pub const SETUP_CONTENT_WIDTH: f32 = 672.;
+pub const SETTINGS_CONTENT_WIDTH: f32 = 720.;
+pub const SETTINGS_CONTROL_SHARE: f32 = 0.48;
+pub const SETTINGS_CONTROL_WIDTH: f32 = 320.;
+pub const MIN_WINDOW_WIDTH: f32 = 900.;
+pub const MIN_WINDOW_HEIGHT: f32 = 600.;
+pub const ACTION_ASSIGNEE_WIDTH: f32 = 142.;
+pub const ACTION_SOURCE_WIDTH: f32 = 180.;
+pub const CHANNEL_CHIP_MAX: f32 = 212.;
+pub const MEETING_CHANNEL_TAG_MAX: f32 = 140.;
+pub const MEETING_ACTION_COUNT_WIDTH: f32 = 52.;
+pub const MEETING_DURATION_WIDTH: f32 = 58.;
+pub const MEETING_TIME_WIDTH: f32 = 96.;
+pub const MEETING_ATTENDEES_WIDTH: f32 = 132.;
+pub const STEM_LABEL_WIDTH: f32 = 220.;
+pub const COMPACT_STEM_LABEL_WIDTH: f32 = 175.;
+pub const TIMECODE_WIDTH: f32 = 56.;
+pub const NEIGHBOR_LINK_MIN: f32 = 220.;
+pub const TALK_SHARE_WIDTH: f32 = 96.;
+pub const TALK_SHARE_HEIGHT: f32 = 6.;
+
+pub const ANALYTICS_CHART_HEIGHT: f32 = 108.;
+pub const COMPACT_ANALYTICS_CHART_HEIGHT: f32 = 88.;
+
+pub(crate) fn analytics_column_width(index: usize, wide: bool) -> f32 {
+    let widths = if wide {
+        [92., 100., 132.]
+    } else {
+        [50., 65., 106.]
+    };
+    widths[index - 2]
+}
 
 pub const BODY_FONT: &str = "Barlow";
 pub const LABEL_FONT: &str = "Barlow Condensed";
@@ -82,7 +134,7 @@ impl Type {
     }
 }
 
-pub const WORDMARK: Type = Type::condensed(22., 28.);
+pub const TOOLBAR_TITLE: Type = Type::condensed(22., 28.);
 pub const COUNTER: Type = Type::condensed(44., 44.).tabular();
 pub const HEADLINE: Type = Type::condensed(30., 36.);
 pub const TITLE: Type = Type::condensed(18., 24.);
@@ -116,7 +168,7 @@ pub fn wordmark() -> Div {
                 .bg(rgb(color))
         }),
     );
-    WORDMARK
+    TOOLBAR_TITLE
         .style(div())
         .flex()
         .items_center()
@@ -145,6 +197,7 @@ pub fn install_components(cx: &mut App) {
         theme.radius = px(CONTROL);
         theme.radius_lg = px(PANEL);
         theme.shadow = false;
+        theme.notification.placement = gpui::Anchor::BottomRight;
         theme.background = color(GROUND);
         theme.foreground = color(PAPER);
         theme.border = color(RULE);
@@ -169,6 +222,8 @@ pub fn install_components(cx: &mut App) {
         theme.list_active = color(HOVER);
         theme.danger = color(RECORD_RED);
         theme.danger_foreground = color(PAPER);
+        theme.info = color(SECONDARY);
+        theme.success = color(SECONDARY);
         theme.button = theme.secondary;
         theme.button_hover = theme.secondary_hover;
         theme.button_active = theme.secondary_active;
@@ -181,10 +236,12 @@ pub fn install_components(cx: &mut App) {
         theme.button_secondary_hover = theme.secondary_hover;
         theme.button_secondary_active = theme.secondary_active;
         theme.button_secondary_foreground = theme.secondary_foreground;
-        theme.button_danger = theme.danger;
-        theme.button_danger_hover = theme.danger;
-        theme.button_danger_active = theme.danger;
-        theme.button_danger_foreground = color(GROUND);
+        theme.button_danger = color(SURFACE);
+        theme.button_danger_hover = color(DANGER_HOVER);
+        theme.button_danger_active = color(DANGER_ACTIVE);
+        theme.button_danger_foreground = color(PAPER);
+        theme.scrollbar_thumb = color(CONTROL_EDGE);
+        theme.scrollbar_thumb_hover = color(SECONDARY);
         theme.link = theme.primary;
         theme.link_hover = theme.primary_hover;
         theme.link_active = theme.primary_active;

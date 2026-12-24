@@ -10,7 +10,7 @@ use web_api::{
     LiveMeeting,
     ops::{
         DayGroup, MeetingStatus, date_label, duration, meeting_status, parse_utc, person_index,
-        short_time,
+        short_time, talk_share,
     },
 };
 
@@ -21,7 +21,7 @@ pub struct Group {
     pub rows: Vec<usize>,
 }
 
-#[derive(Default, PartialEq, Eq)]
+#[derive(Default, PartialEq)]
 pub struct MeetingHistory {
     pub rows: Vec<MeetingRow>,
     pub channels: Vec<Channel>,
@@ -33,7 +33,7 @@ pub struct Channel {
     pub label: SharedString,
 }
 
-#[derive(PartialEq, Eq)]
+#[derive(PartialEq)]
 pub struct MeetingRow {
     pub id: i64,
     pub channel_id: Option<SharedString>,
@@ -41,6 +41,7 @@ pub struct MeetingRow {
     pub title: SharedString,
     pub summary: Option<SharedString>,
     pub attendees: Vec<SharedString>,
+    pub talk_share: Vec<(String, f64)>,
     pub actions: SharedString,
     pub duration: SharedString,
     pub time: SharedString,
@@ -169,7 +170,8 @@ impl MeetingRow {
             title,
             summary,
             attendees,
-            actions: if record.failed {
+            talk_share: talk_share(&record.talktime),
+            actions: if record.failed || record.action_count == 0 {
                 "—".into()
             } else {
                 format!("{}/{}", record.open_action_count, record.action_count).into()

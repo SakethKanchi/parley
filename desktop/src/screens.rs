@@ -7,10 +7,6 @@ pub mod meetings;
 pub mod search;
 pub mod settings;
 
-use gpui::{Div, FontWeight, Role, div, prelude::*, px, rgb};
-
-use crate::theme;
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Screen {
     Meetings,
@@ -43,40 +39,6 @@ pub struct Navigate(pub Screen);
 
 pub(crate) fn op_error(error: web_api::ops::Error) -> String {
     error.message().to_owned()
-}
-
-pub fn heading(label: &'static str) -> impl gpui::IntoElement {
-    theme::HEADLINE
-        .style(div().id("screen-heading").role(Role::Heading).aria_level(1))
-        .child(label)
-}
-
-fn coming(title: impl Into<gpui::SharedString>, message: &'static str) -> Div {
-    theme::panel()
-        .flex()
-        .flex_col()
-        .gap(px(theme::SPACE_2))
-        .p(px(theme::SPACE_6))
-        .child(theme::TITLE.style(div()).child(title.into()))
-        .child(div().text_color(rgb(theme::SECONDARY)).child(message))
-}
-
-pub fn button(
-    id: impl Into<gpui::ElementId>,
-    label: impl Into<gpui::SharedString>,
-) -> gpui::Stateful<Div> {
-    div()
-        .id(id)
-        .focusable()
-        .tab_stop(true)
-        .role(Role::Button)
-        .aria_label(label)
-        .cursor_pointer()
-        .border_1()
-        .border_color(gpui::transparent_black())
-        .font_weight(FontWeight::MEDIUM)
-        .focus_visible(|style| style.border_color(rgb(theme::AMBER)))
-        .hover(|style| style.bg(rgb(theme::HOVER)))
 }
 
 #[cfg(test)]

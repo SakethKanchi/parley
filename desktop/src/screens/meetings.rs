@@ -2,14 +2,15 @@ pub(super) mod row;
 
 use gpui::{
     AnyElement, Context, ElementId, EventEmitter, ListAlignment, ListState, Render, Role,
-    SharedString, Toggled, Window, div, list, prelude::*, px, rgb,
+    SharedString, Window, div, list, prelude::*, px,
 };
 
+use gpui_component::scroll::ScrollableElement;
 use web_api::ops::{self, DayGroup};
 
-use crate::{AppData, meeting_rows::MeetingHistory, theme};
+use crate::{AppData, meeting_rows::MeetingHistory, theme, ui};
 
-use super::{Navigate, Screen, button, coming, heading};
+use super::{Navigate, Screen};
 
 pub struct Meetings {
     data: AppData,
@@ -123,26 +124,8 @@ impl Meetings {
             || ElementId::from("all-channels"),
             |id| (ElementId::from("channel"), id.clone()).into(),
         );
-        button(element_id, label.clone())
-            .h(px(32.))
-            .px(px(theme::SPACE_3))
-            .max_w(px(212.))
-            .flex_shrink_0()
-            .flex()
-            .items_center()
-            .rounded(px(theme::CONTROL))
-            .border_color(rgb(theme::CONTROL_EDGE))
-            .text_color(rgb(theme::SECONDARY))
-            .aria_toggled(if current {
-                Toggled::True
-            } else {
-                Toggled::False
-            })
-            .when(current, |chip| {
-                chip.border_color(rgb(theme::AMBER).opacity(0.7))
-                    .bg(rgb(theme::AMBER).opacity(0.12))
-                    .text_color(rgb(theme::AMBER))
-            })
+        ui::filter_chip(element_id, label.clone(), current)
+            .max_w(px(theme::CHANNEL_CHIP_MAX))
             .child(div().truncate().child(label))
             .on_click(cx.listener(move |view, _, _, cx| {
                 if view.channel != id {
@@ -163,22 +146,8 @@ impl Meetings {
                 .pt(px(if position == 0 { 0. } else { theme::SPACE_6 }))
                 .pb(px(theme::SPACE_2))
                 .px(px(theme::SPACE_1))
-                .child(
-                    theme::TITLE
-                        .style(
-                            div()
-                                .id(("day-group", position))
-                                .role(Role::Heading)
-                                .aria_level(2),
-                        )
-                        .child(day.label()),
-                )
-                .child(
-                    theme::META
-                        .style(div())
-                        .text_color(rgb(theme::MUTED))
-                        .child(count.to_string()),
-                )
+                .child(ui::section(day.label()))
+                .child(ui::meta(count.to_string()))
                 .into_any_element(),
             Entry::Row { index, first, last } => {
                 let record = &self.history.rows[index];
@@ -187,7 +156,7 @@ impl Meetings {
                     record,
                     first,
                     last,
-                    window.viewport_size().width >= px(1140.),
+                    window.viewport_size().width >= px(theme::WIDE),
                 )
                 .debug_selector(|| record.title.to_string())
                 .on_click(cx.listener(move |_, _, _, cx| cx.emit(Navigate(Screen::Meeting(id)))))
@@ -201,11 +170,11 @@ impl EventEmitter<Navigate> for Meetings {}
 
 impl Render for Meetings {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let inset = theme::CONTENT_INSET;
         div().flex().flex_col().size_full().min_h_0()
-            .child(heading(Screen::Meetings.title()))
             .when(self.data.guild_id.is_some(), |screen| screen.child(
                 div().id("channel-filters").role(Role::Group).aria_label("Channel filter")
-                    .mt(px(theme::SPACE_4)).flex().flex_wrap().gap(px(theme::SPACE_2))
+                    .mx(px(inset)).my(px(theme::SPACE_4)).flex().flex_wrap().gap(px(theme::SPACE_2))
                     .max_h(px(112.)).overflow_y_scroll().flex_shrink_0()
                     .child(self.filter_chip(None, "All channels".into(), cx))
                     .children(self.history.channels.iter().map(|channel| {
@@ -213,30 +182,31 @@ impl Render for Meetings {
                     })),
             ))
             .when(self.failed, |screen| screen.child(
-                theme::panel().mt(px(theme::SPACE_4)).p(px(theme::SPACE_3))
-                    .border_color(rgb(theme::RECORD_RED).opacity(0.55))
-                    .child("Could not load meetings. Parley will try again while this window is active."),
+                ui::callout("meetings-error", "Could not load meetings. Parley will try again while this window is active.", ui::Severity::Error).mx(px(inset)).my(px(theme::SPACE_4)),
             ))
             .when(self.entries.is_empty() && !self.failed, |screen| {
                 let empty = if self.loading {
-                    div().text_color(rgb(theme::SECONDARY)).child("Loading meetings…")
-                } else if self.channel.is_some() {
-                    coming("No meetings in this channel", "Select All channels to see your other meetings.")
-                } else if self.data.guild_id.is_none() {
-                    coming("No Discord server yet", "Set up Discord to record meetings in a voice channel.")
-                        .child(button("setup-discord", "Set up Discord")
-                            .self_start().mt(px(theme::SPACE_2)).h(px(32.)).px(px(theme::SPACE_3))
-                            .flex().items_center().rounded(px(theme::CONTROL)).border_color(rgb(theme::CONTROL_EDGE))
-                            .child("Set up Discord")
-                            .on_click(cx.listener(|_, _, _, cx| cx.emit(Navigate(Screen::FirstRun)))))
+                    ui::loading("meetings", "Fetching meetings", 5).into_any_element()
                 } else {
-                    coming("No meetings yet", "Use /join in a Discord voice channel. Parley posts notes when the call ends.")
+                    let (title, body, action) = if self.channel.is_some() {
+                        ("No meetings in this channel", "Select All channels to see your other meetings.", None)
+                    } else if self.data.guild_id.is_none() {
+                        ("No Discord server yet", "Set up Discord to record meetings in a voice channel.", Some(
+                            ui::button("setup-discord", ui::Variant::Default).label("Set up Discord")
+                                .on_click(cx.listener(|_, _, _, cx| cx.emit(Navigate(Screen::FirstRun))))
+                                .into_any_element()))
+                    } else {
+                        ("No meetings yet", "Use /join in a Discord voice channel. Parley posts notes when the call ends.", None)
+                    };
+                    ui::empty_state("meetings", title, body, action).into_any_element()
                 };
-                screen.child(empty.mt(px(theme::SPACE_6)))
+                screen.child(ui::scroll_page("empty-meetings").child(empty).overflow_y_scrollbar())
             })
             .when(!self.entries.is_empty(), |screen| screen.child(
-                list(self.list.clone(), cx.processor(|view, index, window, cx| view.entry(index, window, cx)))
-                    .flex_1().min_h_0().mt(px(theme::SPACE_6)),
+                div().flex_1().min_h_0().relative().flex().flex_col()
+                    .child(list(self.list.clone(), cx.processor(|view, index, window, cx| view.entry(index, window, cx)))
+                        .flex_1().min_h_0().pl(px(inset)).pr(px(inset + theme::SCROLL_GUTTER)).pb(px(theme::SPACE_6)))
+                    .vertical_scrollbar(&self.list),
             ))
     }
 }

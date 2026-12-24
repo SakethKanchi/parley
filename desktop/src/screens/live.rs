@@ -6,16 +6,14 @@ use gpui::{
     prelude::*, px, rgb,
 };
 use gpui_component::{
-    Disableable, Sizable, WindowExt,
-    button::{Button, ButtonVariant, ButtonVariants},
-    dialog::DialogButtonProps,
+    Disableable, Icon, WindowExt, notification::Notification, scroll::ScrollableElement,
 };
 
 use web_api::ops::{offset, parse_utc};
 
-use crate::{AppData, theme};
+use crate::{AppData, theme, ui};
 
-use super::{Navigate, Screen, coming, heading, meetings::row::avatar};
+use super::{Navigate, Screen, meetings::row::avatar};
 
 pub struct Live {
     data: AppData,
@@ -157,19 +155,15 @@ impl Live {
                 .confirm()
                 .title("Stop recording?")
                 .description("Parley posts the notes in Discord when they're ready.")
-                .button_props(
-                    DialogButtonProps::default()
-                        .ok_text("Stop recording")
-                        .ok_variant(ButtonVariant::Danger),
-                )
-                .on_ok(move |_, _, cx| {
-                    let _ = view.update(cx, |view, cx| view.stop(id, cx));
+                .footer(ui::confirm_footer("Stop recording", ui::Variant::Danger))
+                .on_ok(move |_, window, cx| {
+                    let _ = view.update(cx, |view, cx| view.stop(id, window, cx));
                     true
                 })
         });
     }
 
-    fn stop(&mut self, id: i64, cx: &mut Context<Self>) {
+    fn stop(&mut self, id: i64, window: &Window, cx: &mut Context<Self>) {
         if self.stopping.is_some() {
             return;
         }
@@ -192,6 +186,7 @@ impl Live {
             .spawn(async move { web_api::ops::stop_recording(&state, &guild, &channel).await });
         self.stop_error = None;
         self.stopping = Some(id);
+        let window = window.window_handle();
         cx.notify();
         cx.spawn(async move |view, cx| {
             let error = match task.await {
@@ -201,6 +196,13 @@ impl Live {
             };
             let _ = view.update(cx, |view, cx| {
                 view.stopping = None;
+                if error.is_none() {
+                    ui::notify(
+                        Some(window),
+                        Notification::success("Recording stopped."),
+                        cx,
+                    );
+                }
                 view.stop_error = error;
                 cx.notify();
             });
@@ -263,8 +265,8 @@ impl Live {
                             .items_end()
                             .gap(px(theme::SPACE_1))
                             .child(
-                                Button::new(("stop-recording", id as u64))
-                                    .danger()
+                                ui::button(("stop-recording", id as u64), ui::Variant::Danger)
+                                    .icon(Icon::empty().path("icons/square.svg"))
                                     .label(if self.stopping == Some(id) {
                                         "Stopping…"
                                     } else {
@@ -359,10 +361,8 @@ impl Live {
                             ),
                     )
                     .child(
-                        Button::new(("view-session", id as u64))
+                        ui::button(("view-session", id as u64), ui::Variant::Default)
                             .label("View meeting")
-                            .small()
-                            .outline()
                             .accessibility_label(format!("View meeting in {}", session.channel))
                             .on_click(cx.listener(move |_, _, _, cx| {
                                 cx.emit(Navigate(Screen::Meeting(id)))
@@ -384,64 +384,106 @@ impl Render for Live {
             .count();
         let processing = self.sessions.len() - recordings;
         let now = Utc::now();
-        div()
-            .id("live-screen")
-            .size_full()
-            .overflow_y_scroll()
-            .flex()
-            .flex_col()
-            .gap(px(theme::SPACE_6))
-            .child(heading("Live"))
-            .when_some(self.stop_error.clone(), |screen, error| {
-                screen.child(theme::panel().p(px(theme::SPACE_3))
-                    .child(div().id("stop-recording-error").role(Role::Alert)
-                        .child(format!("Could not stop recording: {error}"))))
-            })
+        ui::scroll_page("live-screen")
+            .when_some(
+                self.stop_error.clone().filter(|_| recordings == 0),
+                |screen, error| {
+                    screen.child(ui::callout(
+                        "stop-recording-error",
+                        format!("Could not stop recording: {error}"),
+                        ui::Severity::Error,
+                    ))
+                },
+            )
             .when(self.load_failed, |screen| {
-                screen.child(coming("Could not load live sessions", "Parley will try again in a moment."))
+                screen.child(ui::empty_state(
+                    "live",
+                    "Could not load live sessions",
+                    "Parley will try again in a moment.",
+                    None,
+                ))
             })
             .when(self.data.guild_id.is_none(), |screen| {
-                screen.child(coming("No Discord server selected", "Choose a server to see its live sessions."))
+                screen.child(ui::empty_state(
+                    "live",
+                    "No Discord server selected",
+                    "Choose a server to see its live sessions.",
+                    None,
+                ))
             })
             .when(self.data.guild_id.is_some() && !self.loaded, |screen| {
-                screen.child(coming("Loading live sessions…", ""))
+                screen.child(ui::loading("live", "Fetching live sessions", 3))
             })
-            .when(self.loaded && !self.load_failed && self.sessions.is_empty(), |screen| {
-                screen.child(coming("Nothing live right now", "Use /join in a Discord voice channel to start recording. If auto-join is on, Parley joins when at least two people are in the call."))
-            })
+            .when(
+                self.loaded && !self.load_failed && self.sessions.is_empty(),
+                |screen| {
+                    screen.child(ui::empty_state(
+                        "live",
+                        "Nothing live right now",
+                        "Use /join in a Discord voice channel to start recording.",
+                        None,
+                    ))
+                },
+            )
             .when(!self.sessions.is_empty(), |screen| {
-                let unit = if recordings == 1 { "recording" } else { "recordings" };
+                let unit = if recordings == 1 {
+                    "recording"
+                } else {
+                    "recordings"
+                };
                 let summary = match (recordings, processing) {
                     (0, _) => format!("{processing} processing"),
                     (_, 0) => format!("{recordings} {unit} in progress"),
                     _ => format!("{recordings} {unit} in progress · {processing} processing"),
                 };
-                screen.child(theme::META.style(div().id("live-summary").role(Role::Status)).text_color(rgb(theme::MUTED)).child(summary))
+                screen.child(
+                    theme::META
+                        .style(div().id("live-summary").role(Role::Status))
+                        .text_color(rgb(theme::MUTED))
+                        .child(summary),
+                )
             })
             .when(recordings > 0, |screen| {
-                screen.child(section("Recording now").children(self.sessions.iter()
-                    .filter(|session| session.recording)
-                    .map(|session| self.recording(session, now, cx))))
+                screen.child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .flex_shrink_0()
+                        .gap(px(theme::SPACE_3))
+                        .child(ui::section("Recording now"))
+                        .children(self.stop_error.as_ref().map(|error| {
+                            ui::callout(
+                                "stop-recording-error",
+                                format!("Could not stop recording: {error}"),
+                                ui::Severity::Error,
+                            )
+                        }))
+                        .children(
+                            self.sessions
+                                .iter()
+                                .filter(|session| session.recording)
+                                .map(|session| self.recording(session, now, cx)),
+                        ),
+                )
             })
             .when(processing > 0, |screen| {
-                screen.child(section("Processing").children(self.sessions.iter()
-                    .filter(|session| !session.recording)
-                    .map(|session| self.processing(session, cx))))
+                screen.child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .flex_shrink_0()
+                        .gap(px(theme::SPACE_3))
+                        .child(ui::section("Processing"))
+                        .children(
+                            self.sessions
+                                .iter()
+                                .filter(|session| !session.recording)
+                                .map(|session| self.processing(session, cx)),
+                        ),
+                )
             })
+            .overflow_y_scrollbar()
     }
-}
-
-fn section(title: &'static str) -> Div {
-    div()
-        .flex()
-        .flex_col()
-        .gap(px(theme::SPACE_3))
-        .flex_shrink_0()
-        .child(
-            theme::TITLE
-                .style(div().id(title).role(Role::Heading).aria_level(2))
-                .child(title),
-        )
 }
 
 fn card_line() -> Div {

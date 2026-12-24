@@ -1,25 +1,16 @@
 use gpui::{
     Context, Div, FontWeight, Role, SharedString, Window, div, prelude::*, px, relative, rgb,
 };
-use gpui_component::{
-    Disableable, Sizable,
-    button::{Button, ButtonVariants},
-    checkbox::Checkbox,
-    input::Input,
-};
+use gpui_component::{Disableable, input::Input};
 use store::Todo;
 use web_api::ops::{duration, offset};
 
-use crate::{
-    meeting_rows::person_color,
-    screens::{button, meetings::row::avatar},
-    theme,
-};
+use crate::{meeting_rows::person_color, screens::meetings::row::avatar, theme, ui};
 
 use super::{
-    Meeting, coming,
+    Meeting,
     model::{Detail, Timeline, bar_extent},
-    notice, secondary, section,
+    secondary,
 };
 
 const SUGGESTIONS: [&str; 3] = [
@@ -30,10 +21,23 @@ const SUGGESTIONS: [&str; 3] = [
 
 impl Meeting {
     pub(super) fn notes(&self, detail: &Detail, window: &Window, cx: &Context<Self>) -> Div {
-        let wide = window.viewport_size().width >= px(1120.);
+        let wide = window.viewport_size().width >= px(theme::WIDE);
         let mut layout = div().flex().flex_col().gap(px(theme::SPACE_6));
         if !detail.timeline.lanes.is_empty() {
-            layout = layout.child(timeline(&detail.timeline, wide));
+            layout = layout.child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(theme::SPACE_2))
+                    .child(timeline(&detail.timeline, wide))
+                    .children(
+                        detail
+                            .also_present(|name| {
+                                detail.timeline.lanes.iter().any(|lane| &lane.name == name)
+                            })
+                            .map(ui::meta),
+                    ),
+            );
         }
         let notes = &detail.notes;
         let mut reader = div()
@@ -41,17 +45,29 @@ impl Meeting {
             .flex_col()
             .flex_1()
             .min_w_0()
-            .max_w(px(740.))
+            .w_full()
+            .max_w(px(theme::MEETING_NOTE_WIDTH))
             .gap(px(theme::SPACE_6));
         if notes.is_empty() {
-            reader = reader.child(coming(
-                "Notes",
-                if detail.status.pending() {
-                    "Notes appear when processing finishes."
-                } else {
-                    "No notes are available for this meeting."
-                },
-            ));
+            reader = reader.child(
+                ui::empty_state(
+                    "icons/book-open.svg",
+                    "Notes",
+                    if detail.status.pending() {
+                        "Notes appear when processing finishes."
+                    } else {
+                        "No notes are available for this meeting."
+                    },
+                    (!detail.lines.is_empty()).then(|| {
+                        ui::button("read-transcript", ui::Variant::Default)
+                            .label("Read the transcript")
+                            .debug_selector(|| "read-transcript".into())
+                            .on_click(cx.listener(|view, _, _, cx| view.show_transcript(cx)))
+                            .into_any_element()
+                    }),
+                )
+                .p(px(theme::SPACE_4)),
+            );
         }
         if !notes.summary.is_empty() {
             reader = reader.child(
@@ -59,7 +75,7 @@ impl Meeting {
                     .flex()
                     .flex_col()
                     .gap(px(theme::SPACE_2))
-                    .child(section("Summary"))
+                    .child(ui::section("Summary"))
                     .child(theme::READING.style(div()).child(notes.summary.clone())),
             );
         }
@@ -69,7 +85,7 @@ impl Meeting {
                     .flex()
                     .flex_col()
                     .gap(px(theme::SPACE_2))
-                    .child(section("Topics"))
+                    .child(ui::section("Topics"))
                     .children(notes.topics.iter().enumerate().map(|(topic_index, topic)| {
                         div()
                             .id(("topic", topic_index))
@@ -102,8 +118,11 @@ impl Meeting {
                                             row.child(
                                                 theme::META
                                                     .style(
-                                                        button(("topic-time", point_index), label)
-                                                            .role(Role::Link),
+                                                        ui::control(
+                                                            ("topic-time", point_index),
+                                                            label,
+                                                        )
+                                                        .role(Role::Link),
                                                     )
                                                     .flex_shrink_0()
                                                     .h(px(24.))
@@ -145,8 +164,12 @@ impl Meeting {
             .flex_col()
             .gap(px(theme::SPACE_6))
             .min_w_0()
+            .when(!wide, |rail| rail.w_full())
             .when(wide, |rail| {
-                rail.w(relative(0.34)).max_w(px(340.)).flex_shrink_0()
+                rail.w(relative(theme::MEETING_RAIL_SHARE))
+                    .min_w(px(theme::MEETING_RAIL_MIN))
+                    .max_w(px(theme::MEETING_RAIL_MAX))
+                    .flex_shrink_0()
             })
             .children((!detail.todos.is_empty()).then(|| self.action_items(&detail.todos, cx)))
             .children(self.ask_panel(cx));
@@ -154,9 +177,9 @@ impl Meeting {
             div()
                 .flex()
                 .items_start()
-                .gap(px(theme::SPACE_8))
+                .gap(px(theme::MEETING_COLUMN_GAP))
                 .when(!wide, |columns| columns.flex_col())
-                .child(reader)
+                .child(div().flex_1().min_w_0().w_full().child(reader))
                 .when(
                     !detail.todos.is_empty() || self.input.is_some(),
                     |columns| columns.child(rail),
@@ -177,7 +200,7 @@ impl Meeting {
                     .flex()
                     .items_center()
                     .justify_between()
-                    .child(section("Action items"))
+                    .child(ui::section("Action items"))
                     .child(
                         theme::META
                             .style(div())
@@ -202,47 +225,47 @@ impl Meeting {
                         } else {
                             names.join(", ")
                         };
-                        Checkbox::new(("meeting-action-item", id as u64))
-                            .checked(done)
-                            .disabled(pending)
-                            .w_full()
+                        let label = format!("{}; {owner}", todo.task);
+                        let content = div()
                             .min_w_0()
-                            .px(px(theme::SPACE_3))
-                            .py(px(theme::SPACE_2))
-                            .when(index > 0, |row| {
-                                row.border_t_1().border_color(rgb(theme::RULE))
-                            })
-                            .accessibility_label(format!("{}; {owner}", todo.task))
-                            .debug_selector(|| format!("meeting-todo-{id}"))
+                            .flex()
+                            .flex_col()
+                            .gap(px(theme::SPACE_1))
                             .child(
-                                div()
-                                    .min_w_0()
-                                    .flex()
-                                    .flex_col()
-                                    .gap(px(theme::SPACE_1))
-                                    .child(
-                                        theme::BODY
-                                            .style(div())
-                                            .when(done, |task| {
-                                                task.line_through()
-                                                    .text_color(rgb(theme::SECONDARY))
-                                            })
-                                            .child(todo.task.clone()),
-                                    )
-                                    .child(
-                                        theme::META
-                                            .style(div())
-                                            .text_color(rgb(theme::MUTED))
-                                            .child(if pending {
-                                                format!("{owner} · Saving…")
-                                            } else {
-                                                owner
-                                            }),
-                                    ),
+                                theme::BODY
+                                    .style(div())
+                                    .when(done, |task| {
+                                        task.line_through().text_color(rgb(theme::SECONDARY))
+                                    })
+                                    .child(todo.task.clone()),
                             )
-                            .on_change(cx.listener(move |view, value: &bool, _, cx| {
-                                view.toggle(id, *value, cx)
-                            }))
+                            .child(
+                                theme::META
+                                    .style(div())
+                                    .text_color(rgb(theme::MUTED))
+                                    .child(if pending {
+                                        format!("{owner} · Saving…")
+                                    } else {
+                                        owner
+                                    }),
+                            )
+                            .into_any_element();
+                        ui::checkbox(
+                            ("meeting-action-item", id as u64),
+                            label,
+                            done,
+                            pending,
+                            Some(content),
+                            cx.listener(move |view, _, _, cx| view.toggle(id, !done, cx)),
+                        )
+                        .w_full()
+                        .min_w_0()
+                        .px(px(theme::SPACE_3))
+                        .py(px(theme::SPACE_2))
+                        .when(index > 0, |row| {
+                            row.border_t_1().border_color(rgb(theme::RULE))
+                        })
+                        .debug_selector(|| format!("meeting-todo-{id}"))
                     })),
             )
     }
@@ -259,7 +282,7 @@ impl Meeting {
                 .border_t_1()
                 .border_color(rgb(theme::RULE))
                 .pt(px(theme::SPACE_4))
-                .child(section("Ask"))
+                .child(ui::section("Ask"))
                 .child(
                     div()
                         .flex()
@@ -267,15 +290,17 @@ impl Meeting {
                         .gap(px(theme::SPACE_2))
                         .child(
                             div().min_w_0().flex_1().child(
-                                Input::new(input)
+                                theme::BODY
+                                    .style(Input::new(input))
+                                    .py_0()
+                                    .bg(rgb(theme::RAIL))
                                     .aria_label("Ask about this meeting")
                                     .disabled(self.ask.pending),
                             ),
                         )
                         .child(
-                            Button::new("ask-submit")
+                            ui::button("ask-submit", ui::Variant::Primary)
                                 .label("Ask")
-                                .primary()
                                 .loading(self.ask.pending)
                                 .on_click(cx.listener(|view, _, _, cx| {
                                     if let Some((input, _)) = &view.input {
@@ -289,10 +314,8 @@ impl Meeting {
                 )
                 .child(div().flex().flex_wrap().gap(px(theme::SPACE_1)).children(
                     SUGGESTIONS.into_iter().enumerate().map(|(index, prompt)| {
-                        Button::new(("ask-suggestion", index))
+                        ui::button(("ask-suggestion", index), ui::Variant::Default)
                             .label(prompt)
-                            .small()
-                            .outline()
                             .disabled(self.ask.pending)
                             .on_click(cx.listener(move |view, _, window, cx| {
                                 if let Some((input, _)) = &view.input {
@@ -313,10 +336,11 @@ impl Meeting {
                             .flex()
                             .flex_col()
                             .gap(px(theme::SPACE_2))
-                            .child(section("Answer"))
+                            .child(ui::section("Answer"))
                             .child(theme::READING.style(div()).child(text.clone()))
                             .into_any_element(),
-                        Err(error) => notice(error.clone(), true).into_any_element(),
+                        Err(error) => ui::callout("ask-error", error.clone(), ui::Severity::Error)
+                            .into_any_element(),
                     }
                 })),
         )
@@ -350,12 +374,16 @@ fn lines(heading: &'static str, entries: &[SharedString], color: u32) -> Div {
         .flex()
         .flex_col()
         .gap(px(theme::SPACE_2))
-        .child(section(heading))
+        .child(ui::section(heading))
         .children(entries.iter().map(|text| bullet(text.clone(), color)))
 }
 
 fn timeline(timeline: &Timeline, wide: bool) -> Div {
-    let head_width = if wide { 220. } else { 175. };
+    let head_width = if wide {
+        theme::STEM_LABEL_WIDTH
+    } else {
+        theme::COMPACT_STEM_LABEL_WIDTH
+    };
     let ticks = if wide { 4 } else { 2 };
     theme::panel()
         .p(px(theme::SPACE_4))

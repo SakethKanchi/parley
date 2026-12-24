@@ -5,15 +5,15 @@ use gpui::{
     px, rgb,
 };
 use gpui_component::{
-    button::{Button, ButtonVariants},
     input::{Input, InputEvent, InputState},
+    scroll::ScrollableElement,
 };
 use store::SEARCH_LIMIT;
 use web_api::ops;
 
-use crate::{AppData, icons::icon, theme};
+use crate::{AppData, icons::icon, theme, ui};
 
-use super::{Navigate, Screen, coming, heading};
+use super::{Navigate, Screen};
 
 pub struct Search {
     data: AppData,
@@ -81,16 +81,17 @@ impl Search {
     }
 
     fn body(&self, cx: &Context<Self>) -> Div {
-        let (id, message) = match &self.state {
-            State::Empty => (
-                "search-empty",
-                "Enter a word or phrase to search this server’s transcripts.",
-            ),
-            State::Loading => ("search-loading", "Searching transcripts…"),
-            State::Failed(message) => ("search-error", *message),
-            State::Results(groups) if groups.is_empty() => (
-                "search-no-results",
-                "No matching transcript lines. Try a shorter phrase.",
+        match &self.state {
+            State::Empty => div(),
+            State::Loading => div().child(ui::loading("search", "Searching transcripts", 4)),
+            State::Failed(message) => {
+                div().child(ui::callout("search-error", *message, ui::Severity::Error))
+            }
+            State::Results(groups) if groups.is_empty() => ui::empty_state(
+                "search",
+                "No matching transcript lines",
+                "Try a shorter phrase.",
+                None,
             ),
             State::Results(groups) => {
                 let count: usize = groups.iter().map(|group| group.lines.len()).sum();
@@ -99,7 +100,7 @@ impl Search {
                 } else {
                     format!("{count} {}", if count == 1 { "result" } else { "results" })
                 };
-                return div()
+                div()
                     .flex()
                     .flex_col()
                     .gap(px(theme::SPACE_4))
@@ -110,20 +111,9 @@ impl Search {
                             .text_color(rgb(theme::MUTED))
                             .child(status),
                     )
-                    .children(groups.iter().map(|group| results::render(group, cx)));
+                    .children(groups.iter().map(|group| results::render(group, cx)))
             }
-        };
-        div().child(
-            div()
-                .id(id)
-                .role(if matches!(self.state, State::Failed(_)) {
-                    Role::Alert
-                } else {
-                    Role::Status
-                })
-                .text_color(rgb(theme::SECONDARY))
-                .child(message),
-        )
+        }
     }
 }
 
@@ -134,19 +124,16 @@ impl EventEmitter<Navigate> for Search {}
 
 impl Render for Search {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let screen = div()
-            .id("search-scroll")
-            .size_full()
-            .overflow_y_scroll()
-            .flex()
-            .flex_col()
-            .gap(px(theme::SPACE_6))
-            .child(heading("Search"));
+        let screen = ui::scroll_page("search-scroll");
         if self.data.guild_id.is_none() {
-            return screen.child(coming(
-                "No Discord server yet",
-                "Invite the bot to a Discord server to start recording meetings.",
-            ));
+            return screen
+                .child(ui::empty_state(
+                    "search",
+                    "No Discord server yet",
+                    "Invite the bot to a Discord server to start recording meetings.",
+                    None,
+                ))
+                .overflow_y_scrollbar();
         }
         if self.input.is_none() {
             let input =
@@ -166,7 +153,9 @@ impl Render for Search {
             .gap(px(theme::SPACE_2))
             .child(
                 div().flex_1().min_w_0().child(
-                    Input::new(input)
+                    theme::BODY
+                        .style(Input::new(input))
+                        .py_0()
                         .role(Role::SearchInput)
                         .aria_label("Search this server’s transcripts")
                         .prefix(icon("search", 16., theme::MUTED))
@@ -174,20 +163,16 @@ impl Render for Search {
                 ),
             )
             .child(
-                Button::new("submit-search")
+                ui::button("submit-search", ui::Variant::Primary)
                     .label("Search")
-                    .primary()
                     .on_click(cx.listener(|view, _, _, cx| view.submit(cx))),
             );
-        let wide = window.viewport_size().width >= px(1060.);
-        screen.child(div().flex().items_start().gap(px(theme::SPACE_6))
-            .when(!wide, |layout| layout.flex_col())
-            .child(div().w_full().flex_1().min_w_0().flex().flex_col().gap(px(theme::SPACE_3))
-                .child(form).child(self.body(cx)))
-            .child(theme::panel().w(px(208.)).flex_shrink_0().p(px(theme::SPACE_4))
-                .when(!wide, |tips| tips.w_full())
-                .child(theme::TITLE.style(div().id("search-tips").role(Role::Heading).aria_level(2)).child("Search tips"))
-                .child(div().mt(px(theme::SPACE_2)).text_color(rgb(theme::SECONDARY))
-                    .child("Start with one distinctive word. Add more words in the order they were spoken to narrow the results."))))
+        screen.child(div().flex().flex_col().gap(px(theme::SPACE_2))
+            .child(form)
+            .child(div().flex().items_center().flex_wrap().gap(px(theme::SPACE_1))
+                .child(ui::meta("Start with a distinctive word. Add words in the order spoken to narrow results. Submit with"))
+                .child(ui::kbd("Enter"))))
+            .child(self.body(cx))
+            .overflow_y_scrollbar()
     }
 }

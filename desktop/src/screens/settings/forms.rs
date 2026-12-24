@@ -1,24 +1,19 @@
 use gpui::{
-    App, Context, Div, ElementId, Entity, IntoElement, Role, SharedString, Window, div, prelude::*,
-    px, rgb,
+    App, Context, Div, Entity, FontWeight, IntoElement, SharedString, Window, div, prelude::*, px,
+    relative, rgb,
 };
 use gpui_component::{
-    Disableable, IndexPath,
-    button::Button,
+    IndexPath,
     input::{Input, InputState},
     select::{SearchableVec, Select, SelectItem, SelectState},
 };
 
-use crate::theme;
+use crate::{theme, ui};
 
 use super::Settings;
 
-pub(super) fn panel() -> Div {
-    theme::panel()
-        .p(px(theme::SPACE_4))
-        .flex()
-        .flex_col()
-        .gap(px(theme::SPACE_4))
+pub(super) fn group() -> Div {
+    div().flex().flex_col().gap(px(theme::SPACE_2))
 }
 
 pub(super) fn stack() -> Div {
@@ -33,44 +28,44 @@ pub(super) fn actions() -> Div {
         .gap(px(theme::SPACE_2))
 }
 
-pub(super) fn title(text: impl Into<SharedString>) -> Div {
-    theme::TITLE.style(div()).child(text.into())
+pub(super) fn save_actions() -> Div {
+    actions().mt(px(theme::SPACE_2))
 }
 
 pub(super) fn secondary(text: impl Into<SharedString>) -> Div {
     div().text_color(rgb(theme::SECONDARY)).child(text.into())
 }
 
-pub(super) fn feedback(result: &Result<SharedString, String>) -> impl IntoElement {
-    let (text, role, border) = match result {
-        Ok(text) => (text.clone(), Role::Status, theme::RULE),
-        Err(error) => (error.clone().into(), Role::Alert, theme::RECORD_RED),
-    };
-    div()
-        .id("settings-feedback")
-        .role(role)
-        .border_1()
-        .border_color(rgb(border))
-        .rounded(px(theme::CONTROL))
-        .px(px(theme::SPACE_3))
-        .py(px(theme::SPACE_2))
-        .child(text)
-}
-
-pub(super) fn button(
-    id: impl Into<ElementId>,
+pub(super) fn field(
     label: impl Into<SharedString>,
-    busy: bool,
-) -> Button {
-    Button::new(id).label(label).disabled(busy)
+    help: impl Into<SharedString>,
+    control: impl IntoElement,
+) -> Div {
+    let help = help.into();
+    row(
+        stack()
+            .min_w_0()
+            .flex_1()
+            .child(div().font_weight(FontWeight::MEDIUM).child(label.into()))
+            .when(!help.is_empty(), |labels| labels.child(ui::meta(help))),
+        div()
+            .w(relative(theme::SETTINGS_CONTROL_SHARE))
+            .max_w(px(theme::SETTINGS_CONTROL_WIDTH))
+            .child(control),
+    )
 }
 
-pub(super) fn field(label: &'static str, help: &'static str, control: impl IntoElement) -> Div {
-    stack()
+pub(super) fn row(label: impl IntoElement, control: impl IntoElement) -> Div {
+    div()
         .w_full()
-        .max_w(px(480.))
+        .flex()
+        .items_start()
+        .justify_between()
+        .gap(px(theme::SPACE_4))
+        .border_b_1()
+        .border_color(rgb(theme::RULE))
+        .py(px(theme::SPACE_3))
         .child(label)
-        .when(!help.is_empty(), |field| field.child(secondary(help)))
         .child(control)
 }
 

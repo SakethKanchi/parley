@@ -1,7 +1,10 @@
 use gpui::{Context, Div, div, prelude::*};
 use gpui_component::{Disableable, switch::Switch};
 
-use crate::background::{autostart, launch_path};
+use crate::{
+    background::{autostart, launch_path},
+    ui,
+};
 
 use super::{Section, Settings, forms::*};
 
@@ -28,32 +31,25 @@ impl Settings {
 
     pub(super) fn app_view(&self, cx: &mut Context<Self>) -> Div {
         let available = self.autostart.is_some();
-        panel().child(
+        row(
             stack()
-                .child(
-                    div()
-                        .self_start()
-                        .debug_selector(|| "app-autostart".to_owned())
-                        .child(
-                            Switch::new("app-autostart")
-                                .label("Start Parley when I log in")
-                                .checked(self.autostart_enabled.unwrap_or(false))
-                                .disabled(
-                                    !available
-                                        || self.autostart_enabled.is_none()
-                                        || self.busy.is_some(),
-                                )
-                                .on_change(cx.listener(|view, enabled, _, cx| {
-                                    view.save_autostart(*enabled, cx);
-                                })),
-                        ),
-                )
-                .child(secondary(
+                .flex_1()
+                .child("Start Parley when I log in")
+                .child(ui::meta(
                     "Opens Parley in the tray when you sign in to this computer.",
                 ))
                 .when(!available, |row| {
-                    row.child(secondary("No user configuration directory is available."))
+                    row.child(ui::meta("No user configuration directory is available."))
                 }),
+            div().debug_selector(|| "app-autostart".to_owned()).child(
+                Switch::new("app-autostart")
+                    .accessibility_label("Start Parley when I log in")
+                    .checked(self.autostart_enabled.unwrap_or(false))
+                    .disabled(!available || self.autostart_enabled.is_none() || self.busy.is_some())
+                    .on_change(
+                        cx.listener(|view, enabled, _, cx| view.save_autostart(*enabled, cx)),
+                    ),
+            ),
         )
     }
 

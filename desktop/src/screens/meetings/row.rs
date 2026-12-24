@@ -8,8 +8,7 @@ use web_api::ops::initials;
 use crate::{
     icons::icon,
     meeting_rows::{MeetingRow, person_color},
-    screens::button,
-    theme,
+    theme, ui,
 };
 
 pub(super) fn render(row: &MeetingRow, first: bool, last: bool, wide: bool) -> Stateful<Div> {
@@ -30,7 +29,7 @@ pub(super) fn render(row: &MeetingRow, first: bool, last: bool, wide: bool) -> S
             theme::CAPTION
                 .style(div())
                 .font_weight(FontWeight::MEDIUM)
-                .max_w(px(140.))
+                .max_w(px(theme::MEETING_CHANNEL_TAG_MAX))
                 .flex_shrink_0()
                 .truncate()
                 .px(px(6.))
@@ -77,10 +76,19 @@ pub(super) fn render(row: &MeetingRow, first: bool, last: bool, wide: bool) -> S
         .gap(px(theme::SPACE_3))
         .flex_shrink_0()
         .text_color(rgb(theme::MUTED))
-        .child(attendees(&row.attendees, attendee_label.clone()))
         .child(
             div()
-                .w(px(52.))
+                .flex()
+                .flex_col()
+                .gap(px(theme::SPACE_1))
+                .child(attendees(&row.attendees, attendee_label.clone()))
+                .when(!row.talk_share.is_empty(), |column| {
+                    column.child(talk_share(&row.talk_share))
+                }),
+        )
+        .child(
+            div()
+                .w(px(theme::MEETING_ACTION_COUNT_WIDTH))
                 .flex()
                 .items_center()
                 .justify_end()
@@ -88,17 +96,22 @@ pub(super) fn render(row: &MeetingRow, first: bool, last: bool, wide: bool) -> S
                 .child(icon("action-items", 14., theme::MUTED))
                 .child(row.actions.clone()),
         )
-        .child(div().w(px(58.)).text_right().child(row.duration.clone()))
         .child(
             div()
-                .w(px(96.))
+                .w(px(theme::MEETING_DURATION_WIDTH))
+                .text_right()
+                .child(row.duration.clone()),
+        )
+        .child(
+            div()
+                .w(px(theme::MEETING_TIME_WIDTH))
                 .text_right()
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(rgb(theme::SECONDARY))
                 .child(row.time.clone()),
         );
 
-    button(("meeting-row", row.id as u64), row.title.clone())
+    ui::control(("meeting-row", row.id as u64), row.title.clone())
         .aria_description(format!(
             "{}, {attendee_label}, actions open / total: {}, duration: {}, started: {}{}",
             row.channel.as_deref().unwrap_or("No channel"),
@@ -142,6 +155,25 @@ pub(super) fn render(row: &MeetingRow, first: bool, last: bool, wide: bool) -> S
         .when(wide, |row| row.child(icon("chevron", 16., theme::MUTED)))
 }
 
+fn talk_share(shares: &[(String, f64)]) -> Div {
+    let width = theme::TALK_SHARE_WIDTH;
+    let available = (width - shares.len().saturating_sub(1) as f32).max(0.);
+    div()
+        .w(px(width))
+        .h(px(theme::TALK_SHARE_HEIGHT))
+        .flex()
+        .gap(px(1.))
+        .overflow_hidden()
+        .rounded(px(theme::MARK))
+        .bg(rgb(theme::RAIL))
+        .children(shares.iter().map(|(name, percent)| {
+            div()
+                .h_full()
+                .w(px(available * (*percent as f32 / 100.)))
+                .bg(rgb(person_color(name)))
+                .rounded(px(theme::MARK))
+        }))
+}
 fn attendee_label(names: &[SharedString]) -> SharedString {
     let Some((first, others)) = names.split_first() else {
         return "No attendees".into();
@@ -160,7 +192,7 @@ fn attendees(names: &[SharedString], label: SharedString) -> impl IntoElement {
         .id("attendees")
         .role(Role::Group)
         .aria_label(label.clone())
-        .w(px(132.))
+        .w(px(theme::MEETING_ATTENDEES_WIDTH))
         .flex_shrink_0()
         .flex()
         .items_center()

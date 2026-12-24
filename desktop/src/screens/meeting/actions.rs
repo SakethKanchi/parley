@@ -2,14 +2,12 @@ use std::{cell::RefCell, collections::BTreeSet, future::Future, path::PathBuf, r
 
 use gpui::{Context, IntoElement, Role, SharedString, Window, div, prelude::*, px, rgb};
 use gpui_component::{
-    Disableable, Sizable, WindowExt,
-    button::{Button, ButtonVariants},
-    checkbox::Checkbox,
+    Disableable, Icon, WindowExt, checkbox::Checkbox, notification::Notification,
 };
 use store::TodoPatch;
 use web_api::{AppState, ops};
 
-use crate::theme;
+use crate::{theme, ui};
 
 use super::{
     Meeting, Navigate, Screen,
@@ -43,11 +41,10 @@ impl Meeting {
             .gap(px(theme::SPACE_1))
             .flex_shrink_0()
             .child(
-                Button::new("meeting-export")
+                ui::button("meeting-export", ui::Variant::Quiet)
+                    .icon(Icon::empty().path("icons/download.svg"))
                     .label("Export")
                     .accessibility_label("Export meeting as Markdown")
-                    .small()
-                    .ghost()
                     .loading(self.work == Some(Work::Export))
                     .disabled(busy)
                     .debug_selector(|| "export-meeting".into())
@@ -56,10 +53,9 @@ impl Meeting {
             .when(detail.can_manage, |actions| {
                 actions
                     .child(
-                        Button::new("meeting-merge")
+                        ui::button("meeting-merge", ui::Variant::Quiet)
+                            .icon(Icon::empty().path("icons/merge.svg"))
                             .label("Merge")
-                            .small()
-                            .ghost()
                             .disabled(busy)
                             .loading(self.work == Some(Work::Merge))
                             .debug_selector(|| "open-merge-meeting".into())
@@ -68,12 +64,9 @@ impl Meeting {
                             ),
                     )
                     .child(
-                        Button::new("meeting-delete")
+                        ui::button("meeting-delete", ui::Variant::quiet_danger(cx))
+                            .icon(Icon::empty().path("icons/trash.svg"))
                             .label("Delete")
-                            .small()
-                            .danger()
-                            .outline()
-                            .text_color(rgb(theme::PAPER))
                             .disabled(busy)
                             .loading(self.work == Some(Work::Delete))
                             .debug_selector(|| "open-delete-meeting".into())
@@ -102,7 +95,7 @@ impl Meeting {
             return;
         }
         self.work = Some(work);
-        self.feedback = None;
+        self.error = None;
         let task = self.data.spawn(operation);
         cx.spawn(async move |view, cx| {
             let result = task
@@ -112,16 +105,20 @@ impl Meeting {
             let _ = view.update(cx, |view, cx| {
                 view.work = None;
                 match result {
-                    Ok(()) if work == Work::Delete => cx.emit(Navigate(Screen::Meetings)),
                     Ok(()) => {
-                        view.feedback = Some(Ok(match work {
+                        let message = match work {
                             Work::Merge => "Meetings merged.",
+                            Work::Delete => "Meeting deleted.",
                             _ => "Retry started.",
+                        };
+                        ui::notify(view.window, Notification::success(message), cx);
+                        if work == Work::Delete {
+                            cx.emit(Navigate(Screen::Meetings));
+                        } else {
+                            view.reload(cx);
                         }
-                        .into()));
-                        view.reload(cx);
                     }
-                    Err(error) => view.feedback = Some(Err(error.to_string().into())),
+                    Err(error) => view.error = Some(error.to_string().into()),
                 }
                 cx.notify();
             });
@@ -143,9 +140,9 @@ impl Meeting {
             dialog.title("Delete this meeting?")
                 .child(secondary(format!("Delete {title}, its transcript, notes, action items and saved audio. This cannot be undone.")))
                 .footer(div().flex().justify_end().gap(px(theme::SPACE_2))
-                    .child(Button::new("cancel-meeting-delete").label("Cancel")
+                    .child(ui::button("cancel-meeting-delete", ui::Variant::Default).label("Cancel")
                         .on_click(|_, window, cx| window.close_dialog(cx)))
-                    .child(Button::new("confirm-meeting-delete").label("Delete meeting").danger()
+                    .child(ui::button("confirm-meeting-delete", ui::Variant::Danger).label("Delete meeting")
                         .debug_selector(|| "confirm-delete-meeting".into())
                         .on_click(move |_, window, cx| {
                             let _ = view.update(cx, |meeting, cx| {
@@ -169,7 +166,7 @@ impl Meeting {
         let selected = Rc::new(RefCell::new(BTreeSet::new()));
         let view = cx.weak_entity();
         window.open_dialog(cx, move |dialog, _, _| {
-            let cancel = Button::new("cancel-meeting-merge").label("Cancel")
+            let cancel = ui::button("cancel-meeting-merge", ui::Variant::Default).label("Cancel")
                 .on_click(|_, window, cx| window.close_dialog(cx));
             let dialog = dialog.title("Merge into this meeting");
             if links.is_empty() {
@@ -195,7 +192,7 @@ impl Meeting {
             let submit = {
                 let view = view.clone();
                 let selected = selected.clone();
-                Button::new("confirm-meeting-merge").label("Merge selected meetings").danger()
+                ui::button("confirm-meeting-merge", ui::Variant::Danger).label("Merge selected meetings")
                     .disabled(checked.is_empty()).debug_selector(|| "confirm-merge-meeting".into())
                     .on_click(move |_, window, cx| {
                         let sources = selected.borrow().iter().copied().map(Ok).collect();
@@ -228,7 +225,7 @@ impl Meeting {
                 },
             )
         });
-        self.feedback = None;
+        self.error = None;
         cx.spawn(async move |view, cx| {
             let result = task.await;
             let _ = view.update(cx, |view, cx| {
@@ -245,11 +242,9 @@ impl Meeting {
                         }
                     }
                     Err(error) => {
-                        view.feedback = Some(Err(format!(
-                            "Could not update the action item: {}",
-                            error.message()
+                        view.error = Some(
+                            format!("Could not update the action item: {}", error.message()).into(),
                         )
-                        .into()))
                     }
                 }
                 cx.notify();
@@ -301,7 +296,7 @@ impl Meeting {
             return;
         }
         let Some(home) = dirs::home_dir() else {
-            self.feedback = Some(Err("Parley could not find your home folder.".into()));
+            self.error = Some("Parley could not find your home folder.".into());
             cx.notify();
             return;
         };
@@ -317,7 +312,7 @@ impl Meeting {
         let id = self.id;
         let data = self.data.clone();
         self.work = Some(Work::Export);
-        self.feedback = None;
+        self.error = None;
         cx.spawn(async move |view, cx| {
             let saved = match dialog.await {
                 Ok(Ok(None)) => None,
@@ -329,15 +324,21 @@ impl Meeting {
             };
             let _ = view.update(cx, |view, cx| {
                 view.work = None;
-                view.feedback = saved.map(|result| {
+                if let Some(result) = saved {
                     match result
                         .map_err(anyhow::Error::from)
                         .and_then(|result| result)
                     {
-                        Ok(path) => Ok(format!("Saved Markdown to {}", path.display()).into()),
-                        Err(error) => Err(format!("Could not export Markdown: {error}").into()),
+                        Ok(path) => ui::notify(
+                            view.window,
+                            Notification::success(format!("Saved Markdown to {}", path.display())),
+                            cx,
+                        ),
+                        Err(error) => {
+                            view.error = Some(format!("Could not export Markdown: {error}").into())
+                        }
                     }
-                });
+                }
                 cx.notify();
             });
         })

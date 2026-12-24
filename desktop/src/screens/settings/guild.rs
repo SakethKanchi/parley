@@ -1,16 +1,12 @@
 use gpui::{Context, Div, Window, div, prelude::*, px, rgb};
-use gpui_component::{
-    Disableable,
-    button::{Button, ButtonVariants},
-    switch::Switch,
-};
+use gpui_component::{Disableable, switch::Switch};
 use serde_json::json;
 use web_api::{
     ops,
     updates::{Frequency, VERSION},
 };
 
-use crate::{screens::op_error, theme};
+use crate::{screens::op_error, theme, ui};
 
 use super::{Section, Settings, forms::*};
 
@@ -52,7 +48,7 @@ impl Settings {
         }
         let form = self.delivery.as_ref().unwrap();
         let busy = self.busy.is_some();
-        panel()
+        group()
             .child(choice_field(
                 "delivery-channel",
                 "Post notes to",
@@ -65,9 +61,8 @@ impl Settings {
                     actions()
                         .child(secondary("No text channels are listed."))
                         .child(
-                            Button::new("delivery-connection")
+                            ui::button("delivery-connection", ui::Variant::Quiet)
                                 .label("Open Connection")
-                                .ghost()
                                 .on_click(
                                     cx.listener(|view, _, _, cx| {
                                         view.show(Section::Connection, cx)
@@ -75,8 +70,9 @@ impl Settings {
                                 ),
                         )
                         .child(
-                            button("refresh-delivery-channels", "Reload channels", busy)
-                                .ghost()
+                            ui::button("refresh-delivery-channels", ui::Variant::Quiet)
+                                .label("Reload channels")
+                                .disabled(busy)
                                 .on_click(cx.listener(|view, _, _, cx| {
                                     view.delivery = None;
                                     cx.notify();
@@ -84,26 +80,27 @@ impl Settings {
                         ),
                 )
             })
-            .child(
+            .child(row(
                 stack()
-                    .child(
-                        Switch::new("delivery-thread")
-                            .label("Post notes in a thread")
-                            .checked(form.thread)
-                            .disabled(busy)
-                            .on_change(cx.listener(|view, enabled, _, cx| {
-                                view.delivery.as_mut().unwrap().thread = *enabled;
-                                cx.notify();
-                            })),
-                    )
-                    .child(secondary(
+                    .flex_1()
+                    .child("Post notes in a thread")
+                    .child(ui::meta(
                         "Keep notes for each meeting together in their own thread.",
                     )),
-            )
+                Switch::new("delivery-thread")
+                    .accessibility_label("Post notes in a thread")
+                    .checked(form.thread)
+                    .disabled(busy)
+                    .on_change(cx.listener(|view, enabled, _, cx| {
+                        view.delivery.as_mut().unwrap().thread = *enabled;
+                        cx.notify();
+                    })),
+            ))
             .child(
-                actions().child(
-                    button("save-delivery", "Save delivery", busy)
-                        .primary()
+                save_actions().child(
+                    ui::button("save-delivery", ui::Variant::Primary)
+                        .label("Save delivery")
+                        .disabled(busy)
                         .on_click(cx.listener(|view, _, _, cx| {
                             let form = view.delivery.as_ref().unwrap();
                             let channel = selected(&form.channel, cx);
@@ -124,27 +121,25 @@ impl Settings {
             .auto_join
             .unwrap_or_else(|| self.saved_config().auto_join.unwrap_or(true));
         let busy = self.busy.is_some();
-        panel()
+        group()
+            .child(row(
+                stack().flex_1().child("Auto-join voice").child(ui::meta(
+                    "Start recording when two or more people are in a voice channel.",
+                )),
+                Switch::new("recording-auto-join")
+                    .accessibility_label("Auto-join voice")
+                    .checked(current)
+                    .disabled(busy)
+                    .on_change(cx.listener(|view, enabled, _, cx| {
+                        view.auto_join = Some(*enabled);
+                        cx.notify();
+                    })),
+            ))
             .child(
-                stack()
-                    .child(
-                        Switch::new("recording-auto-join")
-                            .label("Auto-join voice")
-                            .checked(current)
-                            .disabled(busy)
-                            .on_change(cx.listener(|view, enabled, _, cx| {
-                                view.auto_join = Some(*enabled);
-                                cx.notify();
-                            })),
-                    )
-                    .child(secondary(
-                        "Start recording when two or more people are in a voice channel.",
-                    )),
-            )
-            .child(
-                actions().child(
-                    button("save-recording", "Save recording", busy)
-                        .primary()
+                save_actions().child(
+                    ui::button("save-recording", ui::Variant::Primary)
+                        .label("Save recording")
+                        .disabled(busy)
                         .on_click(cx.listener(move |view, _, _, cx| {
                             view.save_guild(
                                 json!({"autoJoin": current}),
@@ -172,29 +167,29 @@ impl Settings {
                 cx,
             ),
         });
-        panel()
+        group()
             .child(
                 actions()
                     .gap(px(theme::SPACE_6))
                     .child(
                         stack()
-                            .child(title("Current version"))
+                            .child(ui::section("Current version"))
                             .child(theme::BODY.style(div()).child(format!("v{VERSION}"))),
                     )
-                    .child(
-                        stack()
-                            .child(title("Latest release"))
-                            .child(match updates.latest() {
-                                Some(release) => div().child(format!("v{}", release.version)),
-                                None => secondary("Not known yet"),
-                            }),
-                    ),
+                    .child(stack().child(ui::section("Latest release")).child(
+                        match updates.latest() {
+                            Some(release) => div().child(format!("v{}", release.version)),
+                            None => secondary("Not known yet"),
+                        },
+                    )),
             )
             .child(
                 actions()
                     .child(
-                        button("check-updates", "Check now", busy).on_click(cx.listener(
-                            |view, _, _, cx| {
+                        ui::button("check-updates", ui::Variant::Default)
+                            .label("Check now")
+                            .disabled(busy)
+                            .on_click(cx.listener(|view, _, _, cx| {
                                 let state = view.data.state.clone();
                                 view.run(
                                     cx,
@@ -203,14 +198,12 @@ impl Settings {
                                     },
                                     |_, ()| Ok("Release check complete.".into()),
                                 );
-                            },
-                        )),
+                            })),
                     )
                     .children(updates.latest().map(|release| {
                         let url = release.url();
-                        Button::new("release-notes")
+                        ui::button("release-notes", ui::Variant::Quiet)
                             .label("View release")
-                            .ghost()
                             .on_click(move |_, _, cx| cx.open_url(&url))
                     })),
             )
@@ -222,9 +215,10 @@ impl Settings {
                 busy,
             ))
             .child(
-                actions().child(
-                    button("save-updates", "Save update settings", busy)
-                        .primary()
+                save_actions().child(
+                    ui::button("save-updates", ui::Variant::Primary)
+                        .label("Save update settings")
+                        .disabled(busy)
                         .on_click(cx.listener(|view, _, _, cx| {
                             let form = view.updates.as_ref().unwrap();
                             let Some(frequency) = Frequency::parse(selected(&form.frequency, cx))
@@ -247,15 +241,11 @@ impl Settings {
     }
 
     pub(super) fn member_dashboard(&self) -> Div {
-        panel().child(
-            stack()
-                .child(
-                    Switch::new("member-dashboard-enabled")
-                        .label("Enable member dashboard")
-                        .checked(false)
-                        .disabled(true),
-                )
-                .child(secondary("Coming soon")),
+        ui::empty_state(
+            "icons/users.svg",
+            "Member dashboard is unavailable",
+            "This install does not currently host a dashboard for server members.",
+            None,
         )
     }
 
@@ -280,22 +270,31 @@ impl Settings {
     }
 
     pub(super) fn commands_view(&self) -> Div {
-        panel()
-            .child(secondary(
+        group()
+            .child(ui::callout(
+                "commands-help",
                 "To add, edit, or remove commands, open Settings → Commands in the web dashboard.",
+                ui::Severity::Info,
             ))
             .child(match &self.commands {
-                None => secondary("Loading commands…"),
-                Some(Err(error)) => secondary(error.clone()),
-                Some(Ok(commands)) if commands.is_empty() => {
-                    secondary("This server has no custom commands.")
-                }
+                None => div().child(ui::loading("icons/terminal.svg", "Fetching commands", 3)),
+                Some(Err(error)) => div().child(ui::callout(
+                    "commands-error",
+                    error.clone(),
+                    ui::Severity::Error,
+                )),
+                Some(Ok(commands)) if commands.is_empty() => ui::empty_state(
+                    "icons/terminal.svg",
+                    "No custom commands",
+                    "Add commands in the web dashboard.",
+                    None,
+                ),
                 Some(Ok(commands)) => stack().children(commands.iter().map(|command| {
                     stack()
                         .border_t_1()
                         .border_color(rgb(theme::RULE))
                         .py(px(theme::SPACE_2))
-                        .child(title(format!("/{}", command.spec.name)))
+                        .child(ui::section(format!("/{}", command.spec.name)))
                         .child(secondary(command.spec.description.clone()))
                 })),
             })

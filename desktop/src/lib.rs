@@ -5,6 +5,7 @@ mod screens;
 pub mod secrets;
 mod shell;
 pub mod theme;
+mod ui;
 
 pub use icons::Icons;
 pub use screens::{Screen, first_run::initial_screen};

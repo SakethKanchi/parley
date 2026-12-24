@@ -11,8 +11,8 @@ use std::{
 };
 
 use gpui::{
-    AnyView, App, Context, Entity, EventEmitter, KeyBinding, Render, Role, SharedString,
-    Subscription, Task, Window, actions, div, prelude::*, px, rgb,
+    AnyElement, AnyView, App, Context, Entity, EventEmitter, KeyBinding, Render, Role,
+    SharedString, Subscription, Task, Window, actions, div, prelude::*, px, rgb,
 };
 use store::Store;
 use tokio::{runtime::Handle, task::JoinHandle};
@@ -23,7 +23,7 @@ use crate::{
         Navigate, Screen, action_items::ActionItems, analytics::Analytics, first_run::FirstRun,
         live::Live, meeting::Meeting, meetings::Meetings, search::Search, settings::Settings,
     },
-    theme,
+    theme, ui,
 };
 
 const REFRESH_INTERVAL: Duration = Duration::from_secs(3);
@@ -105,6 +105,7 @@ impl Guild {
 struct RoutedView {
     view: AnyView,
     _navigation: Subscription,
+    _toolbar: Option<Subscription>,
 }
 
 impl RoutedView {
@@ -113,9 +114,13 @@ impl RoutedView {
         cx: &mut Context<AppShell>,
     ) -> Self {
         let navigation = cx.subscribe(&view, |shell, _, event, cx| shell.navigate(event.0, cx));
+        let toolbar = (std::any::TypeId::of::<V>() == std::any::TypeId::of::<Meeting>()
+            || std::any::TypeId::of::<V>() == std::any::TypeId::of::<ActionItems>())
+        .then(|| cx.observe(&view, |_, _, cx| cx.notify()));
         Self {
             view: view.into(),
             _navigation: navigation,
+            _toolbar: toolbar,
         }
     }
 }
@@ -176,6 +181,26 @@ impl AppShell {
         };
         shell.refresh_guilds(cx);
         shell
+    }
+
+    /// Selects a Settings section by its stable slug, without pointer input.
+    pub fn select_settings_section(&self, slug: &str, cx: &mut App) -> bool {
+        self.routed
+            .view
+            .clone()
+            .downcast::<Settings>()
+            .is_ok_and(|view| view.update(cx, |view, cx| view.select_section(slug, cx)))
+    }
+
+    pub(crate) fn meeting(&self) -> Option<Entity<Meeting>> {
+        self.routed.view.clone().downcast::<Meeting>().ok()
+    }
+
+    /// Opens the current meeting's transcript without changing focus.
+    pub fn show_transcript(&self, cx: &mut App) {
+        if let Some(view) = self.meeting() {
+            view.update(cx, Meeting::show_transcript);
+        }
     }
 
     fn build_view(
@@ -315,8 +340,40 @@ fn has_recording(data: &AppData) -> bool {
         .is_some_and(|guild| web_api::ops::is_recording(&data.state, guild))
 }
 
+impl AppShell {
+    fn toolbar(&self, cx: &mut Context<Self>) -> AnyElement {
+        if let Some(meeting) = self.meeting() {
+            return meeting.update(cx, |view, cx| view.toolbar(cx).into_any_element());
+        }
+        let actions = (self.route == Screen::ActionItems).then(|| {
+            let items = self
+                .routed
+                .view
+                .clone()
+                .downcast::<ActionItems>()
+                .ok()
+                .unwrap();
+            items.update(cx, |view, cx| view.toolbar_actions(cx).into_any_element())
+        });
+        ui::toolbar(
+            ui::toolbar_title(self.route.title()),
+            div()
+                .children(actions)
+                .when(self.route == Screen::FirstRun, |right| {
+                    right.child(theme::wordmark())
+                }),
+        )
+        .when(
+            cfg!(target_os = "macos") && self.route == Screen::FirstRun,
+            |toolbar| toolbar.pl(px(theme::TRAFFIC_LIGHT_CLEARANCE)),
+        )
+        .into_any_element()
+    }
+}
+
 impl Render for AppShell {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let toolbar = self.toolbar(cx);
         theme::BODY
             .style(
                 div()
@@ -336,7 +393,7 @@ impl Render for AppShell {
                 )
             })
             .when(self.route != Screen::FirstRun, |shell| {
-                shell.child(sidebar::render(self, cx))
+                shell.child(sidebar::render(self, window, cx))
             })
             .child(
                 div()
@@ -345,20 +402,21 @@ impl Render for AppShell {
                     .h_full()
                     .overflow_hidden()
                     .flex()
-                    .justify_center()
+                    .flex_col()
+                    .child(toolbar)
+                    .when(
+                        !matches!(self.route, Screen::FirstRun | Screen::Settings)
+                            && !self.setup_gaps.is_empty(),
+                        |content| content.child(setup_gaps::banner(&self.setup_gaps, cx)),
+                    )
                     .child(
-                        div()
-                            .w_full()
-                            .max_w(px(theme::CONTENT_MAX))
-                            .h_full()
-                            .p(px(theme::SPACE_8))
-                            .flex()
-                            .flex_col()
-                            .when(
-                                self.route != Screen::FirstRun && !self.setup_gaps.is_empty(),
-                                |content| content.child(setup_gaps::banner(&self.setup_gaps, cx)),
-                            )
-                            .child(div().flex_1().min_h_0().child(self.routed.view.clone())),
+                        div().flex().justify_center().flex_1().min_h_0().child(
+                            div()
+                                .w_full()
+                                .max_w(px(theme::CONTENT_MAX))
+                                .h_full()
+                                .child(self.routed.view.clone()),
+                        ),
                     ),
             )
     }

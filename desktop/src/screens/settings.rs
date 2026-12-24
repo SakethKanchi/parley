@@ -10,19 +10,15 @@ mod transcription;
 use std::{future::Future, time::Duration};
 
 use gpui::{
-    Context, Div, Entity, EventEmitter, IntoElement, Render, Role, SharedString, Task, Window, div,
-    prelude::*, px,
+    AnyWindowHandle, Context, Div, Entity, EventEmitter, IntoElement, Render, Role, SharedString,
+    Task, Window, div, prelude::*, px, rgb,
 };
-use gpui_component::{
-    input::TextareaState,
-    scroll::ScrollableElement,
-    tab::{Tab, TabBar},
-};
+use gpui_component::{input::TextareaState, notification::Notification, scroll::ScrollableElement};
 use serde_json::Value;
 use store::config::GuildConfig;
 use web_api::ops;
 
-use crate::{AppData, background::autostart, theme};
+use crate::{AppData, background::autostart, icons::icon, theme, ui};
 
 use self::{
     connection::{ConnectionForm, KeyEditor},
@@ -30,7 +26,7 @@ use self::{
     notes::NotesForm,
     transcription::SpeechForm,
 };
-use super::{Navigate, Screen, heading, op_error};
+use super::{Navigate, Screen, op_error};
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 enum Section {
@@ -48,18 +44,58 @@ enum Section {
 }
 
 impl Section {
-    const ALL: [Self; 10] = [
-        Self::Connection,
-        Self::Notes,
-        Self::Transcription,
-        Self::Keys,
-        Self::Delivery,
-        Self::Recording,
-        Self::Updates,
-        Self::MemberDashboard,
-        Self::Commands,
-        Self::App,
+    const GROUPS: [(&'static str, [Self; 5]); 2] = [
+        (
+            "This server",
+            [
+                Self::Notes,
+                Self::Transcription,
+                Self::Delivery,
+                Self::Recording,
+                Self::Commands,
+            ],
+        ),
+        (
+            "This install",
+            [
+                Self::Connection,
+                Self::Keys,
+                Self::Updates,
+                Self::MemberDashboard,
+                Self::App,
+            ],
+        ),
     ];
+
+    fn slug(self) -> &'static str {
+        match self {
+            Self::Connection => "connection",
+            Self::Notes => "notes",
+            Self::Transcription => "transcription",
+            Self::Keys => "keys",
+            Self::Delivery => "delivery",
+            Self::Recording => "recording",
+            Self::Updates => "updates",
+            Self::MemberDashboard => "member-dashboard",
+            Self::Commands => "commands",
+            Self::App => "app",
+        }
+    }
+
+    fn glyph(self) -> &'static str {
+        match self {
+            Self::Connection => "icons/bot.svg",
+            Self::Notes => "icons/book-open.svg",
+            Self::Transcription => "icons/audio-lines.svg",
+            Self::Keys => "icons/key-round.svg",
+            Self::Delivery => "icons/send.svg",
+            Self::Recording => "icons/mic.svg",
+            Self::Updates => "icons/rotate-ccw.svg",
+            Self::MemberDashboard => "icons/users.svg",
+            Self::Commands => "icons/terminal.svg",
+            Self::App => "icons/monitor.svg",
+        }
+    }
 
     fn label(self) -> &'static str {
         match self {
@@ -107,7 +143,8 @@ pub struct Settings {
     data: AppData,
     section: Section,
     config: Option<Result<GuildConfig, String>>,
-    feedback: Option<(Section, Result<SharedString, String>)>,
+    error: Option<(Section, String)>,
+    window: Option<AnyWindowHandle>,
     busy: Option<Section>,
     connection: Option<ConnectionForm>,
     key_editor: Option<KeyEditor>,
@@ -146,7 +183,8 @@ impl Settings {
             data,
             section: Section::default(),
             config: None,
-            feedback: None,
+            error: None,
+            window: None,
             busy: None,
             connection: None,
             key_editor: None,
@@ -197,6 +235,19 @@ impl Settings {
             .expect("guild form requires a loaded config")
     }
 
+    pub(crate) fn select_section(&mut self, slug: &str, cx: &mut Context<Self>) -> bool {
+        if let Some(section) = Section::GROUPS
+            .into_iter()
+            .flat_map(|(_, sections)| sections)
+            .find(|section| section.slug() == slug)
+        {
+            self.show(section, cx);
+            true
+        } else {
+            false
+        }
+    }
+
     fn show(&mut self, section: Section, cx: &mut Context<Self>) {
         if section != self.section {
             self.section = section;
@@ -212,7 +263,22 @@ impl Settings {
     }
 
     fn report(&mut self, result: Result<SharedString, String>, cx: &mut Context<Self>) {
-        self.feedback = Some((self.section, result));
+        self.finish_feedback(self.section, result, cx);
+    }
+
+    fn finish_feedback(
+        &mut self,
+        section: Section,
+        result: Result<SharedString, String>,
+        cx: &mut Context<Self>,
+    ) {
+        self.error = match result {
+            Ok(message) => {
+                ui::notify(self.window, Notification::success(message), cx);
+                None
+            }
+            Err(error) => Some((section, error)),
+        };
         cx.notify();
     }
 
@@ -253,7 +319,7 @@ impl Settings {
         }
         let section = self.section;
         self.busy = Some(section);
-        self.feedback = None;
+        self.error = None;
         let task = self.data.spawn(work);
         cx.spawn(async move |view, cx| {
             let result = task
@@ -261,8 +327,8 @@ impl Settings {
                 .unwrap_or_else(|_| Err("Could not complete this action. Try again.".into()));
             let _ = view.update(cx, |view, cx| {
                 view.busy = None;
-                view.feedback = Some((section, result.and_then(|value| finish(view, value))));
-                cx.notify();
+                let result = result.and_then(|value| finish(view, value));
+                view.finish_feedback(section, result, cx);
             });
         })
         .detach();
@@ -272,19 +338,27 @@ impl Settings {
     fn section_content(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
         if self.section.guild() {
             if self.data.guild_id.is_none() {
-                return forms::panel().child(forms::secondary(
+                return ui::empty_state(
+                    "icons/users.svg",
+                    "No Discord server selected",
                     "Select a Discord server to edit these settings.",
-                ));
+                    None,
+                );
             }
             match &self.config {
-                None => return forms::panel().child(forms::secondary("Loading server settings…")),
+                None => return div().child(ui::loading("settings", "Fetching server settings", 4)),
                 Some(Err(error)) => {
-                    return forms::panel()
-                        .child(forms::feedback(&Err(error.clone())))
-                        .child(
-                            forms::button("settings-retry", "Retry", false)
-                                .on_click(cx.listener(|view, _, _, cx| view.load_config(cx))),
-                        );
+                    return ui::empty_state(
+                        "settings",
+                        "Could not load server settings",
+                        error.clone(),
+                        Some(
+                            ui::button("settings-retry", ui::Variant::Default)
+                                .label("Retry")
+                                .on_click(cx.listener(|view, _, _, cx| view.load_config(cx)))
+                                .into_any_element(),
+                        ),
+                    );
                 }
                 Some(Ok(_)) => {}
             }
@@ -308,70 +382,112 @@ impl EventEmitter<Navigate> for Settings {}
 
 impl Render for Settings {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.window = Some(window.window_handle());
         let section = self.section;
-        let tabs = theme::TAB
-            .style(TabBar::new("settings-tabs").underline())
-            .selected_index(
-                Section::ALL
-                    .iter()
-                    .position(|item| *item == section)
-                    .unwrap(),
-            )
-            .children(
-                Section::ALL.map(|section| theme::TAB.style(Tab::new().label(section.label()))),
-            )
-            .on_click(
-                cx.listener(|view, index: &usize, _, cx| view.show(Section::ALL[*index], cx)),
-            );
-        div()
-            .size_full()
+        let nav = div()
+            .id("settings-sections")
+            .role(Role::TabList)
+            .aria_label("Settings sections")
+            .w(px(theme::SETTINGS_NAV_WIDTH))
+            .flex_shrink_0()
+            .h_full()
             .flex()
             .flex_col()
             .gap(px(theme::SPACE_4))
-            .child(heading("Settings"))
-            .child(tabs)
+            .py(px(theme::SPACE_6))
+            .pr(px(theme::SCROLL_GUTTER))
+            .children(Section::GROUPS.into_iter().map(|(label, sections)| {
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(theme::SPACE_1))
+                    .child(
+                        theme::COLUMN_HEAD
+                            .style(div())
+                            .text_color(rgb(theme::MUTED))
+                            .px(px(theme::SPACE_2))
+                            .child(label),
+                    )
+                    .children(sections.into_iter().map(|item| {
+                        let current = item == section;
+                        ui::control(item.slug(), item.label())
+                            .role(Role::Tab)
+                            .debug_selector(move || format!("settings-section-{}", item.slug()))
+                            .aria_selected(current)
+                            .flex()
+                            .items_center()
+                            .gap(px(theme::SPACE_2))
+                            .h(px(theme::NAV_HEIGHT))
+                            .flex_shrink_0()
+                            .px(px(theme::SPACE_2))
+                            .rounded(px(theme::CONTROL))
+                            .text_color(rgb(if current {
+                                theme::PAPER
+                            } else {
+                                theme::SECONDARY
+                            }))
+                            .when(current, |entry| {
+                                entry.bg(rgb(theme::SURFACE)).border_color(rgb(theme::RULE))
+                            })
+                            .child(icon(
+                                item.glyph(),
+                                16.,
+                                if current { theme::AMBER } else { theme::MUTED },
+                            ))
+                            .child(item.label())
+                            .on_click(cx.listener(move |view, _, _, cx| view.show(item, cx)))
+                    }))
+            }))
+            .overflow_y_scrollbar();
+        div()
+            .size_full()
+            .flex()
+            .pl(px(theme::CONTENT_INSET))
+            .gap(px(theme::SPACE_3))
+            .child(nav)
             .child(
                 div()
-                    .id(section.label())
+                    .id(section.slug())
+                    .role(Role::TabPanel)
+                    .aria_label(section.label())
+                    .h_full()
                     .flex_1()
-                    .min_h_0()
-                    .overflow_y_scrollbar()
+                    .min_w_0()
+                    .py(px(theme::SPACE_6))
+                    .pr(px(theme::CONTENT_INSET + theme::SCROLL_GUTTER))
                     .child(
                         div()
                             .w_full()
-                            .max_w(px(864.))
+                            .max_w(px(theme::SETTINGS_CONTENT_WIDTH))
                             .flex()
                             .flex_col()
                             .gap(px(theme::SPACE_4))
-                            .pb(px(theme::SPACE_6))
                             .child(
                                 div()
-                                    .flex()
-                                    .flex_col()
-                                    .gap(px(theme::SPACE_1))
-                                    .child(
-                                        theme::TITLE
-                                            .style(
-                                                div()
-                                                    .id("settings-section-heading")
-                                                    .role(Role::Heading)
-                                                    .aria_level(2),
-                                            )
-                                            .child(section.label()),
-                                    )
+                                    .border_b_1()
+                                    .border_color(rgb(theme::RULE))
+                                    .pb(px(theme::SPACE_3))
+                                    .child(ui::section(section.label()))
                                     .child(forms::secondary(section.description())),
                             )
                             .when(self.busy == Some(section), |panel| {
-                                panel.child(forms::secondary("Working…"))
+                                panel.child(ui::meta("Working…"))
                             })
                             .children(
-                                self.feedback
+                                self.error
                                     .as_ref()
-                                    .filter(|(tab, _)| *tab == section)
-                                    .map(|(_, result)| forms::feedback(result)),
+                                    .filter(|(current, _)| *current == section)
+                                    .map(|(_, error)| {
+                                        ui::callout(
+                                            "settings-feedback",
+                                            error.clone(),
+                                            ui::Severity::Error,
+                                        )
+                                    }),
                             )
                             .child(self.section_content(window, cx)),
-                    ),
+                    )
+                    .overflow_y_scrollbar(),
             )
     }
 }

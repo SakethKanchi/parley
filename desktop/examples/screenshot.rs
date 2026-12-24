@@ -9,14 +9,12 @@
 //! Set PARLEY_SCREENSHOT_QUERY to enter and submit a query on the Search screen.
 //! For the seeded launch meeting, set `PARLEY_SCREENSHOT_TRANSCRIPT=1` to select Transcript.
 //! For Settings, set `PARLEY_SCREENSHOT_SETTINGS_TAB` to the section slug.
+//! Set `PARLEY_SCREENSHOT_SIZE=900x600` to override the default viewport.
 
 use std::{env, io, path::PathBuf, sync::Arc};
 
 use async_trait::async_trait;
-use gpui::{
-    AppContext, HeadlessAppContext, MouseButton, MouseDownEvent, MouseUpEvent, PlatformInput,
-    point, px, size,
-};
+use gpui::{AppContext, HeadlessAppContext, px, size};
 use gpui_component::Root;
 use gpui_platform::{current_headless_renderer, current_platform};
 use parley_desktop::{AppData, AppShell, Icons, Screen, bind_keys, theme};
@@ -87,10 +85,35 @@ fn main() -> anyhow::Result<()> {
         theme::install_components(cx);
         Ok(())
     })?;
-    let window = cx.open_window(size(px(1280.), px(820.)), |window, cx| {
-        let shell = cx.new(|cx| AppShell::new(data, route, window, cx));
-        cx.new(|cx| Root::new(shell, window, cx))
-    })?;
+    let dimensions = env::var("PARLEY_SCREENSHOT_SIZE").unwrap_or_else(|_| "1280x820".into());
+    let (width, height) = dimensions
+        .split_once('x')
+        .ok_or_else(|| io::Error::other("PARLEY_SCREENSHOT_SIZE must be WxH"))?;
+    let width: std::num::NonZeroU32 = width.parse()?;
+    let height: std::num::NonZeroU32 = height.parse()?;
+    let settings = env::var("PARLEY_SCREENSHOT_SETTINGS_TAB").ok();
+    let transcript = env::var_os("PARLEY_SCREENSHOT_TRANSCRIPT").is_some();
+    let mut selected = true;
+    let window = cx.open_window(
+        size(px(width.get() as f32), px(height.get() as f32)),
+        |window, cx| {
+            let shell = cx.new(|cx| AppShell::new(data, route, window, cx));
+            shell.update(cx, |shell, cx| match route {
+                Screen::Settings => {
+                    if let Some(section) = &settings {
+                        selected = shell.select_settings_section(section, cx);
+                    }
+                }
+                Screen::Meeting(_) if transcript => shell.show_transcript(cx),
+                _ => {}
+            });
+            cx.new(|cx| Root::new(shell, window, cx))
+        },
+    )?;
+    cx.simulate_window_scale_factor_change(window.into(), 1.);
+    if !selected {
+        anyhow::bail!("Unknown Settings section: {}", settings.unwrap_or_default());
+    }
     if route == Screen::Search
         && let Ok(query) = env::var("PARLEY_SCREENSHOT_QUERY")
     {
@@ -115,58 +138,6 @@ fn main() -> anyhow::Result<()> {
     }
     cx.run_until_parked();
     cx.update_window(window.into(), |_, window, cx| window.draw(cx).clear(cx))?;
-    let tab = match route {
-        Screen::Meeting(1) if env::var_os("PARLEY_SCREENSHOT_TRANSCRIPT").is_some() => {
-            Some(point(px(325.), px(190.)))
-        }
-        // The tab centers in the fixed 1280 px screenshot window.
-        Screen::Settings => match env::var("PARLEY_SCREENSHOT_SETTINGS_TAB").as_deref() {
-            Ok("notes") => Some(340.),
-            Ok("transcription") => Some(396.),
-            Ok("keys") => Some(458.),
-            Ok("delivery") => Some(508.),
-            Ok("recording") => Some(563.),
-            Ok("updates") => Some(617.),
-            Ok("member-dashboard") => Some(691.),
-            Ok("commands") => Some(770.),
-            Ok("connection") | Err(_) => None,
-            Ok(tab) => anyhow::bail!("Unknown Settings tab: {tab}"),
-        }
-        .map(|x| point(px(x), px(99.))),
-        _ => None,
-    };
-    if let Some(position) = tab {
-        cx.update_window(window.into(), |_, window, cx| {
-            window.dispatch_event(
-                PlatformInput::MouseDown(MouseDownEvent {
-                    button: MouseButton::Left,
-                    position,
-                    click_count: 1,
-                    ..Default::default()
-                }),
-                cx,
-            );
-            window.dispatch_event(
-                PlatformInput::MouseUp(MouseUpEvent {
-                    button: MouseButton::Left,
-                    position,
-                    click_count: 1,
-                    ..Default::default()
-                }),
-                cx,
-            );
-        })?;
-        // Render once to start work for the newly selected tab, then let it finish.
-        cx.run_until_parked();
-        cx.update_window(window.into(), |_, window, cx| window.draw(cx).clear(cx))?;
-        for _ in 0..10 {
-            cx.run_until_parked();
-            std::thread::sleep(std::time::Duration::from_millis(25));
-        }
-        cx.run_until_parked();
-        cx.advance_clock(std::time::Duration::from_millis(300));
-        cx.update_window(window.into(), |_, window, cx| window.draw(cx).clear(cx))?;
-    }
     cx.capture_screenshot(window.into())?.save(output)?;
     Ok(())
 }

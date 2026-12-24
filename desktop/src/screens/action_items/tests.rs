@@ -177,8 +177,12 @@ async fn action_controls_persist_edits_and_merge(cx: &mut gpui::TestAppContext) 
 
     click(&mut visual, "delete-2");
     assert!(get(2).deleted_at.is_some());
+    assert!(visual.debug_bounds("Run a clean test build").is_none());
+    cx.executor()
+        .advance_clock(std::time::Duration::from_millis(400));
     click(&mut visual, "Undo");
     assert!(get(2).deleted_at.is_none());
+    assert!(visual.debug_bounds("Run a clean test build").is_some());
 
     click(&mut visual, "Merge duplicates");
     click(&mut visual, "check-2");

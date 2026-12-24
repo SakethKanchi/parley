@@ -112,14 +112,21 @@ impl Drop for Demo {
 
 async fn open(
     cx: &mut TestAppContext,
-    data: AppData,
+    mut data: AppData,
     id: i64,
 ) -> (VisualTestContext, Entity<Meeting>) {
+    data.guild_id = data
+        .store
+        .list_guilds()
+        .unwrap()
+        .into_iter()
+        .next()
+        .map(|guild| guild.guild_id.into());
     let mut entity = None;
     let window = cx.open_window(size(px(1280.), px(960.)), |window, cx| {
-        let view = cx.new(|cx| Meeting::new(data, Screen::Meeting(id), cx));
-        entity = Some(view.clone());
-        Root::new(view, window, cx)
+        let shell = cx.new(|cx| crate::AppShell::new(data, Screen::Meeting(id), window, cx));
+        entity = shell.read(cx).meeting();
+        Root::new(shell, window, cx)
     });
     let entity = entity.unwrap();
     cx.condition(&entity, |view, _| view.detail.is_some()).await;
@@ -212,6 +219,11 @@ async fn seeded_meeting_actions_persist_and_topic_jumps(cx: &mut TestAppContext)
         let (mut window, _) = open(cx, data.clone(), id).await;
         window.update(|window, cx| window.draw(cx).clear(cx));
         assert!(window.debug_bounds("meeting-notes-tab").is_some());
+        if id == 7 {
+            click(&mut window, "read-transcript");
+            window.update(|window, cx| window.draw(cx).clear(cx));
+            assert!(window.debug_bounds("meeting-transcript-content").is_some());
+        }
         window.update(|window, _| window.remove_window());
     }
     let (mut window, meeting) = open(cx, data.clone(), 1).await;

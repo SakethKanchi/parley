@@ -217,11 +217,16 @@ async fn open_main_window(
             WindowOptions {
                 titlebar: Some(TitlebarOptions {
                     title: Some("Parley".into()),
-                    ..Default::default()
+                    appears_transparent: cfg!(target_os = "macos"),
+                    traffic_light_position: cfg!(target_os = "macos")
+                        .then(|| gpui::point(px(theme::SPACE_4), px(theme::SPACE_3))),
                 }),
                 app_id: Some("parley-desktop".into()),
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
-                window_min_size: Some(size(px(900.), px(600.))),
+                window_min_size: Some(size(
+                    px(theme::MIN_WINDOW_WIDTH),
+                    px(theme::MIN_WINDOW_HEIGHT),
+                )),
                 ..Default::default()
             },
             move |window, cx| {

@@ -1,6 +1,6 @@
-use gpui::{Context, Div, Entity, Subscription, Task, Window, div, prelude::*, px, rgb};
+use gpui::{Context, Div, Entity, Subscription, Task, Window, prelude::*, px, rgb};
 use gpui_component::{
-    button::ButtonVariants,
+    Disableable,
     input::{InputState, Textarea, TextareaState},
     select::{Select, SelectEvent},
 };
@@ -10,7 +10,7 @@ use store::config::GuildConfig;
 use summarizers::{CURATED_MODELS, DEFAULT_MODELS, SUMMARY_PROMPT, SUPPORTED_PROVIDERS};
 use web_api::ops;
 
-use crate::theme;
+use crate::{theme, ui};
 
 use super::{Settings, forms::*};
 
@@ -173,55 +173,53 @@ impl Settings {
         let busy = self.busy.is_some();
         let loading = form.catalog_request.is_some();
         stack()
-            .gap(px(theme::SPACE_4))
+            .gap(px(theme::SPACE_6))
             .child(
-                panel()
-                    .child(title("Notes provider"))
-                    .child(
-                        actions()
-                            .items_start()
-                            .child(div().w(px(260.)).max_w_full().child(choice_field(
-                                "notes-provider",
-                                "Provider",
-                                "",
-                                &form.provider,
-                                busy,
-                            )))
-                            .child(div().w(px(260.)).max_w_full().child(choice_field(
-                                "notes-language",
-                                "Summary language",
-                                "",
-                                &form.language,
-                                busy,
-                            ))),
-                    )
+                group()
+                    .child(ui::section("Notes provider"))
+                    .child(choice_field(
+                        "notes-provider",
+                        "Provider",
+                        "",
+                        &form.provider,
+                        busy,
+                    ))
+                    .child(choice_field(
+                        "notes-language",
+                        "Summary language",
+                        "",
+                        &form.language,
+                        busy,
+                    ))
                     .child(field(
                         "Model",
                         "Enter a model name or pick one from the catalog.",
                         input("notes-model", "Model", &form.model, busy),
                     ))
-                    .child(
-                        actions()
+                    .child(field(
+                        "Model catalog",
+                        "Browse available models for this provider.",
+                        stack()
                             .child(
-                                div().w(px(260.)).max_w_full().child(
-                                    Select::new(&form.catalog)
-                                        .id("notes-model-catalog")
-                                        .accessibility_label("Model catalog")
-                                        .placeholder("Browse models")
-                                        .disabled(busy)
-                                        .bg(rgb(theme::RAIL)),
-                                ),
+                                Select::new(&form.catalog)
+                                    .id("notes-model-catalog")
+                                    .accessibility_label("Model catalog")
+                                    .placeholder("Browse models")
+                                    .disabled(busy)
+                                    .bg(rgb(theme::RAIL)),
                             )
                             .child(
-                                button("notes-refresh-models", "Refresh catalog", busy || loading)
-                                    .ghost()
+                                ui::button("notes-refresh-models", ui::Variant::Quiet)
+                                    .label("Refresh catalog")
+                                    .self_end()
+                                    .disabled(busy || loading)
                                     .loading(loading)
                                     .on_click(cx.listener(|view, _, window, cx| {
                                         view.fetch_catalog(true, window, cx)
                                     })),
                             ),
-                    )
-                    .children(form.catalog_note.map(secondary))
+                    ))
+                    .children(form.catalog_note.map(ui::meta))
                     .child(choice_field(
                         "notes-fallback",
                         "Fallback provider",
@@ -244,26 +242,32 @@ impl Settings {
                     .when(!unconfigured.is_empty(), |panel| {
                         panel.child(
                             actions()
-                                .child(secondary(format!(
-                                    "Not configured: {}.",
-                                    unconfigured.join(", ")
-                                )))
+                                .child(ui::callout(
+                                    "notes-provider-warning",
+                                    format!("Not configured: {}.", unconfigured.join(", ")),
+                                    ui::Severity::Warning,
+                                ))
                                 .child(self.keys_link(cx)),
                         )
                     })
                     .child(
-                        actions().child(
-                            button("save-notes", "Save notes settings", busy)
-                                .primary()
+                        save_actions().child(
+                            ui::button("save-notes", ui::Variant::Primary)
+                                .label("Save notes settings")
+                                .disabled(busy)
                                 .on_click(cx.listener(|view, _, _, cx| view.save_notes(cx))),
                         ),
                     ),
             )
             .child(
-                panel()
-                    .child(stack().child(title("Summary prompt")).child(secondary(
-                        "Instructions sent to the notes provider after each meeting.",
-                    )))
+                group()
+                    .child(
+                        stack()
+                            .child(ui::section("Summary prompt"))
+                            .child(secondary(
+                                "Instructions sent to the notes provider after each meeting.",
+                            )),
+                    )
                     .child(
                         Textarea::new(self.note_prompt.as_ref().unwrap())
                             .accessibility_id("notes-summary-prompt")
@@ -273,25 +277,28 @@ impl Settings {
                             .bg(rgb(theme::RAIL)),
                     )
                     .child(
-                        actions()
+                        save_actions()
                             .child(
-                                button("save-summary-prompt", "Save prompt", busy)
-                                    .primary()
+                                ui::button("save-summary-prompt", ui::Variant::Primary)
+                                    .label("Save prompt")
+                                    .disabled(busy)
                                     .on_click(
                                         cx.listener(|view, _, _, cx| view.save_prompt(false, cx)),
                                     ),
                             )
                             .child(
-                                button("discard-summary-prompt", "Discard changes", busy)
-                                    .ghost()
+                                ui::button("discard-summary-prompt", ui::Variant::Quiet)
+                                    .label("Discard changes")
+                                    .disabled(busy)
                                     .on_click(cx.listener(|view, _, window, cx| {
                                         view.discard_prompt(window, cx)
                                     })),
                             )
                             .when(self.saved_config().summary_prompt.is_some(), |row| {
                                 row.child(
-                                    button("reset-summary-prompt", "Restore default", busy)
-                                        .ghost()
+                                    ui::button("reset-summary-prompt", ui::Variant::Danger)
+                                        .label("Restore default")
+                                        .disabled(busy)
                                         .on_click(
                                             cx.listener(|view, _, _, cx| {
                                                 view.save_prompt(true, cx)

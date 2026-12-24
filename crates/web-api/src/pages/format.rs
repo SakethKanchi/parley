@@ -5,6 +5,7 @@ use std::borrow::Cow;
 
 use chrono::{DateTime, Datelike, Days, NaiveDate, TimeZone, Utc};
 use chrono_tz::Tz;
+use serde_json::Value;
 
 /// "45s", "11m", "1h 12m".
 pub fn duration(ms: i64) -> String {
@@ -63,6 +64,23 @@ pub fn person_index(name: &str) -> usize {
 
 pub(crate) fn person_color(name: &str) -> &'static str {
     PERSON_COLORS[person_index(name)]
+}
+
+/// Each speaker's percent of a summary's talk time, longest first; empty without usable numbers.
+pub fn talk_share(talktime: &Value) -> Vec<(String, f64)> {
+    let mut speakers: Vec<_> = talktime
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|row| Some((row["displayName"].as_str()?, row["ms"].as_i64()?)))
+        .filter(|(_, ms)| *ms > 0)
+        .collect();
+    speakers.sort_by_key(|(_, ms)| std::cmp::Reverse(*ms));
+    let total: f64 = speakers.iter().map(|(_, ms)| *ms as f64).sum();
+    speakers
+        .into_iter()
+        .map(|(name, ms)| (name.to_owned(), ms as f64 * 100.0 / total))
+        .collect()
 }
 
 /// RFC 3339, or SQLite's zone-less `YYYY-MM-DD HH:MM:SS[.fff]` (older rows and demo data), read as UTC.
@@ -256,6 +274,21 @@ mod tests {
         assert_eq!(initials("Red Widow"), "RW");
         assert_eq!(initials("thor"), "TH");
         assert_eq!(initials("  "), "?");
+    }
+
+    #[test]
+    fn talk_share_orders_speakers_and_skips_unusable_rows() {
+        let talk = serde_json::json!([
+            {"displayName": "Ana", "ms": 1_000},
+            {"displayName": "Bo", "ms": 3_000},
+            {"displayName": "Silent", "ms": 0},
+            {"displayName": "Old row"},
+        ]);
+        assert_eq!(
+            talk_share(&talk),
+            [("Bo".to_owned(), 75.0), ("Ana".to_owned(), 25.0)]
+        );
+        assert!(talk_share(&Value::Null).is_empty());
     }
 
     #[test]

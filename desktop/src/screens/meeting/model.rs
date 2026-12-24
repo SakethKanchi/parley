@@ -25,6 +25,16 @@ pub(super) struct Detail {
 }
 
 impl Detail {
+    pub(super) fn also_present(&self, speaks: impl Fn(&SharedString) -> bool) -> Option<String> {
+        let mut silent = self.attendees.iter().filter(|name| !speaks(name));
+        let mut label = format!("Also present: {}", silent.next()?);
+        for name in silent {
+            label.push_str(", ");
+            label.push_str(name);
+        }
+        Some(label)
+    }
+
     pub(super) async fn load(
         state: AppState,
         id: i64,

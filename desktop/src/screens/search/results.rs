@@ -7,7 +7,7 @@ use gpui::{
 use store::{SEARCH_HIGHLIGHT_MARKERS, Utterance};
 use web_api::ops::{SearchGroup, offset, parse_utc};
 
-use crate::{meeting_rows::person_color, screens::button, theme};
+use crate::{meeting_rows::person_color, theme, ui};
 
 use super::super::live::dot;
 use super::{Navigate, Screen, Search};
@@ -147,7 +147,7 @@ fn result_row(group: &Group, line: &Line, cx: &Context<Search>) -> Div {
             .id(("search-item", line.id as u64))
             .role(Role::ListItem)
             .child(
-                button(("search-result", line.id as u64), label)
+                ui::control(("search-result", line.id as u64), label)
                     .debug_selector(|| "search-result".to_owned())
                     .role(Role::Link)
                     .aria_description(line.text.clone())
@@ -158,7 +158,7 @@ fn result_row(group: &Group, line: &Line, cx: &Context<Search>) -> Div {
                     .child(
                         theme::META
                             .style(div())
-                            .w(px(56.))
+                            .w(px(theme::TIMECODE_WIDTH))
                             .text_right()
                             .flex_shrink_0()
                             .text_color(rgb(theme::MUTED))

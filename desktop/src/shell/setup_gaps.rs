@@ -7,11 +7,7 @@ use setup::provider_label;
 use stt_client::{whisper_model_status, whisper_models_dir};
 
 use super::{AppData, AppShell};
-use crate::{
-    icons::icon,
-    screens::{Screen, button},
-    theme,
-};
+use crate::{icons::icon, screens::Screen, theme, ui};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum SetupGap {
@@ -75,29 +71,45 @@ pub(super) fn find(data: &AppData) -> Vec<SetupGap> {
 }
 
 pub(super) fn banner(gaps: &[SetupGap], cx: &mut Context<AppShell>) -> impl IntoElement {
-    theme::panel()
+    use gpui::{Role, SharedString};
+    use gpui_component::tooltip::Tooltip;
+
+    let details: SharedString = gaps
+        .iter()
+        .map(SetupGap::message)
+        .collect::<Vec<_>>()
+        .join("\n")
+        .into();
+    let summary = match &gaps[0] {
+        SetupGap::Sidecar => "Choose a transcription provider included with Parley.".into(),
+        SetupGap::WhisperModel(model) => {
+            format!("Download the Whisper model {model} to transcribe meetings.")
+        }
+        SetupGap::NotesKey(_) => gaps[0].message(),
+    };
+    div()
+        .id("setup-gaps")
+        .role(Role::Group)
+        .aria_label("Setup gaps")
+        .aria_description(details.clone())
+        .h(px(theme::BANNER_HEIGHT))
+        .flex_shrink_0()
         .flex()
-        .items_start()
-        .gap(px(theme::SPACE_3))
-        .px(px(theme::SPACE_4))
-        .py(px(theme::SPACE_3))
-        .mb(px(theme::SPACE_6))
-        .child(div().pt(px(2.)).child(icon("warning", 16., theme::AMBER)))
+        .items_center()
+        .gap(px(theme::SPACE_2))
+        .px(px(theme::CONTENT_INSET))
+        .border_b_1()
+        .border_color(rgb(theme::RULE))
+        .bg(rgb(theme::SURFACE))
+        .child(icon("warning", 16., theme::AMBER))
+        .child(div().min_w_0().flex_1().truncate().child(summary))
+        .when(gaps.len() > 1, |row| {
+            row.child(ui::meta(format!("+{} more", gaps.len() - 1)))
+        })
+        .tooltip(move |window, cx| Tooltip::new(details.clone()).build(window, cx))
         .child(
-            div()
-                .flex_1()
-                .flex()
-                .flex_col()
-                .gap(px(theme::SPACE_1))
-                .children(gaps.iter().map(|gap| div().child(gap.message()))),
-        )
-        .child(
-            button("open-setup-settings", "Open Settings")
-                .px(px(theme::SPACE_3))
-                .py(px(theme::SPACE_1))
-                .rounded(px(theme::CONTROL))
-                .border_color(rgb(theme::CONTROL_EDGE))
-                .child("Open Settings")
+            ui::button("open-setup-settings", ui::Variant::Default)
+                .label("Open Settings")
                 .on_click(cx.listener(|shell, _, _, cx| shell.navigate(Screen::Settings, cx))),
         )
 }

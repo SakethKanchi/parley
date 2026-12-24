@@ -8,7 +8,7 @@ use std::{
 };
 
 use gpui::{Context, Div, Role, Subscription, Task, Window, div, prelude::*, px, rgb};
-use gpui_component::{button::ButtonVariants, progress::Progress, select::SelectEvent};
+use gpui_component::{Disableable, progress::Progress, select::SelectEvent};
 use serde_json::{Map, Value, json};
 use store::config::GuildConfig;
 use stt_client::{
@@ -19,7 +19,7 @@ use stt_client::{
     },
 };
 
-use crate::theme;
+use crate::{theme, ui};
 
 use super::{Settings, forms::*};
 
@@ -117,15 +117,15 @@ impl Settings {
         let cloud_available = self.provider_configured("openai");
         let busy = self.busy.is_some();
         let saved = self.saved_config();
-        stack().gap(px(theme::SPACE_4))
-            .child(panel()
+        stack().gap(px(theme::SPACE_6))
+            .child(group()
                 .child(choice_field("transcription-mode", "Mode", "Transcribe on this device or send audio to an OpenAI-compatible endpoint.", &form.mode, busy))
                 .when(saved.stt_provider.as_deref() == Some("sidecar"), |panel| panel.child(secondary("This server used a local sidecar. Choose an installed Whisper model or cloud transcription to switch.")))
                 .child(choice_field("transcription-language", "Spoken language", "Hint the primary language spoken in voice channels.", &form.language, busy))
                 .when(cloud, |panel| panel
                     .child(choice_field("transcription-cloud-model", "Cloud model", "Uses the shared OpenAI API key.", &form.cloud_model, busy))
                     .when(!cloud_available, |panel| panel.child(actions().child(secondary("OpenAI is not configured.")).child(self.keys_link(cx)))))
-                .child(actions().child(button("save-transcription", "Save transcription", busy).primary()
+                .child(save_actions().child(ui::button("save-transcription", ui::Variant::Primary).label("Save transcription").disabled(busy)
                     .on_click(cx.listener(|view, _, _, cx| view.save_transcription(cx))))))
             .when(!cloud, |body| body.child(self.whisper_models(cx)))
     }
@@ -150,19 +150,27 @@ impl Settings {
     fn whisper_models(&self, cx: &Context<Self>) -> Div {
         let form = self.speech.as_ref().unwrap();
         let saved = self.saved_config();
-        let mut area = panel().child(stack().child(title("Whisper models")).child(secondary(
-            "Downloads are shared across servers. Choose a model to use for this server.",
-        )));
+        let mut area = group().child(stack().child(ui::section("Whisper models")).child(
+            secondary(
+                "Downloads are shared across servers. Choose a model to use for this server.",
+            ),
+        ));
         if let Some(Err(error)) = &form.installed {
             return area.child(secondary(error.clone())).child(
                 actions().child(
-                    button("retry-whisper-models", "Retry", self.busy.is_some())
+                    ui::button("retry-whisper-models", ui::Variant::Default)
+                        .label("Retry")
+                        .disabled(self.busy.is_some())
                         .on_click(cx.listener(|view, _, _, cx| view.refresh_models(cx))),
                 ),
             );
         }
         let Some(Ok(installed)) = &form.installed else {
-            return area.child(secondary("Checking downloaded models…"));
+            return area.child(ui::loading(
+                "icons/audio-lines.svg",
+                "Checking downloaded models",
+                3,
+            ));
         };
         let current =
             (saved.stt_provider.as_deref() == Some("whisper")).then(|| selected_whisper(saved));
@@ -185,26 +193,26 @@ impl Settings {
             area = area.child(stack().gap(px(theme::SPACE_2)).border_t_1().border_color(rgb(theme::RULE)).pt(px(theme::SPACE_2))
                 .child(actions().justify_between()
                     .child(stack().min_w_0().flex_1()
-                        .child(actions().child(title(model.id)).child(theme::META.style(div()).text_color(rgb(theme::SECONDARY)).child(metadata))
+                        .child(actions().child(ui::section(model.id)).child(theme::META.style(div()).text_color(rgb(theme::SECONDARY)).child(metadata))
                             .when(active, |labels| labels.child(theme::META.style(div()).text_color(rgb(theme::AMBER)).child("Selected"))))
                         .child(secondary(model.description)))
                     .child(if let Some(download) = download {
-                        actions().child(button(("cancel-model", index), if download.cancel.is_cancelled() { "Cancelling…" } else { "Cancel" }, download.cancel.is_cancelled())
+                        actions().child(ui::button(("cancel-model", index), ui::Variant::Default).label(if download.cancel.is_cancelled() { "Cancelling…" } else { "Cancel" }).disabled(download.cancel.is_cancelled())
                             .accessibility_label(format!("Cancel {} download", model.id))
                             .on_click(cx.listener(|view, _, _, cx| {
                                 if let Some(download) = view.speech.as_ref().and_then(|form| form.download.as_ref()) { download.cancel.cancel(); }
                                 cx.notify();
                             })))
                     } else if on_disk {
-                        actions().child(button(("use-model", index), "Use this model", busy || active)
+                        actions().child(ui::button(("use-model", index), ui::Variant::Default).label("Use this model").disabled(busy || active)
                             .accessibility_label(format!("Use {} for this server", model.id))
                             .on_click(cx.listener(move |view, _, _, cx| view.use_whisper(model.id, cx))))
-                            .child(button(("remove-model", index), "Remove", busy).ghost().accessibility_label(format!("Remove {}", model.id))
+                            .child(ui::button(("remove-model", index), ui::Variant::Danger).label("Remove").disabled(busy).accessibility_label(format!("Remove {}", model.id))
                                 .on_click(cx.listener(move |view, _, window, cx| view.confirm(window, cx, format!("Remove {}?", model.id),
                                     "This removes the model from this device. Any server using it needs another model or a new download before it can transcribe.",
                                     "Remove model", move |view, cx| view.remove_model(model.id, cx)))))
                     } else {
-                        actions().child(button(("download-model", index), "Download", busy).accessibility_label(format!("Download {}", model.id))
+                        actions().child(ui::button(("download-model", index), ui::Variant::Default).label("Download").disabled(busy).accessibility_label(format!("Download {}", model.id))
                             .on_click(cx.listener(move |view, _, _, cx| view.download_model(model, cx))))
                     }))
                 .children(download.map(|download| {
@@ -278,7 +286,7 @@ impl Settings {
             _poll: poll,
         });
         let section = self.section;
-        self.feedback = None;
+        self.error = None;
         cx.spawn(async move |view, cx| {
             let result = task.await;
             let _ = view.update(cx, |view, cx| {
@@ -295,8 +303,7 @@ impl Settings {
                     }
                     Err(_) => Err("The Whisper download ended unexpectedly.".into()),
                 };
-                view.feedback = Some((section, feedback));
-                cx.notify();
+                view.finish_feedback(section, feedback, cx);
             });
         })
         .detach();
@@ -419,8 +426,7 @@ mod tests {
                 view.use_whisper(model.id, cx);
             });
         });
-        cx.condition(&settings, |view, _| view.feedback.is_some())
-            .await;
+        cx.condition(&settings, |view, _| view.busy.is_none()).await;
 
         let saved = get_guild_config(&store, "guild").unwrap();
         assert_eq!(saved.stt_provider.as_deref(), Some("whisper"));

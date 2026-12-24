@@ -2,21 +2,11 @@ use chrono::{Datelike, Local};
 use gpui::{
     Context, Div, FontWeight, InteractiveElement, IntoElement, Role, div, prelude::*, px, rgb,
 };
-use gpui_component::{
-    Disableable, Sizable,
-    button::{Button, ButtonVariants},
-    checkbox::Checkbox,
-    input::Input,
-};
+use gpui_component::{Disableable, checkbox::Checkbox, input::Input};
 use store::{Todo, TodoAssignee, TodoPatch};
 use web_api::ops::{assignee_name, parse_utc};
 
-use crate::{
-    icons::icon,
-    meeting_rows::person_color,
-    screens::{button, live::dot},
-    theme,
-};
+use crate::{icons::icon, meeting_rows::person_color, screens::live::dot, theme, ui};
 
 use super::{ActionItems, Mode, Mutation, Navigate, Screen};
 
@@ -45,30 +35,53 @@ impl ActionItems {
                 group.child(div().text_color(rgb(theme::MUTED)).child("Unassigned"))
             })
             .children(item.assignees.iter().map(assignee));
-        let mut details = div()
+        let task = div()
+            .flex_1()
+            .min_w_0()
+            .font_weight(if done {
+                FontWeight::NORMAL
+            } else {
+                FontWeight::MEDIUM
+            })
+            .when(done, |task| {
+                task.line_through().text_color(rgb(theme::MUTED))
+            })
+            .child(item.task.clone());
+        let source = self.source(item, wide, cx);
+        let details = div()
             .flex_1()
             .min_w_0()
             .flex()
-            .gap(px(theme::SPACE_2))
-            .when(wide, |row| row.items_center().gap(px(theme::SPACE_3)))
-            .when(!wide, |row| row.flex_col());
-        details = details
-            .child(
+            .items_center()
+            .gap(px(theme::SPACE_3));
+        let mut details = if wide {
+            details
+                .child(task)
+                .child(
+                    assignees
+                        .w(px(theme::ACTION_ASSIGNEE_WIDTH))
+                        .flex_shrink_0(),
+                )
+                .child(source)
+        } else {
+            details.child(
                 div()
                     .flex_1()
                     .min_w_0()
-                    .font_weight(if done {
-                        FontWeight::NORMAL
-                    } else {
-                        FontWeight::MEDIUM
-                    })
-                    .when(done, |task| {
-                        task.line_through().text_color(rgb(theme::MUTED))
-                    })
-                    .child(item.task.clone()),
+                    .flex()
+                    .flex_col()
+                    .child(task)
+                    .child(
+                        div()
+                            .flex()
+                            .flex_wrap()
+                            .items_center()
+                            .gap_x(px(theme::SPACE_2))
+                            .child(assignees)
+                            .child(source),
+                    ),
             )
-            .child(assignees.when(wide, |group| group.w(px(142.)).flex_shrink_0()))
-            .child(self.source(item, wide, cx));
+        };
         if !merging {
             details = details.child(
                 div()
@@ -77,40 +90,38 @@ impl ActionItems {
                     .flex_wrap()
                     .gap(px(theme::SPACE_1))
                     .child(
-                        Button::new("edit")
-                            .label("Edit")
-                            .ghost()
-                            .small()
-                            .compact()
-                            .debug_selector(|| format!("edit-{id}"))
-                            .accessibility_label(format!("Edit text: {}", item.task))
-                            .disabled(busy)
-                            .on_click(
-                                cx.listener(move |view, _, window, cx| view.edit(id, window, cx)),
-                            ),
+                        ui::icon_button(
+                            "edit",
+                            "icons/pencil.svg",
+                            "Edit text",
+                            ui::Variant::Quiet,
+                        )
+                        .debug_selector(|| format!("edit-{id}"))
+                        .accessibility_label(format!("Edit text: {}", item.task))
+                        .disabled(busy)
+                        .on_click(
+                            cx.listener(move |view, _, window, cx| view.edit(id, window, cx)),
+                        ),
                     )
                     .child(
-                        Button::new("reassign")
-                            .label("Reassign")
-                            .ghost()
-                            .small()
-                            .compact()
-                            .debug_selector(|| format!("reassign-{id}"))
-                            .accessibility_label(format!("Reassign: {}", item.task))
-                            .disabled(busy)
-                            .on_click(cx.listener(move |view, _, _, cx| view.assign(id, cx))),
+                        ui::icon_button(
+                            "reassign",
+                            "icons/user-round-pen.svg",
+                            "Reassign",
+                            ui::Variant::Quiet,
+                        )
+                        .debug_selector(|| format!("reassign-{id}"))
+                        .accessibility_label(format!("Reassign: {}", item.task))
+                        .disabled(busy)
+                        .on_click(cx.listener(move |view, _, _, cx| view.assign(id, cx))),
                     )
                     .child(
-                        Button::new("delete")
-                            .label("Delete")
-                            .ghost()
-                            .small()
-                            .compact()
+                        ui::icon_button("delete", "icons/trash.svg", "Delete", ui::Variant::Quiet)
                             .debug_selector(|| format!("delete-{id}"))
                             .accessibility_label(format!("Delete: {}", item.task))
                             .disabled(busy)
                             .on_click(cx.listener(move |view, _, _, cx| {
-                                view.mutate(Mutation::Delete(id), "Action item deleted.", cx)
+                                view.mutate(Mutation::Delete(id), None, cx)
                             })),
                     ),
             );
@@ -143,9 +154,9 @@ impl ActionItems {
                             .items_center()
                             .justify_center()
                             .child(
-                                Checkbox::new("item-checkbox")
-                                    .debug_selector(|| format!("check-{id}"))
-                                    .accessibility_label(format!(
+                                ui::checkbox(
+                                    "item-checkbox",
+                                    format!(
                                         "{}: {}",
                                         if merging {
                                             "Select"
@@ -155,15 +166,16 @@ impl ActionItems {
                                             "Complete"
                                         },
                                         item.task
-                                    ))
-                                    .checked(if merging { selected } else { done })
-                                    .disabled(self.pending || (busy && !merging))
-                                    .on_change(cx.listener(move |view, checked, _, cx| {
+                                    ),
+                                    if merging { selected } else { done },
+                                    self.pending || (busy && !merging),
+                                    None,
+                                    cx.listener(move |view, _, _, cx| {
                                         if let Mode::Merge(ids) = &mut view.mode {
-                                            if *checked {
-                                                ids.push(id);
-                                            } else {
+                                            if selected {
                                                 ids.retain(|selected| *selected != id);
+                                            } else {
+                                                ids.push(id);
                                             }
                                             cx.notify();
                                         } else {
@@ -171,19 +183,17 @@ impl ActionItems {
                                                 Mutation::Patch(
                                                     id,
                                                     TodoPatch {
-                                                        done: Some(*checked),
+                                                        done: Some(!done),
                                                         ..Default::default()
                                                     },
                                                 ),
-                                                if *checked {
-                                                    "Action item completed."
-                                                } else {
-                                                    "Action item reopened."
-                                                },
+                                                None,
                                                 cx,
                                             );
                                         }
-                                    })),
+                                    }),
+                                )
+                                .debug_selector(|| format!("check-{id}")),
                             ),
                     )
                     .child(details),
@@ -214,13 +224,15 @@ impl ActionItems {
             .style(div())
             .min_w_0()
             .text_color(rgb(theme::MUTED))
-            .when(wide, |source| source.w(px(215.)).flex_shrink_0());
+            .when(wide, |source| {
+                source.w(px(theme::ACTION_SOURCE_WIDTH)).flex_shrink_0()
+            });
         let Some(id) = item.meeting_id else {
             return wrapper.child(date);
         };
         let title = title.unwrap_or("Untitled meeting");
         wrapper.child(
-            button("source-meeting", format!("Open meeting: {title}"))
+            ui::control("source-meeting", format!("Open meeting: {title}"))
                 .w_full()
                 .h(px(30.))
                 .flex()
@@ -243,10 +255,8 @@ impl ActionItems {
             .flex()
             .flex_col()
             .gap(px(theme::SPACE_2));
-        let cancel = Button::new("cancel-row-edit")
+        let cancel = ui::button("cancel-row-edit", ui::Variant::Default)
             .label("Cancel")
-            .small()
-            .outline()
             .disabled(self.pending)
             .on_click(cx.listener(|view, _, _, cx| view.browse(cx)));
         match &self.mode {
@@ -258,17 +268,17 @@ impl ActionItems {
                     .gap(px(theme::SPACE_2))
                     .child(
                         div().flex_1().min_w(px(140.)).child(
-                            Input::new(input)
-                                .small()
+                            theme::BODY
+                                .style(Input::new(input))
+                                .py_0()
+                                .bg(rgb(theme::RAIL))
                                 .aria_label("Action item text")
                                 .disabled(self.pending),
                         ),
                     )
                     .child(
-                        Button::new("save-text")
+                        ui::button("save-text", ui::Variant::Primary)
                             .label("Save")
-                            .small()
-                            .primary()
                             .disabled(self.pending)
                             .on_click(cx.listener(|view, _, _, cx| view.save_edit(cx))),
                     )
@@ -319,10 +329,8 @@ impl ActionItems {
                         .flex()
                         .gap(px(theme::SPACE_2))
                         .child(
-                            Button::new("save-assignees")
+                            ui::button("save-assignees", ui::Variant::Primary)
                                 .label("Save assignees")
-                                .small()
-                                .primary()
                                 .debug_selector(|| "Save assignees".to_owned())
                                 .disabled(self.pending)
                                 .on_click(cx.listener(|view, _, _, cx| view.save_assignees(cx))),

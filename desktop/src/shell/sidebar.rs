@@ -1,12 +1,8 @@
 use gpui::{
-    Context, FontWeight, IntoElement, Role, SharedString, Toggled, div, prelude::*, px, rgb,
+    Context, FontWeight, IntoElement, Role, SharedString, Toggled, Window, div, prelude::*, px, rgb,
 };
 
-use crate::{
-    icons::icon,
-    screens::{Screen, button},
-    theme,
-};
+use crate::{icons::icon, screens::Screen, theme, ui};
 
 use super::{AppShell, Guild};
 
@@ -19,12 +15,21 @@ const NAV: [(Screen, &str); 6] = [
     (Screen::Settings, "settings"),
 ];
 
-pub(super) fn render(shell: &AppShell, cx: &Context<AppShell>) -> impl IntoElement {
+pub(super) fn render(
+    shell: &AppShell,
+    window: &Window,
+    cx: &Context<AppShell>,
+) -> impl IntoElement {
+    let width = if window.viewport_size().width < px(theme::COMPACT) {
+        theme::COMPACT_RAIL_WIDTH
+    } else {
+        theme::RAIL_WIDTH
+    };
     div()
         .id("workspace-rail")
         .role(Role::Navigation)
         .aria_label("Workspace")
-        .w(px(theme::RAIL_WIDTH))
+        .w(px(width))
         .h_full()
         .flex_shrink_0()
         .overflow_y_scroll()
@@ -33,6 +38,9 @@ pub(super) fn render(shell: &AppShell, cx: &Context<AppShell>) -> impl IntoEleme
         .gap(px(theme::SPACE_6))
         .px(px(theme::SPACE_3))
         .py(px(theme::SPACE_4))
+        .when(cfg!(target_os = "macos"), |rail| {
+            rail.pt(px(theme::TOOLBAR_HEIGHT))
+        })
         .bg(rgb(theme::RAIL))
         .border_r_1()
         .border_color(rgb(theme::RULE))
@@ -53,11 +61,11 @@ pub(super) fn render(shell: &AppShell, cx: &Context<AppShell>) -> impl IntoEleme
                     let current = shell.route == route
                         || (route == Screen::Meetings && matches!(shell.route, Screen::Meeting(_)));
                     let recording = route == Screen::Live && shell.recording;
-                    button(glyph, route.title())
+                    ui::control(glyph, route.title())
                         .when(recording, |row| {
                             row.aria_description("Recording in progress")
                         })
-                        .h(px(36.))
+                        .h(px(theme::NAV_HEIGHT))
                         .px(px(10.))
                         .flex()
                         .items_center()
@@ -109,15 +117,22 @@ fn guild_switcher(shell: &AppShell, cx: &Context<AppShell>) -> impl IntoElement 
         .flex_col()
         .gap(px(theme::SPACE_1));
     let Some(current) = current else {
-        return picker.child(div().px(px(10.)).text_color(rgb(theme::MUTED)).child(
-            if shell.guild_load_failed {
-                "Could not load Discord servers"
-            } else if shell.loading_guilds {
-                "Loading Discord servers…"
-            } else {
-                "No Discord server yet"
-            },
-        ));
+        return if shell.loading_guilds {
+            picker.child(ui::loading(
+                "icons/building-2.svg",
+                "Fetching Discord servers",
+                1,
+            ))
+        } else {
+            picker.child(
+                ui::meta(if shell.guild_load_failed {
+                    "Could not load Discord servers"
+                } else {
+                    "No Discord server yet"
+                })
+                .px(px(10.)),
+            )
+        };
     };
     let label: SharedString = format!("Discord server: {}", current.name).into();
     if shell.guilds.len() == 1 {
@@ -129,7 +144,7 @@ fn guild_switcher(shell: &AppShell, cx: &Context<AppShell>) -> impl IntoElement 
     }
 
     picker = picker.child(guild_face(
-        button("switch-guild", label.clone())
+        ui::control("switch-guild", label.clone())
             .debug_selector(|| label.to_string())
             .aria_expanded(shell.guild_menu_open)
             .bg(rgb(theme::SURFACE))
@@ -158,7 +173,7 @@ fn guild_switcher(shell: &AppShell, cx: &Context<AppShell>) -> impl IntoElement 
                     .p(px(theme::SPACE_1))
                     .children(shell.guilds.iter().map(|guild| {
                         let id = guild.id.clone();
-                        button(id.clone(), guild.name.clone())
+                        ui::control(id.clone(), guild.name.clone())
                             .debug_selector(|| guild.name.to_string())
                             .aria_toggled(if guild.id == current.id {
                                 Toggled::True

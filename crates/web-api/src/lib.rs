@@ -23,6 +23,7 @@ pub mod ops {
     pub use crate::pages::analytics::{metric, percent, talk_duration};
     pub use crate::pages::format::{
         DayGroup, date_label, duration, initials, offset, parse_utc, person_index, short_time,
+        talk_share,
     };
     pub use crate::pages::meeting::TopicMatcher;
     pub use crate::pages::meetings::{MeetingStatus, current_meeting_status, meeting_status};

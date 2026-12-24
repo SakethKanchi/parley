@@ -99,9 +99,9 @@ pub(super) fn banner(gaps: &[SetupGap], cx: &mut Context<AppShell>) -> impl Into
         .gap(px(theme::SPACE_2))
         .px(px(theme::CONTENT_INSET))
         .border_b_1()
-        .border_color(rgb(theme::RULE))
-        .bg(rgb(theme::SURFACE))
-        .child(icon("warning", 16., theme::AMBER))
+        .border_color(rgb(theme::active().rule))
+        .bg(rgb(theme::active().surface))
+        .child(icon("warning", 16., theme::active().amber))
         .child(div().min_w_0().flex_1().truncate().child(summary))
         .when(gaps.len() > 1, |row| {
             row.child(ui::meta(format!("+{} more", gaps.len() - 1)))

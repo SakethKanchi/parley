@@ -7,9 +7,9 @@ mod tests;
 use std::{collections::HashSet, time::Duration};
 
 use gpui::{
-    AnyElement, AnyWindowHandle, Context, Div, EventEmitter, FocusHandle, IntoElement,
-    ListAlignment, ListOffset, ListState, Render, Role, SharedString, Subscription, Task, Window,
-    div, list, prelude::*, px, rgb,
+    AnyElement, AnyWindowHandle, Context, Div, EventEmitter, FocusHandle, Focusable, IntoElement,
+    ListAlignment, ListOffset, ListState, Pixels, Render, Role, ScrollHandle, SharedString,
+    Subscription, Task, Window, div, list, prelude::*, px, rgb,
 };
 use gpui_component::{
     Disableable,
@@ -19,11 +19,24 @@ use gpui_component::{
 };
 use web_api::ops::{RetryAction, offset};
 
-use crate::{AppData, icons::icon, theme, ui};
+use crate::{
+    AppData,
+    actions::{self as app_actions, Id},
+    icons::icon,
+    shell::split::{self, Pane, Split},
+    theme, ui,
+};
 
 use super::{Navigate, Screen, meetings::row::avatar};
 use actions::{Ask, Work};
 use model::{Detail, Link};
+
+pub(crate) enum MeetingChange {
+    Deleted(i64),
+    Merged { target: i64, sources: Vec<i64> },
+}
+
+type ListChanged = dyn Fn(MeetingChange, &mut gpui::App);
 
 pub struct Meeting {
     id: i64,
@@ -34,11 +47,15 @@ pub struct Meeting {
     window: Option<AnyWindowHandle>,
     transcript: bool,
     transcript_list: ListState,
+    notes_scroll: ScrollHandle,
+    pane_width: Option<Pixels>,
+    reading_split: Option<Split>,
     target_line: Option<usize>,
     line_focus: FocusHandle,
     input: Option<(gpui::Entity<InputState>, Subscription)>,
     ask: Ask,
     work: Option<Work>,
+    list_changed: Option<Box<ListChanged>>,
     pending_todos: HashSet<i64>,
     load: Task<()>,
 }
@@ -48,7 +65,13 @@ impl Meeting {
         let Screen::Meeting(id) = route else {
             unreachable!("the router passes a meeting ID")
         };
-        let mut screen = Self {
+        let mut screen = Self::unloaded(data, id, cx);
+        screen.reload(cx);
+        screen
+    }
+
+    fn unloaded(data: AppData, id: i64, cx: &mut Context<Self>) -> Self {
+        Self {
             id,
             data,
             detail: None,
@@ -57,19 +80,21 @@ impl Meeting {
             window: None,
             transcript: false,
             transcript_list: ListState::new(0, ListAlignment::Top, px(160.)),
+            notes_scroll: ScrollHandle::new(),
+            pane_width: None,
+            reading_split: None,
             target_line: None,
             line_focus: cx.focus_handle(),
             input: None,
             ask: Ask::default(),
             work: None,
+            list_changed: None,
             pending_todos: HashSet::new(),
             load: Task::ready(()),
-        };
-        screen.reload(cx);
-        screen
+        }
     }
 
-    fn reload(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn reload(&mut self, cx: &mut Context<Self>) {
         self.load_error = None;
         let data = self.data.clone();
         let id = self.id;
@@ -120,9 +145,17 @@ impl Meeting {
             item_ix: index,
             offset_in_item: px(0.),
         });
-        self.transcript = true;
+        if !split::reading_visible(self.width(window)) {
+            self.transcript = true;
+        }
         self.line_focus.focus(window, cx);
         cx.notify();
+    }
+
+    pub(crate) fn ask_has_focus(&self, window: &Window, cx: &gpui::App) -> bool {
+        self.input
+            .as_ref()
+            .is_some_and(|(input, _)| input.read(cx).focus_handle(cx).is_focused(window))
     }
 
     fn input(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -157,6 +190,7 @@ impl Meeting {
                         "Back to meetings",
                         ui::Variant::Quiet,
                     )
+                    .tooltip(app_actions::entry(Id::Back).tip())
                     .on_click(cx.listener(|_, _, _, cx| cx.emit(Navigate(Screen::Meetings)))),
                 )
                 .child(theme::TOOLBAR_TITLE.style(div()).child("Meetings"))
@@ -185,7 +219,18 @@ impl Meeting {
         cx.notify();
     }
 
-    fn header(&self, detail: &Detail) -> Div {
+    pub(crate) fn set_pane_width(&mut self, width: Pixels, cx: &mut Context<Self>) {
+        if self.pane_width != Some(width) {
+            self.pane_width = Some(width);
+            cx.notify();
+        }
+    }
+
+    fn width(&self, window: &Window) -> Pixels {
+        self.pane_width.unwrap_or(window.viewport_size().width)
+    }
+
+    fn header(&self, detail: &Detail, transcript_only: bool) -> Div {
         let count = detail.attendees.len();
         let show_date = detail.date != detail.title;
         let attendee_count = if count == 1 {
@@ -209,7 +254,7 @@ impl Meeting {
                     .flex_wrap()
                     .items_center()
                     .gap(px(theme::SPACE_2))
-                    .text_color(rgb(theme::SECONDARY))
+                    .text_color(rgb(theme::active().secondary))
                     .when(show_date, |row| row.child(detail.date.clone()).child("·"))
                     .when_some(detail.length.clone(), |row, length| {
                         row.child(length).child("·")
@@ -218,7 +263,7 @@ impl Meeting {
             )
             .when(
                 count > 0
-                    && if self.transcript {
+                    && if transcript_only {
                         detail.lines.is_empty()
                     } else {
                         detail.timeline.lanes.is_empty()
@@ -247,7 +292,7 @@ impl Meeting {
                     )
                 },
             )
-            .when(self.transcript && !detail.lines.is_empty(), |header| {
+            .when(transcript_only && !detail.lines.is_empty(), |header| {
                 header.children(
                     detail
                         .also_present(|name| detail.lines.iter().any(|line| &line.speaker == name))
@@ -314,11 +359,14 @@ impl Meeting {
                             .gap(px(theme::SPACE_2))
                             .when(status.recording, |title| {
                                 title.child(
-                                    div().size(px(8.)).rounded_full().bg(rgb(theme::RECORD_RED)),
+                                    div()
+                                        .size(px(8.))
+                                        .rounded_full()
+                                        .bg(rgb(theme::active().record_red)),
                                 )
                             })
                             .when(status.warning, |title| {
-                                title.child(icon("warning", 16., theme::RECORD_RED))
+                                title.child(icon("warning", 16., theme::active().record_red))
                             })
                             .child(status.label),
                     )
@@ -420,11 +468,11 @@ impl Meeting {
             .pb(px(theme::SPACE_2))
             .when(heading, |row| {
                 row.pt(px(theme::SPACE_3)).when(index > 0, |row| {
-                    row.border_t_1().border_color(rgb(theme::RULE))
+                    row.border_t_1().border_color(rgb(theme::active().rule))
                 })
             })
             .when(selected, |row| {
-                row.bg(rgb(theme::HOVER))
+                row.bg(rgb(theme::active().selected))
                     .track_focus(&self.line_focus)
                     .debug_selector(|| "jumped-transcript-line".into())
             })
@@ -433,7 +481,11 @@ impl Meeting {
                     .style(div())
                     .w(px(theme::TIMECODE_WIDTH))
                     .flex_shrink_0()
-                    .text_color(rgb(if selected { theme::PAPER } else { theme::MUTED }))
+                    .text_color(rgb(if selected {
+                        theme::active().paper
+                    } else {
+                        theme::active().muted
+                    }))
                     .child(line.time.map_or_else(|| "—".into(), offset)),
             )
             .child(
@@ -457,9 +509,124 @@ impl Meeting {
                     .child(
                         theme::LEAD
                             .style(div())
-                            .text_color(rgb(theme::SECONDARY))
+                            .text_color(rgb(theme::active().secondary))
                             .child(line.text.clone()),
                     ),
+            )
+            .into_any_element()
+    }
+}
+
+fn inset(content: Div) -> Div {
+    content
+        .pl(px(theme::CONTENT_INSET))
+        .pr(px(theme::CONTENT_INSET + theme::SCROLL_GUTTER))
+}
+
+impl Meeting {
+    fn reading_pane(title: &'static str, side_by_side: bool) -> gpui::Stateful<Div> {
+        let transcript = title == "Transcript";
+        div()
+            .id(title)
+            .when(transcript, |body| {
+                body.debug_selector(|| "meeting-transcript-content".into())
+            })
+            .when(!transcript, |body| {
+                body.debug_selector(|| "meeting-notes-content".into())
+            })
+            .role(if side_by_side {
+                Role::Group
+            } else {
+                Role::TabPanel
+            })
+            .aria_label(title)
+            .when(side_by_side, |pane| pane.h_full())
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_w_0()
+            .min_h_0()
+            .gap(px(theme::SPACE_6))
+            .pt(px(theme::SPACE_3))
+    }
+
+    fn notes_pane(
+        &self,
+        detail: &Detail,
+        width: Pixels,
+        side_by_side: bool,
+        cx: &Context<Self>,
+    ) -> impl IntoElement {
+        Self::reading_pane("Notes", side_by_side)
+            .pl(px(theme::CONTENT_INSET))
+            .pr(px(theme::CONTENT_INSET + theme::SCROLL_GUTTER))
+            .pb(px(theme::SPACE_6))
+            .relative()
+            .overflow_y_scroll()
+            .track_scroll(&self.notes_scroll)
+            .children(self.status(detail, cx))
+            .when(side_by_side && !detail.notes.is_empty(), |pane| {
+                pane.child(ui::section("Notes"))
+            })
+            .child(self.notes(detail, width, side_by_side, cx))
+            .child(self.neighbors(detail, cx))
+            .vertical_scrollbar(&self.notes_scroll)
+    }
+
+    fn transcript_pane(
+        &self,
+        detail: &Detail,
+        side_by_side: bool,
+        cx: &Context<Self>,
+    ) -> AnyElement {
+        let pane = Self::reading_pane("Transcript", side_by_side).when(!side_by_side, |pane| {
+            pane.children(
+                self.status(detail, cx)
+                    .map(|status| inset(div()).child(status)),
+            )
+        });
+        if detail.lines.is_empty() {
+            return pane
+                .child(inset(div()).child(ui::empty_state(
+                    "icons/file-text.svg",
+                    "Transcript",
+                    if detail.status.pending() {
+                        "The transcript appears when processing finishes."
+                    } else {
+                        "No transcript is available for this meeting."
+                    },
+                    None,
+                )))
+                .when(!side_by_side, |pane| {
+                    pane.child(inset(div()).child(self.neighbors(detail, cx)))
+                })
+                .pb(px(theme::SPACE_6))
+                .overflow_y_scrollbar()
+                .into_any_element();
+        }
+        pane.overflow_hidden()
+            .when(side_by_side, |pane| {
+                pane.child(inset(div()).child(ui::section("Transcript")))
+            })
+            .child(
+                div()
+                    .relative()
+                    .flex()
+                    .flex_col()
+                    .flex_1()
+                    .min_h_0()
+                    .child(
+                        list(
+                            self.transcript_list.clone(),
+                            cx.processor(|view, index, _, cx| view.transcript_row(index, cx)),
+                        )
+                        .flex_1()
+                        .min_h_0()
+                        .w_full()
+                        .pl(px(theme::CONTENT_INSET))
+                        .pr(px(theme::CONTENT_INSET + theme::SCROLL_GUTTER)),
+                    )
+                    .vertical_scrollbar(&self.transcript_list),
             )
             .into_any_element()
     }
@@ -471,11 +638,11 @@ impl Render for Meeting {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.window = Some(window.window_handle());
         self.input(window, cx);
-        let horizontal = |content: Div| {
-            content
-                .pl(px(theme::CONTENT_INSET))
-                .pr(px(theme::CONTENT_INSET + theme::SCROLL_GUTTER))
-        };
+        let width = self.width(window);
+        let side_by_side = split::reading_visible(width);
+        if side_by_side && self.detail.is_some() && self.reading_split.is_none() {
+            self.reading_split = Some(Split::new(Pane::Notes, cx));
+        }
         let shell = div().size_full().min_h_0().flex().flex_col();
         let Some(detail) = self.detail.as_ref() else {
             let content = match &self.load_error {
@@ -499,105 +666,41 @@ impl Render for Meeting {
                     .overflow_y_scrollbar(),
             );
         };
-        let scroll = div()
-            .id("meeting-body")
-            .when(self.transcript, |body| {
-                body.debug_selector(|| "meeting-transcript-content".into())
-            })
-            .role(Role::TabPanel)
-            .aria_label(if self.transcript {
-                "Transcript"
-            } else {
-                "Notes"
-            })
-            .flex()
-            .flex_col()
-            .flex_1()
-            .min_h_0()
-            .gap(px(theme::SPACE_6))
-            .pt(px(theme::SPACE_3));
-        let scroll = if self.transcript && !detail.lines.is_empty() {
-            scroll
-                .overflow_hidden()
-                .children(
-                    self.status(detail, cx)
-                        .map(|status| horizontal(div()).child(status)),
-                )
-                .child(
-                    div()
-                        .relative()
-                        .flex()
-                        .flex_col()
-                        .flex_1()
-                        .min_h_0()
-                        .child(
-                            list(
-                                self.transcript_list.clone(),
-                                cx.processor(|view, index, _, cx| view.transcript_row(index, cx)),
-                            )
-                            .flex_1()
-                            .min_h_0()
-                            .w_full()
-                            .pl(px(theme::CONTENT_INSET))
-                            .pr(px(theme::CONTENT_INSET + theme::SCROLL_GUTTER)),
-                        )
-                        .vertical_scrollbar(&self.transcript_list),
+        let reading = if let Some(split) = self.reading_split.as_ref().filter(|_| side_by_side) {
+            split
+                .render(
+                    width,
+                    self.notes_pane(detail, split.first_width(width, cx), true, cx),
+                    self.transcript_pane(detail, true, cx),
+                    cx,
                 )
                 .into_any_element()
         } else if self.transcript {
-            scroll
-                .children(
-                    self.status(detail, cx)
-                        .map(|status| horizontal(div()).child(status)),
-                )
-                .child(horizontal(div()).child(ui::empty_state(
-                    "icons/file-text.svg",
-                    "Transcript",
-                    if detail.status.pending() {
-                        "The transcript appears when processing finishes."
-                    } else {
-                        "No transcript is available for this meeting."
-                    },
-                    None,
-                )))
-                .child(horizontal(div()).child(self.neighbors(detail, cx)))
-                .pb(px(theme::SPACE_6))
-                .overflow_y_scrollbar()
-                .into_any_element()
+            self.transcript_pane(detail, false, cx)
         } else {
-            scroll
-                .pl(px(theme::CONTENT_INSET))
-                .pr(px(theme::CONTENT_INSET + theme::SCROLL_GUTTER))
-                .pb(px(theme::SPACE_6))
-                .children(self.status(detail, cx))
-                .child(self.notes(detail, window, cx))
-                .child(self.neighbors(detail, cx))
-                .overflow_y_scrollbar()
-                .into_any_element()
+            self.notes_pane(detail, width, false, cx).into_any_element()
         };
         shell
             .child(
-                horizontal(div())
+                inset(div())
                     .pt(px(theme::SPACE_4))
-                    .child(self.header(detail)),
+                    .child(self.header(detail, self.transcript && !side_by_side)),
             )
-            .child(
-                horizontal(div())
-                    .pt(px(theme::SPACE_2))
-                    .child(self.tabs(cx)),
-            )
+            .when(!side_by_side, |shell| {
+                shell.child(inset(div()).pt(px(theme::SPACE_2)).child(self.tabs(cx)))
+            })
             .when(
                 self.load_error.is_some() || detail.retry_failure.is_some() || self.error.is_some(),
-                |shell| shell.child(horizontal(div()).child(self.notices(detail))),
+                |shell| shell.child(inset(div()).child(self.notices(detail))),
             )
-            .child(scroll)
+            .child(div().flex().flex_col().flex_1().min_h_0().child(reading))
     }
 }
 
 fn secondary(text: impl Into<SharedString>) -> Div {
     theme::BODY
         .style(div())
-        .text_color(rgb(theme::SECONDARY))
+        .text_color(rgb(theme::active().secondary))
         .child(text.into())
 }
 
@@ -612,14 +715,14 @@ fn neighbor(link: &Link, label: &'static str, cx: &Context<Meeting>) -> impl Int
         .items_start()
         .gap(px(theme::SPACE_1))
         .rounded(px(theme::PANEL))
-        .bg(rgb(theme::SURFACE))
-        .border_color(rgb(theme::RULE))
+        .bg(rgb(theme::active().surface))
+        .border_color(rgb(theme::active().rule))
         .px(px(theme::SPACE_4))
         .py(px(theme::SPACE_3))
         .child(
             theme::COLUMN_HEAD
                 .style(div())
-                .text_color(rgb(theme::MUTED))
+                .text_color(rgb(theme::active().muted))
                 .child(label),
         )
         .child(link.title.clone())

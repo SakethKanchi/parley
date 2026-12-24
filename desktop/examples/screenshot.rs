@@ -10,12 +10,14 @@
 //! For the seeded launch meeting, set `PARLEY_SCREENSHOT_TRANSCRIPT=1` to select Transcript.
 //! For Settings, set `PARLEY_SCREENSHOT_SETTINGS_TAB` to the section slug.
 //! Set `PARLEY_SCREENSHOT_SIZE=900x600` to override the default viewport.
+//! Set `PARLEY_SCREENSHOT_THEME=dark` or `light` to override the app's preferred appearance.
+//! Set `PARLEY_SCREENSHOT_INTERACTION` to `palette`, `shortcuts`, `selected`, `dialog` or `toast`.
 
 use std::{env, io, path::PathBuf, sync::Arc};
 
 use async_trait::async_trait;
 use gpui::{AppContext, HeadlessAppContext, px, size};
-use gpui_component::Root;
+use gpui_component::{Root, WindowExt, notification::Notification};
 use gpui_platform::{current_headless_renderer, current_platform};
 use parley_desktop::{AppData, AppShell, Icons, Screen, bind_keys, theme};
 use serde_json::{Value, json};
@@ -47,6 +49,12 @@ fn main() -> anyhow::Result<()> {
     let store = Arc::new(Store::open(data_dir.join("meetings.db"))?);
     let tokio = tokio::runtime::Runtime::new()?;
     let mut data = AppData::detached(store.clone(), data_dir, tokio.handle().clone())?;
+    if let Ok(mode) = env::var("PARLEY_SCREENSHOT_THEME") {
+        let choice = theme::ThemeChoice::parse(&mode).ok_or_else(|| {
+            io::Error::other("PARLEY_SCREENSHOT_THEME must be system, dark or light")
+        })?;
+        data = data.with_theme_choice(choice);
+    }
     data.state.bot = Some(Arc::new(DemoBot(store.clone())));
     if route == Screen::Settings {
         data.state.env.write().unwrap().settings.discord_client_id = DEMO_APP_ID.into();
@@ -80,9 +88,9 @@ fn main() -> anyhow::Result<()> {
         current_headless_renderer,
     );
     cx.update(|cx| -> gpui::Result<()> {
-        bind_keys(cx);
         theme::load_fonts(cx)?;
         theme::install_components(cx);
+        bind_keys(cx);
         Ok(())
     })?;
     let dimensions = env::var("PARLEY_SCREENSHOT_SIZE").unwrap_or_else(|_| "1280x820".into());
@@ -131,12 +139,52 @@ fn main() -> anyhow::Result<()> {
             Ok::<_, gpui::InvalidKeystrokeError>(())
         })??;
     }
+    let interaction = env::var("PARLEY_SCREENSHOT_INTERACTION").ok();
     // Let screens finish loads that run on the Tokio runtime.
     for _ in 0..20 {
         cx.run_until_parked();
         std::thread::sleep(std::time::Duration::from_millis(50));
     }
     cx.run_until_parked();
+    if let Some(interaction) = interaction {
+        let keys: &[_] = match interaction.as_str() {
+            "palette" => &["secondary-k"],
+            "shortcuts" => &["?"],
+            "selected" => &["down"],
+            "dialog" => &["down", "delete"],
+            "toast" => &[],
+            _ => anyhow::bail!("Unknown screenshot interaction: {interaction}"),
+        };
+        cx.update_window(window.into(), |_, window, cx| {
+            if interaction == "toast" {
+                window.push_notification(Notification::success("Meeting exported."), cx);
+            }
+            for key in keys {
+                window.draw(cx).clear(cx);
+                let key = gpui::Keystroke::parse_with_os(key, cx.platform_info().os)?;
+                window.dispatch_keystroke(key, cx);
+            }
+            Ok::<_, gpui::InvalidKeystrokeError>(())
+        })??;
+        if interaction == "dialog" {
+            for _ in 0..20 {
+                cx.run_until_parked();
+                if cx.update_window(window.into(), |_, window, cx| window.has_active_dialog(cx))? {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(25));
+            }
+            anyhow::ensure!(
+                cx.update_window(window.into(), |_, window, cx| window.has_active_dialog(cx))?,
+                "No meeting deletion dialog opened"
+            );
+        }
+        for _ in 0..20 {
+            cx.advance_clock(std::time::Duration::from_millis(16));
+            cx.run_until_parked();
+            cx.update_window(window.into(), |_, window, cx| window.draw(cx).clear(cx))?;
+        }
+    }
     cx.update_window(window.into(), |_, window, cx| window.draw(cx).clear(cx))?;
     cx.capture_screenshot(window.into())?.save(output)?;
     Ok(())
@@ -185,6 +233,19 @@ impl BotControl for DemoBot {
             .into_iter()
             .map(|(id, name)| Channel { id, name })
             .collect()
+    }
+    fn voice_channels(&self, _: &str) -> Vec<Channel> {
+        [
+            ("901", "standup"),
+            ("902", "playtest"),
+            ("903", "afk"),
+            ("904", "music"),
+        ]
+        .map(|(id, name)| Channel {
+            id: id.into(),
+            name: name.into(),
+        })
+        .into()
     }
     fn text_channels(&self, _: &str) -> Vec<Channel> {
         Vec::new()

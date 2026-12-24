@@ -1,8 +1,9 @@
 use gpui::{Context, Div, Window, div, prelude::*, px, rgb};
-use gpui_component::{Disableable, switch::Switch};
+use gpui_component::{Disableable, checkbox::Checkbox, switch::Switch};
 use serde_json::json;
+use store::config::GuildConfig;
 use web_api::{
-    ops,
+    Channel, ops,
     updates::{Frequency, VERSION},
 };
 
@@ -14,6 +15,12 @@ pub(super) struct DeliveryForm {
     channel: ChoiceState,
     no_channels: bool,
     thread: bool,
+}
+
+pub(super) struct RecordingForm {
+    auto_join: bool,
+    /// Voice channels, each with whether auto-join skips it.
+    channels: Vec<(Channel, bool)>,
 }
 
 pub(super) struct UpdateForm {
@@ -117,34 +124,105 @@ impl Settings {
     }
 
     pub(super) fn recording_view(&mut self, cx: &mut Context<Self>) -> Div {
-        let current = self
-            .auto_join
-            .unwrap_or_else(|| self.saved_config().auto_join.unwrap_or(true));
+        if self.recording.is_none() {
+            let saved = self.saved_config();
+            self.recording = Some(RecordingForm {
+                auto_join: saved.auto_join.unwrap_or(true),
+                channels: ops::auto_join_channels(&self.data.state, saved),
+            });
+        }
+        let form = self.recording.as_ref().unwrap();
         let busy = self.busy.is_some();
         group()
             .child(row(
                 stack().flex_1().child("Auto-join voice").child(ui::meta(
                     "Start recording when two or more people are in a voice channel.",
                 )),
-                Switch::new("recording-auto-join")
-                    .accessibility_label("Auto-join voice")
-                    .checked(current)
-                    .disabled(busy)
-                    .on_change(cx.listener(|view, enabled, _, cx| {
-                        view.auto_join = Some(*enabled);
-                        cx.notify();
-                    })),
+                div().debug_selector(|| "recording-auto-join".into()).child(
+                    Switch::new("recording-auto-join")
+                        .accessibility_label("Auto-join voice")
+                        .checked(form.auto_join)
+                        .disabled(busy)
+                        .on_change(cx.listener(|view, enabled, _, cx| {
+                            view.recording.as_mut().unwrap().auto_join = *enabled;
+                            cx.notify();
+                        })),
+                ),
             ))
+            .child(
+                stack()
+                    .child("Channels to skip")
+                    .child(ui::meta(
+                        "Parley never auto-joins the channels you check. /join still works there.",
+                    ))
+                    .child(actions().gap_x(px(theme::SPACE_6)).pt(px(theme::SPACE_2)).children(
+                        form.channels
+                            .iter()
+                            .enumerate()
+                            .map(|(index, (channel, skipped))| {
+                                Checkbox::new(("skip-channel", index))
+                                    .label(channel.name.clone())
+                                    .debug_selector(|| format!("skip-{}", channel.id))
+                                    .checked(*skipped)
+                                    .disabled(busy)
+                                    .on_change(cx.listener(move |view, value, _, cx| {
+                                        view.recording.as_mut().unwrap().channels[index].1 = *value;
+                                        cx.notify();
+                                    }))
+                            }),
+                    )),
+            )
+            .child(
+                actions()
+                    .when(form.channels.is_empty(), |row| {
+                        row.child(secondary("No voice channels are listed."))
+                            .child(
+                                ui::button("recording-connection", ui::Variant::Quiet)
+                                    .label("Open Connection")
+                                    .on_click(cx.listener(|view, _, _, cx| {
+                                        view.show(Section::Connection, cx)
+                                    })),
+                            )
+                    })
+                    .child(
+                        ui::button("refresh-recording-channels", ui::Variant::Quiet)
+                            .label("Reload channels")
+                            .debug_selector(|| "refresh-recording-channels".into())
+                            .disabled(busy)
+                            .on_click(cx.listener(|view, _, _, cx| {
+                                let guild_id = view.saved_config().guild_id.clone();
+                                let form = view.recording.as_mut().unwrap();
+                                let config = GuildConfig {
+                                    guild_id,
+                                    auto_join_excluded_channels: form.channels.iter()
+                                        .filter(|(_, skipped)| *skipped)
+                                        .map(|(channel, _)| channel.id.clone())
+                                        .collect(),
+                                    ..GuildConfig::default()
+                                };
+                                form.channels = ops::auto_join_channels(&view.data.state, &config);
+                                cx.notify();
+                            })),
+                    ),
+            )
             .child(
                 save_actions().child(
                     ui::button("save-recording", ui::Variant::Primary)
                         .label("Save recording")
+                        .debug_selector(|| "save-recording".to_owned())
                         .disabled(busy)
-                        .on_click(cx.listener(move |view, _, _, cx| {
+                        .on_click(cx.listener(|view, _, _, cx| {
+                            let form = view.recording.as_ref().unwrap();
+                            let skipped = form
+                                .channels
+                                .iter()
+                                .filter(|(_, skipped)| *skipped)
+                                .map(|(channel, _)| &channel.id)
+                                .collect::<Vec<_>>();
                             view.save_guild(
-                                json!({"autoJoin": current}),
+                                json!({"autoJoin": form.auto_join, "autoJoinExcludedChannels": skipped}),
                                 "Recording settings saved.",
-                                |view| view.auto_join = None,
+                                |view| view.recording = None,
                                 cx,
                             );
                         })),
@@ -292,7 +370,7 @@ impl Settings {
                 Some(Ok(commands)) => stack().children(commands.iter().map(|command| {
                     stack()
                         .border_t_1()
-                        .border_color(rgb(theme::RULE))
+                        .border_color(rgb(theme::active().rule))
                         .py(px(theme::SPACE_2))
                         .child(ui::section(format!("/{}", command.spec.name)))
                         .child(secondary(command.spec.description.clone()))

@@ -91,6 +91,19 @@ valid!(
     json!({"whisperModel":"medium","useThread":false,"autoJoin":true})
 );
 
+valid!(
+    accepts_excluded_voice_channels,
+    json!({"autoJoinExcludedChannels":["123456789012345678"]}),
+    &[],
+    json!({"autoJoinExcludedChannels":["123456789012345678"]})
+);
+invalid!(
+    rejects_excluded_voice_channels_that_are_not_ids,
+    json!({"autoJoinExcludedChannels":["general"]}),
+    &[],
+    "Excluded voice channels must be a list of Discord channel IDs."
+);
+
 #[test]
 fn accepts_existing_whisper_and_new_local_model_ids() {
     for id in ["small", "moonshine-tiny-en", "parakeet-tdt-0.6b-v3"] {

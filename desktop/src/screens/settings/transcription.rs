@@ -190,11 +190,11 @@ impl Settings {
                 "Not downloaded"
             };
             let metadata = format!("{} · {}", model_size(model.size_bytes), state);
-            area = area.child(stack().gap(px(theme::SPACE_2)).border_t_1().border_color(rgb(theme::RULE)).pt(px(theme::SPACE_2))
+            area = area.child(stack().gap(px(theme::SPACE_2)).border_t_1().border_color(rgb(theme::active().rule)).pt(px(theme::SPACE_2))
                 .child(actions().justify_between()
                     .child(stack().min_w_0().flex_1()
-                        .child(actions().child(ui::section(model.id)).child(theme::META.style(div()).text_color(rgb(theme::SECONDARY)).child(metadata))
-                            .when(active, |labels| labels.child(theme::META.style(div()).text_color(rgb(theme::AMBER)).child("Selected"))))
+                        .child(actions().child(ui::section(model.id)).child(theme::META.style(div()).text_color(rgb(theme::active().secondary)).child(metadata))
+                            .when(active, |labels| labels.child(theme::META.style(div()).text_color(rgb(theme::active().amber)).child("Selected"))))
                         .child(secondary(model.description)))
                     .child(if let Some(download) = download {
                         actions().child(ui::button(("cancel-model", index), ui::Variant::Default).label(if download.cancel.is_cancelled() { "Cancelling…" } else { "Cancel" }).disabled(download.cancel.is_cancelled())
@@ -219,8 +219,8 @@ impl Settings {
                     let done = download.done.load(Ordering::Relaxed);
                     let percent = progress_percent(done, model.size_bytes);
                     stack().child(Progress::new("whisper-download-progress").value(percent).loading(done == 0 && !download.cancel.is_cancelled())
-                        .accessibility_label(format!("{} download progress", model.id)).color(rgb(theme::AMBER)))
-                        .child(theme::META.style(div().id("whisper-progress-status").role(Role::Status)).text_color(rgb(theme::SECONDARY))
+                        .accessibility_label(format!("{} download progress", model.id)).color(rgb(theme::active().amber)))
+                        .child(theme::META.style(div().id("whisper-progress-status").role(Role::Status)).text_color(rgb(theme::active().secondary))
                             .child(format!("{} of {} · {percent:.0}%", model_size(done), model_size(model.size_bytes))))
                 })));
         }

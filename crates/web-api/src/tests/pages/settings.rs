@@ -636,6 +636,43 @@ async fn settings_preserves_a_configured_channel_when_the_bot_cannot_list_it() {
 }
 
 #[tokio::test]
+async fn recording_saves_skipped_channels_and_keeps_ones_the_bot_cannot_list() {
+    let mut state = dashboard().await;
+    state.bot = Some(Arc::new(FakeBot::default()));
+    set_guild_config(
+        &state.store,
+        "g1",
+        json!({"autoJoinExcludedChannels":["99"]})
+            .as_object()
+            .unwrap(),
+    )
+    .unwrap();
+    let admin = Client::changed_admin(&state);
+    let page = admin.get("/settings?section=recording").await.text;
+    let checked = |id: &str| {
+        let input = page.split_once(&format!("name=\"skip-{id}\"")).unwrap().1;
+        input.split_once('>').unwrap().0.ends_with(" checked")
+    };
+    assert!(checked("99"));
+    assert!(!checked("20"));
+    assert!(page.contains("Channel 99 (not listed)"));
+
+    let skipped = || {
+        get_guild_config(&state.store, "g1")
+            .unwrap()
+            .auto_join_excluded_channels
+    };
+    let body = "guild=g1&autoJoin=on&skip-99=on&skip-20=on";
+    assert_eq!(submit(&admin, "recording", body).await.status, 200);
+    assert_eq!(skipped(), ["20", "99"]);
+    let bad = submit(&admin, "recording", "guild=g1&skip-general=on").await;
+    assert_eq!(bad.status, 400);
+    assert_eq!(skipped(), ["20", "99"]);
+    assert_eq!(submit(&admin, "recording", "guild=g1").await.status, 200);
+    assert!(skipped().is_empty());
+}
+
+#[tokio::test]
 async fn settings_reports_shared_validation_errors_inline() {
     let mut state = dashboard().await;
     state.bot = Some(Arc::new(FakeBot::default()));
@@ -1194,6 +1231,10 @@ impl BotControl for FailingBot {
     }
 
     fn guilds(&self) -> Vec<Channel> {
+        Vec::new()
+    }
+
+    fn voice_channels(&self, _: &str) -> Vec<Channel> {
         Vec::new()
     }
 

@@ -4,8 +4,8 @@ mod model;
 mod row;
 
 use gpui::{
-    AnyWindowHandle, Context, Div, Entity, EventEmitter, IntoElement, Render, Role, SharedString,
-    Subscription, Window, div, prelude::*, px, rgb,
+    AnyWindowHandle, Context, Div, Entity, EventEmitter, FocusHandle, IntoElement, Render, Role,
+    SharedString, Subscription, Window, div, prelude::*, px, rgb,
 };
 use gpui_component::{
     Disableable, Icon, WindowExt,
@@ -14,10 +14,10 @@ use gpui_component::{
     scroll::ScrollableElement,
     switch::Switch,
 };
-use store::{TodoAssignee, TodoPatch};
+use store::{Todo, TodoAssignee, TodoPatch};
 use web_api::ops::{assignee_key, assignee_matches};
 
-use crate::{AppData, theme, ui};
+use crate::{AppData, actions::Id, theme, ui};
 
 use self::model::{Change, Filter, Items, Mutation, filters};
 use super::{Navigate, Screen};
@@ -35,6 +35,9 @@ pub struct ActionItems {
     next_undo: usize,
     error: Option<SharedString>,
     mode: Mode,
+    selected: Option<i64>,
+    pub(crate) selection_focus: FocusHandle,
+    reveal: ui::RevealRow,
 }
 
 enum Mode {
@@ -70,9 +73,141 @@ impl ActionItems {
             next_undo: 0,
             error: None,
             mode: Mode::Browse,
+            selected: None,
+            selection_focus: cx.focus_handle(),
+            reveal: ui::RevealRow::default(),
         };
         screen.load(cx);
         screen
+    }
+
+    fn visible_items(&self) -> impl Iterator<Item = &Todo> {
+        let person = self
+            .person
+            .as_ref()
+            .and_then(|filter| filter.key.as_deref());
+        self.items.rows.iter().filter(move |row| {
+            (self.show_completed || row.done == 0)
+                && person.is_none_or(|key| assignee_matches(row, key))
+        })
+    }
+
+    fn selection_position(&self) -> Option<usize> {
+        let selected = self.selected?;
+        self.visible_items().position(|row| row.id == selected)
+    }
+
+    fn restore_selection(&mut self, position: Option<usize>) {
+        let selected = ui::keep_selection(
+            self.visible_items().map(|row| row.id),
+            self.selected,
+            position,
+        );
+        if selected != self.selected
+            && let Some(id) = selected
+        {
+            self.reveal.select(id);
+        }
+        self.selected = selected;
+    }
+
+    pub(crate) fn action_available(&self, id: Id) -> bool {
+        if self.pending || !matches!(self.mode, Mode::Browse) {
+            return false;
+        }
+        match id {
+            Id::Next | Id::Previous => self.visible_items().next().is_some(),
+            Id::OpenMeeting => self
+                .visible_items()
+                .any(|row| Some(row.id) == self.selected && row.meeting_id.is_some()),
+            Id::Open | Id::ToggleItem | Id::EditItem | Id::ReassignItem | Id::DeleteItem => self
+                .visible_items()
+                .any(|row| Some(row.id) == self.selected),
+            _ => false,
+        }
+    }
+
+    pub(crate) fn run_action(&mut self, id: Id, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.action_available(id) {
+            return;
+        }
+        if matches!(id, Id::Next | Id::Previous) {
+            let next = ui::move_selection(
+                self.visible_items().map(|item| item.id).enumerate(),
+                self.selected,
+                id == Id::Next,
+            );
+            if let Some((_, id)) = next {
+                self.selected = Some(id);
+                self.selection_focus.focus(window, cx);
+                self.reveal.select(id);
+                cx.notify();
+            }
+        } else if let Some(item) = self.selected {
+            if id == Id::DeleteItem {
+                let Some(task) = self
+                    .items
+                    .rows
+                    .iter()
+                    .find(|row| row.id == item)
+                    .map(|row| row.task.clone())
+                else {
+                    return;
+                };
+                let view = cx.weak_entity();
+                window.open_dialog(cx, move |dialog, _, _| {
+                    let view = view.clone();
+                    dialog
+                        .title("Delete this action item?")
+                        .child(ui::meta(task.clone()))
+                        .shadow_none()
+                        .close_button(false)
+                        .footer(ui::confirm_footer(
+                            "Delete action item",
+                            ui::Variant::Danger,
+                        ))
+                        .on_ok(move |_, window, cx| {
+                            let _ =
+                                view.update(cx, |view, cx| view.row_action(item, id, window, cx));
+                            true
+                        })
+                });
+            } else {
+                self.row_action(item, id, window, cx);
+            }
+        }
+    }
+
+    fn row_action(&mut self, id: i64, action: Id, window: &mut Window, cx: &mut Context<Self>) {
+        if self.pending || !matches!(self.mode, Mode::Browse) {
+            return;
+        }
+        let Some(row) = self.items.rows.iter().find(|row| row.id == id) else {
+            return;
+        };
+        self.selected = Some(id);
+        match action {
+            Id::ToggleItem => self.mutate(
+                Mutation::Patch(
+                    id,
+                    TodoPatch {
+                        done: Some(row.done == 0),
+                        ..Default::default()
+                    },
+                ),
+                None,
+                cx,
+            ),
+            Id::Open | Id::EditItem => self.edit(id, window, cx),
+            Id::OpenMeeting => {
+                if let Some(id) = row.meeting_id {
+                    cx.emit(Navigate(Screen::Meeting(id)));
+                }
+            }
+            Id::ReassignItem => self.assign(id, cx),
+            Id::DeleteItem => self.mutate(Mutation::Delete(id), None, cx),
+            _ => {}
+        }
     }
 
     fn load(&mut self, cx: &mut Context<Self>) {
@@ -89,6 +224,7 @@ impl ActionItems {
                 view.loading = false;
                 match result {
                     Ok(items) => {
+                        let position = view.selection_position();
                         let exists = |id| items.rows.iter().any(|row| row.id == id);
                         match &mut view.mode {
                             Mode::Edit { id, .. } | Mode::Assign { id, .. } if !exists(*id) => {
@@ -98,6 +234,7 @@ impl ActionItems {
                             _ => {}
                         }
                         view.items = items;
+                        view.restore_selection(position);
                         view.update_filters();
                     }
                     Err(_) => view.load_failed = true,
@@ -114,18 +251,22 @@ impl ActionItems {
     }
 
     fn set_show_completed(&mut self, show: bool, cx: &mut Context<Self>) {
+        let position = self.selection_position();
         self.show_completed = show;
+        self.restore_selection(position);
         self.update_filters();
         cx.notify();
     }
 
     fn select_filter(&mut self, index: usize, cx: &mut Context<Self>) {
+        let position = self.selection_position();
         let filter = &self.chips[index];
         self.person = filter.key.as_ref().map(|_| Filter {
             key: filter.key.clone(),
             name: filter.name.clone(),
             count: filter.count,
         });
+        self.restore_selection(position);
         cx.notify();
     }
 
@@ -266,6 +407,7 @@ impl ActionItems {
                 view.pending = false;
                 match result {
                     Ok(change) => {
+                        let position = view.selection_position();
                         match change {
                             Change::Patch(todo) => view.items.upsert(todo),
                             Change::Delete(id) => {
@@ -283,6 +425,7 @@ impl ActionItems {
                             }
                         }
                         view.mode = Mode::Browse;
+                        view.restore_selection(position);
                         if let Some(message) = notice {
                             ui::notify(view.window, Notification::success(message), cx);
                         }
@@ -446,7 +589,7 @@ impl ActionItems {
                     .child(
                         theme::META
                             .style(div())
-                            .text_color(rgb(theme::MUTED))
+                            .text_color(rgb(theme::active().muted))
                             .child(format!(
                                 "{} selected · Cancel to change filters.",
                                 selected.len()
@@ -505,7 +648,7 @@ impl EventEmitter<Navigate> for ActionItems {}
 impl Render for ActionItems {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.window = Some(window.window_handle());
-        let screen = ui::scroll_page("action-items-screen");
+        let screen = ui::scroll_page("action-items-screen").track_focus(&self.selection_focus);
         if self.data.guild_id.is_none() {
             return screen
                 .child(ui::empty_state(
@@ -514,13 +657,17 @@ impl Render for ActionItems {
                     "Choose a server to see its action items.",
                     None,
                 ))
-                .overflow_y_scrollbar();
+                .overflow_y_scroll()
+                .track_scroll(&self.reveal.scroll)
+                .vertical_scrollbar(&self.reveal.scroll);
         }
         if self.loading {
             return screen
                 .children(self.error_banner())
                 .child(ui::loading("action-items", "Fetching action items", 5))
-                .overflow_y_scrollbar();
+                .overflow_y_scroll()
+                .track_scroll(&self.reveal.scroll)
+                .vertical_scrollbar(&self.reveal.scroll);
         }
         if self.load_failed {
             return screen
@@ -536,7 +683,9 @@ impl Render for ActionItems {
                             .into_any_element(),
                     ),
                 ))
-                .overflow_y_scrollbar();
+                .overflow_y_scroll()
+                .track_scroll(&self.reveal.scroll)
+                .vertical_scrollbar(&self.reveal.scroll);
         }
 
         let person = self
@@ -602,18 +751,14 @@ impl Render for ActionItems {
                         .flex()
                         .flex_col()
                         .children(
-                            self.items
-                                .rows
-                                .iter()
-                                .filter(|row| {
-                                    (self.show_completed || row.done == 0)
-                                        && person.is_none_or(|key| assignee_matches(row, key))
-                                })
+                            self.visible_items()
                                 .enumerate()
                                 .map(|(index, row)| self.row(row, index == 0, wide, cx)),
                         ),
                 )
             })
-            .overflow_y_scrollbar()
+            .overflow_y_scroll()
+            .track_scroll(&self.reveal.scroll)
+            .vertical_scrollbar(&self.reveal.scroll)
     }
 }

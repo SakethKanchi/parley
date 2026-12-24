@@ -1,6 +1,8 @@
+mod actions;
 pub mod background;
 mod icons;
 mod meeting_rows;
+mod palette;
 mod screens;
 pub mod secrets;
 mod shell;

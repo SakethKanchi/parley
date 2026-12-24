@@ -48,6 +48,23 @@ fn redraw(visual: &mut VisualTestContext) {
     visual.update(|window, cx| window.draw(cx).clear(cx));
 }
 
+/// Meetings load on Tokio threads that the test executor does not drive, so this waits in real
+/// time as well as advancing the test clock.
+async fn wait_for(visual: &mut VisualTestContext, ready: impl Fn(&mut VisualTestContext) -> bool) {
+    for _ in 0..300 {
+        redraw(visual);
+        if ready(visual) {
+            return;
+        }
+        TOKIO
+            .spawn(async { tokio::time::sleep(Duration::from_millis(10)).await })
+            .await
+            .unwrap();
+        visual.executor().advance_clock(Duration::from_millis(20));
+    }
+    panic!("the window did not reach the expected state");
+}
+
 #[gpui::test]
 async fn palette_opens_a_partial_title_from_the_selected_guild(cx: &mut TestAppContext) {
     let store = Arc::new(Store::open(":memory:").unwrap());
@@ -262,13 +279,10 @@ async fn deleting_a_meeting_from_the_list_keeps_the_list_open(cx: &mut TestAppCo
         shell.read_with(&visual, |shell, _| shell.route),
         Screen::Meetings
     );
-    for _ in 0..30 {
-        redraw(&mut visual);
-        if visual.debug_bounds("confirm-delete-meeting").is_some() {
-            break;
-        }
-        cx.executor().advance_clock(Duration::from_millis(20));
-    }
+    wait_for(&mut visual, |visual| {
+        visual.debug_bounds("confirm-delete-meeting").is_some()
+    })
+    .await;
     assert!(visual.debug_bounds("confirm-delete-meeting").is_some());
     visual.simulate_keystrokes("escape");
     redraw(&mut visual);
@@ -280,22 +294,16 @@ async fn deleting_a_meeting_from_the_list_keeps_the_list_open(cx: &mut TestAppCo
     );
 
     visual.simulate_keystrokes("delete");
-    for _ in 0..30 {
-        redraw(&mut visual);
-        if visual.debug_bounds("confirm-delete-meeting").is_some() {
-            break;
-        }
-        cx.executor().advance_clock(Duration::from_millis(20));
-    }
+    wait_for(&mut visual, |visual| {
+        visual.debug_bounds("confirm-delete-meeting").is_some()
+    })
+    .await;
     let confirm = visual.debug_bounds("confirm-delete-meeting").unwrap();
     visual.simulate_click(confirm.center(), Default::default());
-    for _ in 0..30 {
-        redraw(&mut visual);
-        if visual.debug_bounds("Delete from list").is_none() {
-            break;
-        }
-        cx.executor().advance_clock(Duration::from_millis(20));
-    }
+    wait_for(&mut visual, |visual| {
+        visual.debug_bounds("Delete from list").is_none()
+    })
+    .await;
     assert!(store.get_meeting(id).unwrap().is_none());
     assert!(visual.debug_bounds("Delete from list").is_none());
     assert!(visual.debug_bounds("Keep this meeting").is_some());

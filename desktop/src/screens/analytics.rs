@@ -3,14 +3,15 @@ mod panels;
 
 use chrono::Local;
 use gpui::{
-    AnyElement, Context, EventEmitter, IntoElement, Render, Role, Task, Window, div, prelude::*,
-    px, rgb,
+    AnyElement, Context, EventEmitter, IntoElement, Render, Task, Window, div, prelude::*, px,
 };
 
-use crate::{AppData, theme};
+use gpui_component::scroll::ScrollableElement;
+
+use crate::{AppData, theme, ui};
 
 use self::model::Report;
-use super::{Navigate, Screen, button, coming, heading};
+use super::{Navigate, Screen};
 
 pub struct Analytics {
     data: AppData,
@@ -66,78 +67,40 @@ impl EventEmitter<Navigate> for Analytics {}
 
 impl Render for Analytics {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let title = div()
-            .child(heading("Analytics"))
-            .when(self.data.guild_id.is_some(), |title| {
-                title.child(
-                    div()
-                        .mt(px(theme::SPACE_1))
-                        .text_color(rgb(theme::SECONDARY))
-                        .child("How this server meets"),
-                )
-            });
-        let wide = window.viewport_size().width >= px(980.);
+        let wide = window.viewport_size().width >= px(theme::COMPACT);
         let content: AnyElement = match &self.state {
-            State::NoGuild => coming(
+            State::NoGuild => ui::empty_state(
+                "analytics",
                 "No Discord server yet",
                 "Invite the bot to a Discord server to start recording meetings.",
+                None,
             )
             .into_any_element(),
-            State::Loading => div()
-                .id("analytics-loading")
-                .role(Role::Status)
-                .text_color(rgb(theme::SECONDARY))
-                .child("Loading analytics…")
-                .into_any_element(),
-            State::Failed => theme::panel()
-                .flex()
-                .items_center()
-                .gap(px(theme::SPACE_3))
-                .p(px(theme::SPACE_4))
-                .child(
-                    div()
-                        .id("analytics-error")
-                        .role(Role::Alert)
-                        .child("Could not load analytics."),
-                )
-                .child(
-                    button("retry-analytics", "Retry analytics")
-                        .rounded(px(theme::CONTROL))
-                        .border_color(rgb(theme::CONTROL_EDGE))
-                        .px(px(theme::SPACE_3))
-                        .py(px(theme::SPACE_1))
-                        .child("Retry")
-                        .on_click(cx.listener(|view, _, _, cx| view.reload(cx))),
-                )
-                .into_any_element(),
+            State::Loading => ui::loading("analytics", "Fetching analytics", 5).into_any_element(),
+            State::Failed => ui::empty_state(
+                "analytics",
+                "Could not load analytics",
+                "Try loading the report again.",
+                Some(
+                    ui::button("retry-analytics", ui::Variant::Default)
+                        .label("Retry")
+                        .on_click(cx.listener(|view, _, _, cx| view.reload(cx)))
+                        .into_any_element(),
+                ),
+            )
+            .into_any_element(),
             State::Ready(report) => div()
                 .flex()
                 .flex_col()
-                .gap(px(theme::SPACE_6))
-                .child(panels::summary(report, wide))
-                .child(panels::timeline(report, self.daily_counts, cx))
-                .child(
-                    div()
-                        .flex()
-                        .items_start()
-                        .gap(px(theme::SPACE_6))
-                        .when(window.viewport_size().width < px(1240.), |sections| {
-                            sections.flex_col()
-                        })
-                        .child(panels::talk_time(report, wide).w_full().min_w_0().flex_1())
-                        .child(panels::participation(report).w_full().min_w_0().flex_1()),
-                )
+                .gap(px(if wide { theme::SPACE_6 } else { theme::SPACE_4 }))
+                .child(panels::summary(report))
+                .child(panels::timeline(report, wide, self.daily_counts, cx))
+                .child(panels::people(report, wide))
                 .into_any_element(),
         };
-        div()
-            .id("analytics-scroll")
-            .size_full()
-            .overflow_y_scroll()
-            .flex()
-            .flex_col()
-            .gap(px(theme::SPACE_6))
-            .child(title)
+        ui::scroll_page("analytics-scroll")
             .child(content)
+            .overflow_y_scrollbar()
     }
 }
 

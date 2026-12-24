@@ -41,6 +41,25 @@ impl Bot {
         })
     }
 
+    fn channels(&self, guild_id: &str, kind: ChannelType) -> Vec<Channel> {
+        let (Some(cache), Ok(guild_id)) = (self.controller.cache(), guild_id.parse::<GuildId>())
+        else {
+            return Vec::new();
+        };
+        let Some(guild) = cache.guild(guild_id) else {
+            return Vec::new();
+        };
+        guild
+            .channels
+            .values()
+            .filter(|channel| channel.kind == kind)
+            .map(|channel| Channel {
+                id: channel.id.to_string(),
+                name: channel.name.clone(),
+            })
+            .collect()
+    }
+
     pub(crate) async fn shutdown(&self) {
         self.controller.shutdown().await;
     }
@@ -116,22 +135,11 @@ impl BotControl for Bot {
     }
 
     fn text_channels(&self, guild_id: &str) -> Vec<Channel> {
-        let (Some(cache), Ok(guild_id)) = (self.controller.cache(), guild_id.parse::<GuildId>())
-        else {
-            return Vec::new();
-        };
-        let Some(guild) = cache.guild(guild_id) else {
-            return Vec::new();
-        };
-        guild
-            .channels
-            .values()
-            .filter(|channel| channel.kind == ChannelType::Text)
-            .map(|channel| Channel {
-                id: channel.id.to_string(),
-                name: channel.name.clone(),
-            })
-            .collect()
+        self.channels(guild_id, ChannelType::Text)
+    }
+
+    fn voice_channels(&self, guild_id: &str) -> Vec<Channel> {
+        self.channels(guild_id, ChannelType::Voice)
     }
 
     fn voice_members(&self, guild_id: &str, channel_id: &str) -> Vec<VoiceMember> {

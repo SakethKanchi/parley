@@ -1,24 +1,26 @@
+use std::time::Duration;
+
 mod model;
 mod row;
 
 use gpui::{
-    Context, Div, Entity, EventEmitter, IntoElement, Render, Role, SharedString, Subscription,
-    Window, div, prelude::*, px, rgb,
+    AnyWindowHandle, Context, Div, Entity, EventEmitter, FocusHandle, IntoElement, Render, Role,
+    SharedString, Subscription, Window, div, prelude::*, px, rgb,
 };
 use gpui_component::{
-    Disableable, Sizable, WindowExt,
-    button::{Button, ButtonVariants},
-    dialog::DialogButtonProps,
+    Disableable, Icon, WindowExt,
     input::{InputEvent, InputState},
+    notification::Notification,
+    scroll::ScrollableElement,
     switch::Switch,
 };
-use store::{TodoAssignee, TodoPatch};
+use store::{Todo, TodoAssignee, TodoPatch};
 use web_api::ops::{assignee_key, assignee_matches};
 
-use crate::{AppData, theme};
+use crate::{AppData, actions::Id, theme, ui};
 
 use self::model::{Change, Filter, Items, Mutation, filters};
-use super::{Navigate, Screen, coming, heading};
+use super::{Navigate, Screen};
 
 pub struct ActionItems {
     data: AppData,
@@ -29,10 +31,13 @@ pub struct ActionItems {
     loading: bool,
     load_failed: bool,
     pending: bool,
-    undo: Option<i64>,
-    notice: Option<&'static str>,
+    window: Option<AnyWindowHandle>,
+    next_undo: usize,
     error: Option<SharedString>,
     mode: Mode,
+    selected: Option<i64>,
+    pub(crate) selection_focus: FocusHandle,
+    reveal: ui::RevealRow,
 }
 
 enum Mode {
@@ -64,13 +69,145 @@ impl ActionItems {
             loading: false,
             load_failed: false,
             pending: false,
-            undo: None,
-            notice: None,
+            window: None,
+            next_undo: 0,
             error: None,
             mode: Mode::Browse,
+            selected: None,
+            selection_focus: cx.focus_handle(),
+            reveal: ui::RevealRow::default(),
         };
         screen.load(cx);
         screen
+    }
+
+    fn visible_items(&self) -> impl Iterator<Item = &Todo> {
+        let person = self
+            .person
+            .as_ref()
+            .and_then(|filter| filter.key.as_deref());
+        self.items.rows.iter().filter(move |row| {
+            (self.show_completed || row.done == 0)
+                && person.is_none_or(|key| assignee_matches(row, key))
+        })
+    }
+
+    fn selection_position(&self) -> Option<usize> {
+        let selected = self.selected?;
+        self.visible_items().position(|row| row.id == selected)
+    }
+
+    fn restore_selection(&mut self, position: Option<usize>) {
+        let selected = ui::keep_selection(
+            self.visible_items().map(|row| row.id),
+            self.selected,
+            position,
+        );
+        if selected != self.selected
+            && let Some(id) = selected
+        {
+            self.reveal.select(id);
+        }
+        self.selected = selected;
+    }
+
+    pub(crate) fn action_available(&self, id: Id) -> bool {
+        if self.pending || !matches!(self.mode, Mode::Browse) {
+            return false;
+        }
+        match id {
+            Id::Next | Id::Previous => self.visible_items().next().is_some(),
+            Id::OpenMeeting => self
+                .visible_items()
+                .any(|row| Some(row.id) == self.selected && row.meeting_id.is_some()),
+            Id::Open | Id::ToggleItem | Id::EditItem | Id::ReassignItem | Id::DeleteItem => self
+                .visible_items()
+                .any(|row| Some(row.id) == self.selected),
+            _ => false,
+        }
+    }
+
+    pub(crate) fn run_action(&mut self, id: Id, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.action_available(id) {
+            return;
+        }
+        if matches!(id, Id::Next | Id::Previous) {
+            let next = ui::move_selection(
+                self.visible_items().map(|item| item.id).enumerate(),
+                self.selected,
+                id == Id::Next,
+            );
+            if let Some((_, id)) = next {
+                self.selected = Some(id);
+                self.selection_focus.focus(window, cx);
+                self.reveal.select(id);
+                cx.notify();
+            }
+        } else if let Some(item) = self.selected {
+            if id == Id::DeleteItem {
+                let Some(task) = self
+                    .items
+                    .rows
+                    .iter()
+                    .find(|row| row.id == item)
+                    .map(|row| row.task.clone())
+                else {
+                    return;
+                };
+                let view = cx.weak_entity();
+                window.open_dialog(cx, move |dialog, _, _| {
+                    let view = view.clone();
+                    dialog
+                        .title("Delete this action item?")
+                        .child(ui::meta(task.clone()))
+                        .shadow_none()
+                        .close_button(false)
+                        .footer(ui::confirm_footer(
+                            "Delete action item",
+                            ui::Variant::Danger,
+                        ))
+                        .on_ok(move |_, window, cx| {
+                            let _ =
+                                view.update(cx, |view, cx| view.row_action(item, id, window, cx));
+                            true
+                        })
+                });
+            } else {
+                self.row_action(item, id, window, cx);
+            }
+        }
+    }
+
+    fn row_action(&mut self, id: i64, action: Id, window: &mut Window, cx: &mut Context<Self>) {
+        if self.pending || !matches!(self.mode, Mode::Browse) {
+            return;
+        }
+        let Some(row) = self.items.rows.iter().find(|row| row.id == id) else {
+            return;
+        };
+        self.selected = Some(id);
+        match action {
+            Id::ToggleItem => self.mutate(
+                Mutation::Patch(
+                    id,
+                    TodoPatch {
+                        done: Some(row.done == 0),
+                        ..Default::default()
+                    },
+                ),
+                None,
+                cx,
+            ),
+            Id::Open | Id::EditItem => self.edit(id, window, cx),
+            Id::OpenMeeting => {
+                if let Some(id) = row.meeting_id {
+                    cx.emit(Navigate(Screen::Meeting(id)));
+                }
+            }
+            Id::ReassignItem => self.assign(id, cx),
+            Id::DeleteItem => self.mutate(Mutation::Delete(id), None, cx),
+            _ => {}
+        }
     }
 
     fn load(&mut self, cx: &mut Context<Self>) {
@@ -87,6 +224,7 @@ impl ActionItems {
                 view.loading = false;
                 match result {
                     Ok(items) => {
+                        let position = view.selection_position();
                         let exists = |id| items.rows.iter().any(|row| row.id == id);
                         match &mut view.mode {
                             Mode::Edit { id, .. } | Mode::Assign { id, .. } if !exists(*id) => {
@@ -96,6 +234,7 @@ impl ActionItems {
                             _ => {}
                         }
                         view.items = items;
+                        view.restore_selection(position);
                         view.update_filters();
                     }
                     Err(_) => view.load_failed = true,
@@ -112,18 +251,22 @@ impl ActionItems {
     }
 
     fn set_show_completed(&mut self, show: bool, cx: &mut Context<Self>) {
+        let position = self.selection_position();
         self.show_completed = show;
+        self.restore_selection(position);
         self.update_filters();
         cx.notify();
     }
 
     fn select_filter(&mut self, index: usize, cx: &mut Context<Self>) {
+        let position = self.selection_position();
         let filter = &self.chips[index];
         self.person = filter.key.as_ref().map(|_| Filter {
             key: filter.key.clone(),
             name: filter.name.clone(),
             count: filter.count,
         });
+        self.restore_selection(position);
         cx.notify();
     }
 
@@ -151,7 +294,6 @@ impl ActionItems {
             _submit: submit,
         };
         self.error = None;
-        self.notice = None;
         cx.notify();
     }
 
@@ -166,7 +308,7 @@ impl ActionItems {
                         ..Default::default()
                     },
                 ),
-                "Action item text saved.",
+                Some("Action item text saved."),
                 cx,
             );
         }
@@ -195,7 +337,6 @@ impl ActionItems {
             checked,
         };
         self.error = None;
-        self.notice = None;
         cx.notify();
     }
 
@@ -220,7 +361,7 @@ impl ActionItems {
                         ..Default::default()
                     },
                 ),
-                "Assignees saved.",
+                Some("Assignees saved."),
                 cx,
             );
         }
@@ -242,23 +383,22 @@ impl ActionItems {
             dialog.confirm()
                 .title(title.clone())
                 .description("The oldest item keeps its text and meeting and gets every assignee. It is complete only if all selected items are complete.")
-                .button_props(DialogButtonProps::default().ok_text("Merge selected"))
+                .footer(ui::confirm_footer("Merge selected", ui::Variant::Primary))
                 .on_ok(move |_, _, cx| {
                     let _ = view.update(cx, |view, cx| {
-                        view.mutate(Mutation::Merge(ids.clone()), "Action items merged.", cx);
+                        view.mutate(Mutation::Merge(ids.clone()), Some("Action items merged."), cx);
                     });
                     true
                 })
         });
     }
 
-    fn mutate(&mut self, mutation: Mutation, notice: &'static str, cx: &mut Context<Self>) {
+    fn mutate(&mut self, mutation: Mutation, notice: Option<&'static str>, cx: &mut Context<Self>) {
         if self.pending {
             return;
         }
         self.pending = true;
         self.error = None;
-        self.notice = None;
         let store = self.data.store.clone();
         let task = cx.background_spawn(async move { mutation.apply(&store) });
         cx.spawn(async move |view, cx| {
@@ -267,14 +407,14 @@ impl ActionItems {
                 view.pending = false;
                 match result {
                     Ok(change) => {
+                        let position = view.selection_position();
                         match change {
                             Change::Patch(todo) => view.items.upsert(todo),
                             Change::Delete(id) => {
                                 view.items.rows.retain(|row| row.id != id);
-                                view.undo = Some(id);
+                                view.deleted_toast(id, cx);
                             }
                             Change::Restore(todo) => {
-                                view.undo = None;
                                 if let Some(todo) = todo {
                                     view.items.upsert(todo);
                                 }
@@ -285,7 +425,10 @@ impl ActionItems {
                             }
                         }
                         view.mode = Mode::Browse;
-                        view.notice = Some(notice);
+                        view.restore_selection(position);
+                        if let Some(message) = notice {
+                            ui::notify(view.window, Notification::success(message), cx);
+                        }
                         view.update_filters();
                     }
                     Err(error) => {
@@ -300,12 +443,65 @@ impl ActionItems {
         cx.notify();
     }
 
-    fn error_banner(&self) -> Option<Div> {
-        self.error.clone().map(|error| {
-            theme::panel()
-                .p(px(theme::SPACE_3))
-                .child(div().id("action-error").role(Role::Alert).child(error))
-        })
+    fn deleted_toast(&mut self, id: i64, cx: &mut Context<Self>) {
+        struct UndoActionItem;
+        const UNDO_TIME: Duration = Duration::from_secs(6);
+        let Some(window) = self.window else { return };
+        self.next_undo += 1;
+        let key: SharedString = format!("{:?}-{}", cx.entity_id(), self.next_undo).into();
+        let view = cx.entity();
+        cx.defer(move |cx| {
+            let _ = window.update(cx, |_, window, cx| {
+                let clock = cx.background_executor().clone();
+                let deadline = clock.now() + UNDO_TIME;
+                let timeout = clock.timer(UNDO_TIME);
+                window.push_notification(
+                    Notification::info("Action item deleted")
+                        .id1::<UndoActionItem>(key.clone())
+                        .action(move |_, _, toast| {
+                            let view = view.clone();
+                            let clock = clock.clone();
+                            ui::button("undo-delete", ui::Variant::Quiet)
+                                .label("Undo")
+                                .debug_selector(|| "Undo".to_owned())
+                                .on_click(toast.listener(move |note, _, window, cx| {
+                                    if clock.now() >= deadline {
+                                        return;
+                                    }
+                                    let restored = view.update(cx, |view, cx| {
+                                        if view.pending {
+                                            return false;
+                                        }
+                                        view.mutate(
+                                            Mutation::Restore(id),
+                                            Some("Action item restored."),
+                                            cx,
+                                        );
+                                        true
+                                    });
+                                    if restored {
+                                        note.dismiss(window, cx);
+                                    }
+                                }))
+                        }),
+                    cx,
+                );
+                window
+                    .spawn(cx, async move |cx| {
+                        timeout.await;
+                        let _ = cx.update(|window, cx| {
+                            window.remove_notification1::<UndoActionItem>(key, cx)
+                        });
+                    })
+                    .detach();
+            });
+        });
+    }
+
+    fn error_banner(&self) -> Option<gpui::Stateful<Div>> {
+        self.error
+            .clone()
+            .map(|error| ui::callout("action-error", error, ui::Severity::Error))
     }
 
     fn filter_chip(&self, index: usize, filter: &Filter, cx: &Context<Self>) -> impl IntoElement {
@@ -315,21 +511,19 @@ impl ActionItems {
                 .as_ref()
                 .and_then(|current| current.key.as_ref());
         let enabled = matches!(self.mode, Mode::Browse) && !self.pending;
-        Button::new(("action-filter", index))
-            .label(filter.name.clone())
-            .small()
-            .outline()
-            .disabled(!enabled)
-            .toggled(selected)
-            .when(selected, |chip| chip.primary())
-            .accessibility_label(format!("{}: {}", filter.name, filter.count))
-            .child(
-                theme::META
-                    .style(div())
-                    .text_color(rgb(theme::MUTED))
-                    .child(filter.count.to_string()),
-            )
-            .on_click(cx.listener(move |view, _, _, cx| view.select_filter(index, cx)))
+        ui::filter_chip(
+            ("action-filter", index),
+            format!("{}: {}", filter.name, filter.count),
+            selected,
+        )
+        .child(filter.name.clone())
+        .child(ui::meta(filter.count.to_string()))
+        .tab_stop(enabled)
+        .when_else(
+            enabled,
+            |chip| chip.on_click(cx.listener(move |view, _, _, cx| view.select_filter(index, cx))),
+            |chip| chip.opacity(0.5),
+        )
     }
 
     fn toolbar(&self, cx: &Context<Self>) -> Div {
@@ -395,7 +589,7 @@ impl ActionItems {
                     .child(
                         theme::META
                             .style(div())
-                            .text_color(rgb(theme::MUTED))
+                            .text_color(rgb(theme::active().muted))
                             .child(format!(
                                 "{} selected · Cancel to change filters.",
                                 selected.len()
@@ -407,10 +601,8 @@ impl ActionItems {
                     .flex()
                     .gap(px(theme::SPACE_2))
                     .child(
-                        Button::new("merge-selected")
+                        ui::button("merge-selected", ui::Variant::Primary)
                             .label("Merge selected")
-                            .primary()
-                            .small()
                             .debug_selector(|| "Merge selected".to_owned())
                             .disabled(selected.len() < 2 || self.pending)
                             .on_click(
@@ -418,52 +610,36 @@ impl ActionItems {
                             ),
                     )
                     .child(
-                        Button::new("cancel-merge")
+                        ui::button("cancel-merge", ui::Variant::Default)
                             .label("Cancel")
-                            .outline()
-                            .small()
                             .disabled(self.pending)
                             .on_click(cx.listener(|view, _, _, cx| view.browse(cx))),
                     ),
             )
     }
 
-    fn undo_notice(&self, id: i64, cx: &Context<Self>) -> Div {
-        theme::panel()
-            .px(px(theme::SPACE_3))
-            .py(px(theme::SPACE_1))
-            .flex()
-            .items_center()
-            .gap(px(theme::SPACE_2))
-            .w_auto()
-            .child(
-                div()
-                    .id("action-delete-notice")
-                    .role(Role::Status)
-                    .child("Action item deleted."),
-            )
-            .child(
-                Button::new("undo-delete")
-                    .label("Undo")
-                    .link()
-                    .small()
-                    .debug_selector(|| "Undo".to_owned())
-                    .disabled(self.pending || !matches!(self.mode, Mode::Browse))
-                    .on_click(cx.listener(move |view, _, _, cx| {
-                        view.mutate(Mutation::Restore(id), "Action item restored.", cx)
-                    })),
-            )
-            .child(
-                Button::new("dismiss-undo")
-                    .label("Dismiss")
-                    .ghost()
-                    .small()
-                    .disabled(self.pending)
-                    .on_click(cx.listener(|view, _, _, cx| {
-                        view.undo = None;
-                        cx.notify();
-                    })),
-            )
+    pub(crate) fn toolbar_actions(&self, cx: &Context<Self>) -> impl IntoElement {
+        let visible = self
+            .chips
+            .iter()
+            .find(|chip| chip.key.as_ref() == self.person.as_ref().and_then(|p| p.key.as_ref()));
+        div().when(
+            matches!(self.mode, Mode::Browse) && visible.is_some_and(|chip| chip.count >= 2),
+            |toolbar| {
+                toolbar.child(
+                    ui::button("begin-merge", ui::Variant::Default)
+                        .icon(Icon::empty().path("icons/merge.svg"))
+                        .label("Merge duplicates")
+                        .debug_selector(|| "Merge duplicates".to_owned())
+                        .disabled(self.pending)
+                        .on_click(cx.listener(|view, _, _, cx| {
+                            view.mode = Mode::Merge(Vec::new());
+                            view.error = None;
+                            cx.notify();
+                        })),
+                )
+            },
+        )
     }
 }
 
@@ -471,38 +647,45 @@ impl EventEmitter<Navigate> for ActionItems {}
 
 impl Render for ActionItems {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let screen = div()
-            .id("action-items-screen")
-            .size_full()
-            .overflow_y_scroll()
-            .flex()
-            .flex_col()
-            .gap(px(theme::SPACE_4));
+        self.window = Some(window.window_handle());
+        let screen = ui::scroll_page("action-items-screen").track_focus(&self.selection_focus);
         if self.data.guild_id.is_none() {
-            return screen.child(heading("Action items")).child(coming(
-                "No Discord server selected",
-                "Choose a server to see its action items.",
-            ));
+            return screen
+                .child(ui::empty_state(
+                    "action-items",
+                    "No Discord server selected",
+                    "Choose a server to see its action items.",
+                    None,
+                ))
+                .overflow_y_scroll()
+                .track_scroll(&self.reveal.scroll)
+                .vertical_scrollbar(&self.reveal.scroll);
         }
         if self.loading {
             return screen
-                .child(heading("Action items"))
                 .children(self.error_banner())
-                .child(coming("Loading action items…", ""));
+                .child(ui::loading("action-items", "Fetching action items", 5))
+                .overflow_y_scroll()
+                .track_scroll(&self.reveal.scroll)
+                .vertical_scrollbar(&self.reveal.scroll);
         }
         if self.load_failed {
             return screen
-                .child(heading("Action items"))
                 .children(self.error_banner())
-                .child(
-                    coming("Could not load action items", "Try loading the list again.").child(
-                        Button::new("retry-action-items")
+                .child(ui::empty_state(
+                    "action-items",
+                    "Could not load action items",
+                    "Try loading the list again.",
+                    Some(
+                        ui::button("retry-action-items", ui::Variant::Default)
                             .label("Retry")
-                            .outline()
-                            .small()
-                            .on_click(cx.listener(|view, _, _, cx| view.load(cx))),
+                            .on_click(cx.listener(|view, _, _, cx| view.load(cx)))
+                            .into_any_element(),
                     ),
-                );
+                ))
+                .overflow_y_scroll()
+                .track_scroll(&self.reveal.scroll)
+                .vertical_scrollbar(&self.reveal.scroll);
         }
 
         let person = self
@@ -515,59 +698,11 @@ impl Render for ActionItems {
             .find(|chip| chip.key.as_deref() == person)
             .map_or(0, |chip| chip.count);
         let open = self.items.rows.iter().filter(|row| row.done == 0).count();
-        let wide = window.viewport_size().width >= px(1090.);
+        let wide = window.viewport_size().width >= px(theme::COMPACT);
         screen
-            .child(
-                div()
-                    .flex()
-                    .items_start()
-                    .justify_between()
-                    .flex_wrap()
-                    .gap(px(theme::SPACE_2))
-                    .child(
-                        div().child(heading("Action items")).child(
-                            theme::META
-                                .style(div())
-                                .text_color(rgb(theme::SECONDARY))
-                                .child(format!("{open} open")),
-                        ),
-                    )
-                    .when(
-                        matches!(self.mode, Mode::Browse) && visible >= 2,
-                        |header| {
-                            header.child(
-                                Button::new("begin-merge")
-                                    .label("Merge duplicates")
-                                    .small()
-                                    .outline()
-                                    .debug_selector(|| "Merge duplicates".to_owned())
-                                    .disabled(self.pending)
-                                    .on_click(cx.listener(|view, _, _, cx| {
-                                        view.mode = Mode::Merge(Vec::new());
-                                        view.error = None;
-                                        view.notice = None;
-                                        cx.notify();
-                                    })),
-                            )
-                        },
-                    ),
-            )
+            .child(ui::meta(format!("{open} open")))
             .child(self.toolbar(cx))
-            .when_some(self.undo, |screen, id| {
-                screen.child(self.undo_notice(id, cx))
-            })
             .children(self.error_banner())
-            .when_some(
-                self.notice.filter(|_| self.undo.is_none()),
-                |screen, notice| {
-                    screen.child(
-                        theme::META
-                            .style(div().id("action-notice").role(Role::Status))
-                            .text_color(rgb(theme::SECONDARY))
-                            .child(notice),
-                    )
-                },
-            )
             .when(self.pending, |screen| {
                 screen.child(
                     theme::META
@@ -585,19 +720,25 @@ impl Render for ActionItems {
             )
             .when(visible == 0, |screen| {
                 screen.child(if self.items.rows.is_empty() {
-                    coming(
+                    ui::empty_state(
+                        "action-items",
                         "No action items yet",
                         "Action items appear here once meetings are summarized.",
+                        None,
                     )
                 } else if !self.show_completed {
-                    coming(
+                    ui::empty_state(
+                        "action-items",
                         "No open action items in this view",
                         "Turn on Show completed to see finished action items.",
+                        None,
                     )
                 } else {
-                    coming(
+                    ui::empty_state(
+                        "action-items",
                         "No action items for this assignee",
                         "Choose Everyone to see other action items.",
+                        None,
                     )
                 })
             })
@@ -610,17 +751,14 @@ impl Render for ActionItems {
                         .flex()
                         .flex_col()
                         .children(
-                            self.items
-                                .rows
-                                .iter()
-                                .filter(|row| {
-                                    (self.show_completed || row.done == 0)
-                                        && person.is_none_or(|key| assignee_matches(row, key))
-                                })
+                            self.visible_items()
                                 .enumerate()
                                 .map(|(index, row)| self.row(row, index == 0, wide, cx)),
                         ),
                 )
             })
+            .overflow_y_scroll()
+            .track_scroll(&self.reveal.scroll)
+            .vertical_scrollbar(&self.reveal.scroll)
     }
 }

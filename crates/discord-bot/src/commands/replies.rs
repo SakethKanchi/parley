@@ -180,10 +180,14 @@ struct SetupConfig<'a>(&'a Value);
 
 impl Serialize for SetupConfig<'_> {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        let mut config = serializer.serialize_map(Some(CONFIG_COLS.len() + 1))?;
+        let mut config = serializer.serialize_map(None)?;
         config.serialize_entry("guildId", &self.0["guildId"])?;
-        for (key, _) in CONFIG_COLS {
-            config.serialize_entry(key, &self.0[key])?;
+        // `/setup` cannot change the skipped channels, and a long list would not fit in a message.
+        for (key, _) in CONFIG_COLS
+            .iter()
+            .filter(|(key, _)| *key != "autoJoinExcludedChannels")
+        {
+            config.serialize_entry(key, &self.0[*key])?;
         }
         config.end()
     }

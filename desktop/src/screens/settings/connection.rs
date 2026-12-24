@@ -1,13 +1,13 @@
-use gpui::{Context, Div, Entity, Window, div, prelude::*, px, rgb};
+use gpui::{Context, Div, Entity, Window, div, prelude::*, px};
 use gpui_component::{
-    WindowExt,
-    button::{Button, ButtonVariants},
+    Disableable, WindowExt,
+    button::Button,
     input::{InputContentType, InputState},
 };
 use setup::provider_label;
 use web_api::ops;
 
-use crate::{screens::op_error, secrets::KeychainUnavailable, theme};
+use crate::{screens::op_error, secrets::KeychainUnavailable, theme, ui};
 
 use super::{Section, Settings, forms::*};
 
@@ -24,7 +24,7 @@ pub(super) struct KeyEditor {
 impl Settings {
     pub(super) fn connection_view(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let Ok(system) = ops::system_status(&self.data.state) else {
-            return panel().child(secondary("Could not read connection status."));
+            return group().child(secondary("Could not read connection status."));
         };
         let busy = self.busy.is_some();
         let bot = &system.bot;
@@ -58,70 +58,63 @@ impl Settings {
         let edits_disabled = busy || !system.managed || keychain_unavailable;
         stack()
             .gap(px(theme::SPACE_4))
-            .child(
-                panel()
+            .child(row(
+                stack()
+                    .min_w_0()
+                    .flex_1()
+                    .child(ui::section("Discord bot"))
+                    .child(ui::meta(match tag {
+                        Some(tag) => format!("{state_label} as {tag} · {count}"),
+                        None => format!("{state_label} · {count}"),
+                    }))
+                    .when(state == "error", |group| {
+                        group.child(ui::callout(
+                            "bot-connection-error",
+                            ops::CONNECTION_ERROR,
+                            ui::Severity::Error,
+                        ))
+                    }),
+                actions()
+                    .justify_end()
+                    .max_w(px(theme::SETTINGS_CONTROL_WIDTH))
                     .child(
-                        stack()
-                            .child(
-                                actions()
-                                    .child(title("Discord bot"))
-                                    .child(secondary(count)),
+                        ui::button("settings-bot-start", ui::Variant::Default)
+                            .label("Start")
+                            .disabled(
+                                busy || !system.managed
+                                    || !bot["hasCreds"].as_bool().unwrap_or(false)
+                                    || matches!(state, "ready" | "starting"),
                             )
-                            .child(secondary(match tag {
-                                Some(tag) => format!("{state_label} as {tag}"),
-                                None => state_label.into(),
-                            }))
-                            .when(state == "error", |group| {
-                                group.child(secondary(ops::CONNECTION_ERROR))
-                            }),
+                            .on_click(cx.listener(|view, _, _, cx| view.control_bot("start", cx))),
                     )
                     .child(
-                        actions()
-                            .child(
-                                button(
-                                    "settings-bot-start",
-                                    "Start",
-                                    busy || !system.managed
-                                        || !bot["hasCreds"].as_bool().unwrap_or(false)
-                                        || matches!(state, "ready" | "starting"),
-                                )
-                                .on_click(
-                                    cx.listener(|view, _, _, cx| view.control_bot("start", cx)),
-                                ),
+                        ui::button("settings-bot-stop", ui::Variant::Default)
+                            .label("Stop")
+                            .disabled(
+                                busy || !system.managed || !matches!(state, "ready" | "starting"),
                             )
-                            .child(
-                                button(
-                                    "settings-bot-stop",
-                                    "Stop",
-                                    busy || !system.managed
-                                        || !matches!(state, "ready" | "starting"),
-                                )
-                                .on_click(
-                                    cx.listener(|view, _, _, cx| view.control_bot("stop", cx)),
-                                ),
+                            .on_click(cx.listener(|view, _, _, cx| view.control_bot("stop", cx))),
+                    )
+                    .child(
+                        ui::button("settings-bot-restart", ui::Variant::Default)
+                            .label("Restart")
+                            .disabled(
+                                busy || !system.managed
+                                    || !bot["hasCreds"].as_bool().unwrap_or(false),
                             )
-                            .child(
-                                button(
-                                    "settings-bot-restart",
-                                    "Restart",
-                                    busy || !system.managed
-                                        || !bot["hasCreds"].as_bool().unwrap_or(false),
-                                )
-                                .on_click(
-                                    cx.listener(|view, _, _, cx| view.control_bot("restart", cx)),
-                                ),
-                            )
-                            .children(invite.map(|url| {
-                                Button::new("settings-invite")
-                                    .ghost()
-                                    .label("Open Discord invite")
-                                    .on_click(move |_, _, cx| cx.open_url(&url))
-                            })),
-                    ),
-            )
+                            .on_click(
+                                cx.listener(|view, _, _, cx| view.control_bot("restart", cx)),
+                            ),
+                    )
+                    .children(invite.map(|url| {
+                        ui::button("settings-invite", ui::Variant::Quiet)
+                            .label("Open Discord invite")
+                            .on_click(move |_, _, cx| cx.open_url(&url))
+                    })),
+            ))
             .child(
-                panel()
-                    .child(title("Discord credentials"))
+                group()
+                    .child(ui::section("Discord credentials"))
                     .when(keychain_unavailable, |group| {
                         group.child(secondary(store::Error::SecretStoreUnavailable.to_string()))
                     })
@@ -142,14 +135,11 @@ impl Settings {
                         ),
                     ))
                     .child(
-                        actions().child(
-                            button(
-                                "settings-save-connection",
-                                "Save credentials",
-                                edits_disabled,
-                            )
-                            .primary()
-                            .on_click(cx.listener(|view, _, _, cx| view.save_connection(cx))),
+                        save_actions().child(
+                            ui::button("settings-save-connection", ui::Variant::Primary)
+                                .label("Save credentials")
+                                .disabled(edits_disabled)
+                                .on_click(cx.listener(|view, _, _, cx| view.save_connection(cx))),
                         ),
                     ),
             )
@@ -211,7 +201,7 @@ impl Settings {
 
     pub(super) fn keys_view(&mut self, cx: &mut Context<Self>) -> Div {
         let Ok(system) = ops::system_status(&self.data.state) else {
-            return panel().child(secondary("Could not read API key status."));
+            return group().child(secondary("Could not read API key status."));
         };
         let busy = self.busy.is_some();
         let keychain_unavailable = cx.has_global::<KeychainUnavailable>();
@@ -219,7 +209,7 @@ impl Settings {
             self.data.state.env.read().is_ok_and(|env| {
                 env.summarizers.ollama_url != summarizers::Env::default().ollama_url
             });
-        panel()
+        group()
             .child(secondary("API keys stay in your system keychain. Saved values are never shown here."))
             .when(keychain_unavailable, |group| group.child(secondary(store::Error::SecretStoreUnavailable.to_string())))
             .children([
@@ -235,21 +225,20 @@ impl Settings {
                 let disabled = busy || (!ollama && keychain_unavailable);
                 let editing = self.key_editor.as_ref().filter(|editor| editor.provider == provider);
                 let status = if set { "Set" } else if ollama { "Using the default local URL" } else { "Not set" };
-                stack().gap(px(theme::SPACE_3))
-                    .when(index > 0, |row| row.border_t_1().border_color(rgb(theme::RULE)).pt(px(theme::SPACE_3)))
-                    .child(actions().justify_between()
-                        .child(stack().child(title(label)).child(secondary(status)))
-                        .child(actions()
-                            .when(editing.is_none(), |row| row.child(button(("edit-key", index), if set { "Replace" } else { "Set" }, disabled)
+                stack().gap(px(theme::SPACE_2))
+                    .child(row(
+                        stack().child(ui::section(label)).child(ui::meta(status)),
+                        actions()
+                            .when(editing.is_none(), |row| row.child(ui::button(("edit-key", index), ui::Variant::Default).label(if set { "Replace" } else { "Set" }).disabled(disabled)
                                 .accessibility_label(format!("Edit {label}"))
                                 .on_click(cx.listener(move |view, _, window, cx| {
                                     let value = cx.new(|cx| InputState::new(window, cx).masked(!ollama));
                                     value.update(cx, |state, cx| state.focus(window, cx));
                                     view.key_editor = Some(KeyEditor { provider, value });
-                                    view.feedback = None;
+                                    view.error = None;
                                     cx.notify();
                                 }))))
-                            .when(set, |row| row.child(button(("remove-key", index), "Remove", disabled).ghost()
+                            .when(set, |row| row.child(ui::button(("remove-key", index), ui::Variant::Danger).label("Remove").disabled(disabled)
                                 .accessibility_label(format!("Remove {label}"))
                                 .on_click(cx.listener(move |view, _, window, cx| {
                                     view.confirm(window, cx, format!("Remove {label}?"),
@@ -261,8 +250,8 @@ impl Settings {
                         stack().gap(px(theme::SPACE_2))
                             .child(field(field_label, "", input("provider-key-value", field_label, &editor.value, disabled)
                                 .content_type(if ollama { InputContentType::Url } else { InputContentType::Password })))
-                            .child(actions()
-                                .child(button("save-provider-key", "Save", disabled).primary()
+                            .child(save_actions()
+                                .child(ui::button("save-provider-key", ui::Variant::Primary).label("Save").disabled(disabled)
                                     .on_click(cx.listener(move |view, _, _, cx| {
                                         let Some(editor) = &view.key_editor else { return };
                                         let value = editor.value.read(cx).value();
@@ -272,7 +261,7 @@ impl Settings {
                                         }
                                         view.save_key(provider, value.to_string(), cx);
                                     })))
-                                .child(button("cancel-provider-key", "Cancel", busy).ghost()
+                                .child(ui::button("cancel-provider-key", ui::Variant::Quiet).label("Cancel").disabled(busy)
                                     .on_click(cx.listener(|view, _, _, cx| { view.key_editor = None; cx.notify(); }))))
                     }))
             }))
@@ -307,9 +296,8 @@ impl Settings {
     }
 
     pub(super) fn keys_link(&self, cx: &Context<Self>) -> Button {
-        Button::new("settings-open-keys")
+        ui::button("settings-open-keys", ui::Variant::Quiet)
             .label("Open API keys")
-            .ghost()
             .on_click(cx.listener(|view, _, _, cx| view.show(Section::Keys, cx)))
     }
 
@@ -341,15 +329,13 @@ impl Settings {
                     .justify_end()
                     .gap(px(theme::SPACE_2))
                     .child(
-                        Button::new("cancel-settings-action")
+                        ui::button("cancel-settings-action", ui::Variant::Default)
                             .label("Cancel")
                             .on_click(|_, window, cx| window.close_dialog(cx)),
                     )
                     .child(
-                        Button::new("confirm-settings-action")
+                        ui::button("confirm-settings-action", ui::Variant::Danger)
                             .label(label)
-                            .danger()
-                            .text_color(rgb(theme::ON_AMBER))
                             .on_click(move |_, window, cx| {
                                 let _ = view.update(cx, |view, cx| confirm(view, cx));
                                 window.close_dialog(cx);
@@ -388,12 +374,12 @@ mod tests {
                 view.save_connection(cx);
             });
         });
-        cx.condition(&settings, |view, _| view.feedback.is_some())
+        cx.condition(&settings, |view, _| view.error.is_some())
             .await;
 
         window.update(|_, cx| {
             let view = settings.read(cx);
-            assert!(matches!(view.feedback, Some((_, Err(_)))));
+            assert!(view.error.is_some());
             let input = &view.connection.as_ref().unwrap().token;
             assert!(input.read(cx).value() == token);
         });

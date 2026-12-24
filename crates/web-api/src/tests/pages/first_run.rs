@@ -50,6 +50,9 @@ impl BotControl for SetupBot {
     fn guilds(&self) -> Vec<Channel> {
         Vec::new()
     }
+    fn voice_channels(&self, _: &str) -> Vec<Channel> {
+        Vec::new()
+    }
     fn text_channels(&self, _: &str) -> Vec<Channel> {
         Vec::new()
     }

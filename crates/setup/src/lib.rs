@@ -205,6 +205,18 @@ pub fn validate_setup(
             patch.insert(field.into(), js_truthy(value).into());
         }
     }
+    if let Some(channels) = input.get("autoJoinExcludedChannels") {
+        let valid = channels.as_array().is_some_and(|ids| {
+            ids.iter().all(|id| {
+                id.as_str()
+                    .is_some_and(|id| id.parse::<std::num::NonZeroU64>().is_ok())
+            })
+        });
+        if !valid {
+            return Err("Excluded voice channels must be a list of Discord channel IDs.".into());
+        }
+        patch.insert("autoJoinExcludedChannels".into(), channels.clone());
+    }
     check_choice(
         input,
         &mut patch,

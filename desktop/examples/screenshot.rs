@@ -9,15 +9,15 @@
 //! Set PARLEY_SCREENSHOT_QUERY to enter and submit a query on the Search screen.
 //! For the seeded launch meeting, set `PARLEY_SCREENSHOT_TRANSCRIPT=1` to select Transcript.
 //! For Settings, set `PARLEY_SCREENSHOT_SETTINGS_TAB` to the section slug.
+//! Set `PARLEY_SCREENSHOT_SIZE=900x600` to override the default viewport.
+//! Set `PARLEY_SCREENSHOT_THEME=dark` or `light` to override the app's preferred appearance.
+//! Set `PARLEY_SCREENSHOT_INTERACTION` to `palette`, `shortcuts`, `selected`, `dialog` or `toast`.
 
 use std::{env, io, path::PathBuf, sync::Arc};
 
 use async_trait::async_trait;
-use gpui::{
-    AppContext, HeadlessAppContext, MouseButton, MouseDownEvent, MouseUpEvent, PlatformInput,
-    point, px, size,
-};
-use gpui_component::Root;
+use gpui::{AppContext, HeadlessAppContext, px, size};
+use gpui_component::{Root, WindowExt, notification::Notification};
 use gpui_platform::{current_headless_renderer, current_platform};
 use parley_desktop::{AppData, AppShell, Icons, Screen, bind_keys, theme};
 use serde_json::{Value, json};
@@ -49,6 +49,12 @@ fn main() -> anyhow::Result<()> {
     let store = Arc::new(Store::open(data_dir.join("meetings.db"))?);
     let tokio = tokio::runtime::Runtime::new()?;
     let mut data = AppData::detached(store.clone(), data_dir, tokio.handle().clone())?;
+    if let Ok(mode) = env::var("PARLEY_SCREENSHOT_THEME") {
+        let choice = theme::ThemeChoice::parse(&mode).ok_or_else(|| {
+            io::Error::other("PARLEY_SCREENSHOT_THEME must be system, dark or light")
+        })?;
+        data = data.with_theme_choice(choice);
+    }
     data.state.bot = Some(Arc::new(DemoBot(store.clone())));
     if route == Screen::Settings {
         data.state.env.write().unwrap().settings.discord_client_id = DEMO_APP_ID.into();
@@ -82,15 +88,40 @@ fn main() -> anyhow::Result<()> {
         current_headless_renderer,
     );
     cx.update(|cx| -> gpui::Result<()> {
-        bind_keys(cx);
         theme::load_fonts(cx)?;
         theme::install_components(cx);
+        bind_keys(cx);
         Ok(())
     })?;
-    let window = cx.open_window(size(px(1280.), px(820.)), |window, cx| {
-        let shell = cx.new(|cx| AppShell::new(data, route, window, cx));
-        cx.new(|cx| Root::new(shell, window, cx))
-    })?;
+    let dimensions = env::var("PARLEY_SCREENSHOT_SIZE").unwrap_or_else(|_| "1280x820".into());
+    let (width, height) = dimensions
+        .split_once('x')
+        .ok_or_else(|| io::Error::other("PARLEY_SCREENSHOT_SIZE must be WxH"))?;
+    let width: std::num::NonZeroU32 = width.parse()?;
+    let height: std::num::NonZeroU32 = height.parse()?;
+    let settings = env::var("PARLEY_SCREENSHOT_SETTINGS_TAB").ok();
+    let transcript = env::var_os("PARLEY_SCREENSHOT_TRANSCRIPT").is_some();
+    let mut selected = true;
+    let window = cx.open_window(
+        size(px(width.get() as f32), px(height.get() as f32)),
+        |window, cx| {
+            let shell = cx.new(|cx| AppShell::new(data, route, window, cx));
+            shell.update(cx, |shell, cx| match route {
+                Screen::Settings => {
+                    if let Some(section) = &settings {
+                        selected = shell.select_settings_section(section, cx);
+                    }
+                }
+                Screen::Meeting(_) if transcript => shell.show_transcript(cx),
+                _ => {}
+            });
+            cx.new(|cx| Root::new(shell, window, cx))
+        },
+    )?;
+    cx.simulate_window_scale_factor_change(window.into(), 1.);
+    if !selected {
+        anyhow::bail!("Unknown Settings section: {}", settings.unwrap_or_default());
+    }
     if route == Screen::Search
         && let Ok(query) = env::var("PARLEY_SCREENSHOT_QUERY")
     {
@@ -108,65 +139,53 @@ fn main() -> anyhow::Result<()> {
             Ok::<_, gpui::InvalidKeystrokeError>(())
         })??;
     }
+    let interaction = env::var("PARLEY_SCREENSHOT_INTERACTION").ok();
     // Let screens finish loads that run on the Tokio runtime.
     for _ in 0..20 {
         cx.run_until_parked();
         std::thread::sleep(std::time::Duration::from_millis(50));
     }
     cx.run_until_parked();
-    cx.update_window(window.into(), |_, window, cx| window.draw(cx).clear(cx))?;
-    let tab = match route {
-        Screen::Meeting(1) if env::var_os("PARLEY_SCREENSHOT_TRANSCRIPT").is_some() => {
-            Some(point(px(325.), px(190.)))
-        }
-        // The tab centers in the fixed 1280 px screenshot window.
-        Screen::Settings => match env::var("PARLEY_SCREENSHOT_SETTINGS_TAB").as_deref() {
-            Ok("notes") => Some(340.),
-            Ok("transcription") => Some(396.),
-            Ok("keys") => Some(458.),
-            Ok("delivery") => Some(508.),
-            Ok("recording") => Some(563.),
-            Ok("updates") => Some(617.),
-            Ok("member-dashboard") => Some(691.),
-            Ok("commands") => Some(770.),
-            Ok("connection") | Err(_) => None,
-            Ok(tab) => anyhow::bail!("Unknown Settings tab: {tab}"),
-        }
-        .map(|x| point(px(x), px(99.))),
-        _ => None,
-    };
-    if let Some(position) = tab {
+    if let Some(interaction) = interaction {
+        let keys: &[_] = match interaction.as_str() {
+            "palette" => &["secondary-k"],
+            "shortcuts" => &["?"],
+            "selected" => &["down"],
+            "dialog" => &["down", "delete"],
+            "toast" => &[],
+            _ => anyhow::bail!("Unknown screenshot interaction: {interaction}"),
+        };
         cx.update_window(window.into(), |_, window, cx| {
-            window.dispatch_event(
-                PlatformInput::MouseDown(MouseDownEvent {
-                    button: MouseButton::Left,
-                    position,
-                    click_count: 1,
-                    ..Default::default()
-                }),
-                cx,
+            if interaction == "toast" {
+                window.push_notification(Notification::success("Meeting exported."), cx);
+            }
+            for key in keys {
+                window.draw(cx).clear(cx);
+                let key = gpui::Keystroke::parse_with_os(key, cx.platform_info().os)?;
+                window.dispatch_keystroke(key, cx);
+            }
+            Ok::<_, gpui::InvalidKeystrokeError>(())
+        })??;
+        if interaction == "dialog" {
+            for _ in 0..20 {
+                cx.run_until_parked();
+                if cx.update_window(window.into(), |_, window, cx| window.has_active_dialog(cx))? {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(25));
+            }
+            anyhow::ensure!(
+                cx.update_window(window.into(), |_, window, cx| window.has_active_dialog(cx))?,
+                "No meeting deletion dialog opened"
             );
-            window.dispatch_event(
-                PlatformInput::MouseUp(MouseUpEvent {
-                    button: MouseButton::Left,
-                    position,
-                    click_count: 1,
-                    ..Default::default()
-                }),
-                cx,
-            );
-        })?;
-        // Render once to start work for the newly selected tab, then let it finish.
-        cx.run_until_parked();
-        cx.update_window(window.into(), |_, window, cx| window.draw(cx).clear(cx))?;
-        for _ in 0..10 {
-            cx.run_until_parked();
-            std::thread::sleep(std::time::Duration::from_millis(25));
         }
-        cx.run_until_parked();
-        cx.advance_clock(std::time::Duration::from_millis(300));
-        cx.update_window(window.into(), |_, window, cx| window.draw(cx).clear(cx))?;
+        for _ in 0..20 {
+            cx.advance_clock(std::time::Duration::from_millis(16));
+            cx.run_until_parked();
+            cx.update_window(window.into(), |_, window, cx| window.draw(cx).clear(cx))?;
+        }
     }
+    cx.update_window(window.into(), |_, window, cx| window.draw(cx).clear(cx))?;
     cx.capture_screenshot(window.into())?.save(output)?;
     Ok(())
 }
@@ -214,6 +233,19 @@ impl BotControl for DemoBot {
             .into_iter()
             .map(|(id, name)| Channel { id, name })
             .collect()
+    }
+    fn voice_channels(&self, _: &str) -> Vec<Channel> {
+        [
+            ("901", "standup"),
+            ("902", "playtest"),
+            ("903", "afk"),
+            ("904", "music"),
+        ]
+        .map(|(id, name)| Channel {
+            id: id.into(),
+            name: name.into(),
+        })
+        .into()
     }
     fn text_channels(&self, _: &str) -> Vec<Channel> {
         Vec::new()

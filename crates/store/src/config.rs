@@ -5,7 +5,7 @@ use serde_json::{Map, Value};
 
 pub const DEFAULT_STT_PROVIDER: &str = "sidecar";
 
-pub const CONFIG_COLS: [(&str, &str); 13] = [
+pub const CONFIG_COLS: [(&str, &str); 14] = [
     ("summarizerProvider", "summarizer_provider"),
     ("summarizerModel", "summarizer_model"),
     ("summarizerFallbackProvider", "summarizer_fallback_provider"),
@@ -19,6 +19,7 @@ pub const CONFIG_COLS: [(&str, &str); 13] = [
     ("language", "language"),
     ("summaryLanguage", "summary_language"),
     ("summaryPrompt", "summary_prompt"),
+    ("autoJoinExcludedChannels", "auto_join_excluded_channels"),
 ];
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -38,6 +39,9 @@ pub struct GuildConfig {
     pub language: Option<String>,
     pub summary_language: Option<String>,
     pub summary_prompt: Option<String>,
+    /// Voice channels that auto-join skips. Stored as a JSON array of channel IDs.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub auto_join_excluded_channels: Vec<String>,
     #[serde(flatten)]
     pub extra: Map<String, Value>,
 }
@@ -59,6 +63,7 @@ impl Default for GuildConfig {
             language: Some("auto".into()),
             summary_language: Some("en".into()),
             summary_prompt: None,
+            auto_join_excluded_channels: Vec::new(),
             extra: Map::new(),
         }
     }
@@ -89,6 +94,8 @@ fn read_config(
         for (key, value) in row.into_iter().filter(|(_, value)| !value.is_null()) {
             let value = if matches!(key, "useThread" | "autoJoin") {
                 truthy(&value).into()
+            } else if key == "autoJoinExcludedChannels" {
+                serde_json::from_str(value.as_str().unwrap_or("[]"))?
             } else {
                 value
             };
@@ -145,8 +152,8 @@ pub fn set_guild_config(
         merged.insert("guildId".into(), guild_id.into());
         db.execute(
             "INSERT OR REPLACE INTO guild_config
-               (guild_id, summarizer_provider, summarizer_model, summarizer_fallback_provider, summarizer_fallback_model, stt_provider, stt_model, whisper_model, notes_channel_id, use_thread, auto_join, language, summary_language, summary_prompt)
-             VALUES (@guildId, @summarizerProvider, @summarizerModel, @summarizerFallbackProvider, @summarizerFallbackModel, @sttProvider, @sttModel, @whisperModel, @notesChannelId, @useThread, @autoJoin, @language, @summaryLanguage, @summaryPrompt)",
+               (guild_id, summarizer_provider, summarizer_model, summarizer_fallback_provider, summarizer_fallback_model, stt_provider, stt_model, whisper_model, notes_channel_id, use_thread, auto_join, language, summary_language, summary_prompt, auto_join_excluded_channels)
+             VALUES (@guildId, @summarizerProvider, @summarizerModel, @summarizerFallbackProvider, @summarizerFallbackModel, @sttProvider, @sttModel, @whisperModel, @notesChannelId, @useThread, @autoJoin, @language, @summaryLanguage, @summaryPrompt, @autoJoinExcludedChannels)",
             named_params! {
                 "@guildId": guild_id,
                 "@summarizerProvider": sql_value(&merged["summarizerProvider"])?,
@@ -162,6 +169,7 @@ pub fn set_guild_config(
                 "@language": sql_value(&merged["language"])?,
                 "@summaryLanguage": sql_value(&merged["summaryLanguage"])?,
                 "@summaryPrompt": sql_value(&merged["summaryPrompt"])?,
+                "@autoJoinExcludedChannels": merged.get("autoJoinExcludedChannels").map(Value::to_string),
             },
         )?;
         Ok(Value::Object(merged))

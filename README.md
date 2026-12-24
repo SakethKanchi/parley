@@ -237,7 +237,7 @@ npm start
 | `/raw [meeting]` | Dump raw meeting data |
 | `/setup` | Configure the bot for this server (admin only) |
 
-`/setup` options: `provider`, `model`, `fallback_provider`, `fallback_model`, `stt_provider`, `stt_model`, `whisper_model`, `language`, `summary_language`, `notes_channel`, `thread`, `autojoin`. Model fields autocomplete from each provider's live catalog. The dashboard's Settings page covers the same options.
+`/setup` options: `provider`, `model`, `fallback_provider`, `fallback_model`, `stt_provider`, `stt_model`, `whisper_model`, `language`, `summary_language`, `notes_channel`, `thread`, `autojoin`. Model fields autocomplete from each provider's live catalog. The dashboard's Settings page covers the same options, and its Recording section also lets you pick voice channels that auto-join skips.
 
 For meetings that mix languages, set `language` to the main spoken language instead of `auto`. Auto-detect can switch languages mid-meeting and garble the transcript.
 

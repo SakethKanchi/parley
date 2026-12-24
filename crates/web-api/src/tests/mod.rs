@@ -303,6 +303,14 @@ impl BotControl for FakeBot {
     fn guilds(&self) -> Vec<Channel> {
         self.guilds.clone()
     }
+    fn voice_channels(&self, _: &str) -> Vec<Channel> {
+        [("20", "Standup"), ("21", "AFK")]
+            .map(|(id, name)| Channel {
+                id: id.into(),
+                name: name.into(),
+            })
+            .into()
+    }
     fn text_channels(&self, _: &str) -> Vec<Channel> {
         Vec::new()
     }

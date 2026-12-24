@@ -29,10 +29,10 @@ pub mod ops {
     pub use crate::pages::meetings::{MeetingStatus, current_meeting_status, meeting_status};
     pub use crate::pages::search::{SearchGroup, group_search_hits, valid_search_query};
     pub use crate::system::{
-        CONNECTION_ERROR, CredentialIssue, bot_status, control_bot, discord_invite_url,
-        guild_text_channels, model_catalog, needs_onboarding, read_guild_config,
-        save_command_webhook_secret, save_connection, save_guild_config, save_ollama_url,
-        save_provider_key, save_update_check, setup_credentials, system_status,
+        CONNECTION_ERROR, CredentialIssue, auto_join_channels, bot_status, control_bot,
+        discord_invite_url, guild_text_channels, model_catalog, needs_onboarding,
+        read_guild_config, save_command_webhook_secret, save_connection, save_guild_config,
+        save_ollama_url, save_provider_key, save_update_check, setup_credentials, system_status,
     };
     pub use crate::todos::{apply_patch, delete_item, merge_items, restore_item};
     pub use crate::updates::check as check_for_updates;

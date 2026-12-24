@@ -1,9 +1,40 @@
-use gpui::{Context, Div, div, prelude::*};
+use gpui::{Context, Div, Role, div, prelude::*};
 use gpui_component::{Disableable, switch::Switch};
 
-use crate::background::{autostart, launch_path};
+use crate::{
+    background::{autostart, launch_path},
+    shell::preferences::UiPreferences,
+    theme::{self, ThemeChoice},
+    ui,
+};
 
 use super::{Section, Settings, forms::*};
+
+fn appearance(cx: &Context<Settings>) -> Div {
+    let current = UiPreferences::get(cx).theme;
+    row(
+        stack()
+            .min_w_0()
+            .flex_1()
+            .child("Appearance")
+            .child(ui::meta("System follows this computer’s appearance.")),
+        actions()
+            .id("appearance-options")
+            .role(Role::Group)
+            .aria_label("Appearance")
+            .children(ThemeChoice::ALL.map(|choice| {
+                let id = format!("appearance-{}", choice.slug());
+                ui::filter_chip(id.clone(), choice.label(), current == choice)
+                    .debug_selector(move || id.clone())
+                    .child(choice.label())
+                    .on_click(cx.listener(move |_, _, window, cx| {
+                        UiPreferences::update(cx, |prefs| prefs.theme = choice);
+                        theme::set_choice(choice, window, cx);
+                        cx.notify();
+                    }))
+            })),
+    )
+}
 
 impl Settings {
     pub(super) fn load_autostart(&mut self, cx: &mut Context<Self>) {
@@ -28,33 +59,26 @@ impl Settings {
 
     pub(super) fn app_view(&self, cx: &mut Context<Self>) -> Div {
         let available = self.autostart.is_some();
-        panel().child(
+        group().child(appearance(cx)).child(row(
             stack()
-                .child(
-                    div()
-                        .self_start()
-                        .debug_selector(|| "app-autostart".to_owned())
-                        .child(
-                            Switch::new("app-autostart")
-                                .label("Start Parley when I log in")
-                                .checked(self.autostart_enabled.unwrap_or(false))
-                                .disabled(
-                                    !available
-                                        || self.autostart_enabled.is_none()
-                                        || self.busy.is_some(),
-                                )
-                                .on_change(cx.listener(|view, enabled, _, cx| {
-                                    view.save_autostart(*enabled, cx);
-                                })),
-                        ),
-                )
-                .child(secondary(
+                .flex_1()
+                .child("Start Parley when I log in")
+                .child(ui::meta(
                     "Opens Parley in the tray when you sign in to this computer.",
                 ))
                 .when(!available, |row| {
-                    row.child(secondary("No user configuration directory is available."))
+                    row.child(ui::meta("No user configuration directory is available."))
                 }),
-        )
+            div().debug_selector(|| "app-autostart".to_owned()).child(
+                Switch::new("app-autostart")
+                    .accessibility_label("Start Parley when I log in")
+                    .checked(self.autostart_enabled.unwrap_or(false))
+                    .disabled(!available || self.autostart_enabled.is_none() || self.busy.is_some())
+                    .on_change(
+                        cx.listener(|view, enabled, _, cx| view.save_autostart(*enabled, cx)),
+                    ),
+            ),
+        ))
     }
 
     fn save_autostart(&mut self, enabled: bool, cx: &mut Context<Self>) {

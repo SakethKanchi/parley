@@ -3,11 +3,11 @@ use gpui::{
 };
 use gpui_component::{
     Disableable,
-    button::{Button, ButtonVariants},
     input::{Input, InputContentType, InputEvent, InputState},
+    scroll::ScrollableElement,
 };
 
-use crate::{icons::icon, screens::heading, secrets::KeychainUnavailable, theme};
+use crate::{secrets::KeychainUnavailable, theme, ui};
 
 use super::{CONNECTION_ERROR, FirstRun, Form, Step, discord_invite_url};
 
@@ -21,15 +21,14 @@ impl Render for FirstRun {
             create = create
                 .child(copy("Create a new application, open its Bot tab, and copy the bot token. Parley needs no privileged gateway intents, so leave all three intent toggles off."))
                 .child(actions()
-                    .child(Button::new("setup-portal").label("Open Discord Developer Portal")
+                    .child(ui::button("setup-portal", ui::Variant::Default).label("Open Discord Developer Portal")
                         .on_click(|_, _, cx| cx.open_url(PORTAL)))
-                    .child(Button::new("setup-continue").primary().label("Continue to credentials")
+                    .child(ui::button("setup-continue", ui::Variant::Primary).label("Continue to credentials")
                         .on_click(cx.listener(|setup, _, _, cx| setup.show(Step::Credentials, cx)))));
         } else {
             create = create.child(
                 actions().child(
-                    Button::new("setup-review")
-                        .ghost()
+                    ui::button("setup-review", ui::Variant::Quiet)
                         .label("Review application instructions")
                         .disabled(self.busy)
                         .on_click(cx.listener(|setup, _, _, cx| setup.show(Step::Create, cx))),
@@ -39,8 +38,7 @@ impl Render for FirstRun {
         let credentials = match active {
             Step::Credentials => self.credentials_view(window, cx),
             Step::Invite => actions().child(
-                Button::new("setup-edit")
-                    .ghost()
+                ui::button("setup-edit", ui::Variant::Quiet)
                     .label("Edit credentials")
                     .disabled(self.busy)
                     .on_click(cx.listener(|setup, _, _, cx| setup.show(Step::Credentials, cx))),
@@ -53,28 +51,21 @@ impl Render for FirstRun {
             div()
         };
 
-        div()
-            .id("discord-setup")
-            .size_full()
-            .overflow_y_scroll()
-            .flex()
-            .justify_center()
+        ui::scroll_page("discord-setup").items_center()
             .child(
                 div()
                     .w_full()
-                    .max_w(px(672.))
-                    .pb(px(theme::SPACE_8))
+                    .max_w(px(theme::SETUP_CONTENT_WIDTH))
                     .flex()
                     .flex_col()
-                    .gap(px(theme::SPACE_6))
+                    .gap(px(theme::SPACE_4))
                     .child(
                         column()
-                            .child(theme::wordmark())
-                            .child(heading("Connect your Discord bot"))
+                            .child(theme::HEADLINE.style(div().id("setup-title").role(Role::Heading).aria_level(2)).child("Connect your Discord bot"))
                             .child(copy("Link your Discord application to record and transcribe meetings from voice channels.")),
                     )
                     .when(active != Step::Invite && self.issue.is_none() && cx.has_global::<KeychainUnavailable>(), |content| {
-                        content.child(alert(store::Error::SecretStoreUnavailable.to_string(), "setup-keychain-error"))
+                        content.child(ui::callout("setup-keychain-error", store::Error::SecretStoreUnavailable.to_string(), ui::Severity::Error))
                     })
                     .child(
                         theme::panel().id("setup-steps").role(Role::List).aria_label("Setup steps")
@@ -82,7 +73,7 @@ impl Render for FirstRun {
                             .child(step(2, "Enter your credentials", active, Step::Credentials, credentials))
                             .child(step(3, "Invite the bot to your server", active, Step::Invite, invite)),
                     ),
-            )
+            ).overflow_y_scrollbar()
     }
 }
 
@@ -122,14 +113,14 @@ impl FirstRun {
                 "Application ID",
                 Input::new(&form.client_id).id("setup-client-id").aria_label("Application ID").disabled(self.busy),
             ))
-            .children(self.issue.clone().map(|issue| alert(issue, "setup-form-error")))
+            .children(self.issue.clone().map(|issue| ui::callout("setup-form-error", issue, ui::Severity::Error)))
             .child(actions()
-                .child(Button::new("setup-connect").primary().label("Connect to Discord").disabled(self.busy)
+                .child(ui::button("setup-connect", ui::Variant::Primary).label("Connect to Discord").disabled(self.busy)
                     .on_click(cx.listener(FirstRun::save_click)))
                 .when(self.busy, |row| row.child(div().id("setup-connecting").role(Role::Status)
-                    .text_color(rgb(theme::SECONDARY)).child("Connecting to Discord…")))
+                    .text_color(rgb(theme::active().secondary)).child("Connecting to Discord…")))
                 .when(self.token_set && discord_invite_url(&self.client_id).is_some(), |row| row
-                    .child(Button::new("setup-back-to-invite").label("Back to invite").disabled(self.busy)
+                    .child(ui::button("setup-back-to-invite", ui::Variant::Default).label("Back to invite").disabled(self.busy)
                         .on_click(cx.listener(|setup, _, _, cx| setup.show(Step::Invite, cx))))))
     }
 
@@ -168,7 +159,7 @@ impl FirstRun {
             .when(issue.is_none() || connected, |panel| {
                 panel.child(div().id("setup-bot-status").role(Role::Status).child(message))
             })
-            .children(issue.map(|issue| alert(issue, "setup-invite-error")))
+            .children(issue.map(|issue| ui::callout("setup-invite-error", issue, ui::Severity::Error)))
             .when(connected, |panel| {
                 if guilds.is_empty() {
                     panel.child(copy("The bot is not in any servers yet."))
@@ -179,7 +170,7 @@ impl FirstRun {
                             .child(theme::TITLE.style(div()).child("Connected servers"))
                             .children(guilds.into_iter().map(|guild| {
                                 div().id(SharedString::from(format!("setup-guild-{}", guild.id))).role(Role::ListItem)
-                                    .text_color(rgb(theme::SECONDARY))
+                                    .text_color(rgb(theme::active().secondary))
                                     .child(if guild.name.is_empty() { guild.id } else { guild.name })
                             })),
                     )
@@ -187,10 +178,10 @@ impl FirstRun {
             })
             .child(actions()
                 .children(discord_invite_url(&self.client_id).map(|url| {
-                    Button::new("setup-open-invite").primary().label("Open Discord invite")
+                    ui::button("setup-open-invite", ui::Variant::Primary).label("Open Discord invite")
                         .on_click(move |_, _, cx| cx.open_url(&url))
                 }))
-                .child(Button::new("setup-done").label("Done").disabled(self.busy)
+                .child(ui::button("setup-done", ui::Variant::Default).label("Done").disabled(self.busy)
                     .on_click(cx.listener(|setup, _, _, cx| setup.finish(cx)))))
     }
 }
@@ -200,7 +191,7 @@ fn column() -> Div {
 }
 
 fn copy(text: &'static str) -> Div {
-    div().text_color(rgb(theme::SECONDARY)).child(text)
+    div().text_color(rgb(theme::active().secondary)).child(text)
 }
 
 fn actions() -> Div {
@@ -217,23 +208,7 @@ fn field(label: &'static str, input: Input) -> Div {
         .flex_col()
         .gap(px(theme::SPACE_1))
         .child(label)
-        .child(input.bg(rgb(theme::RAIL)))
-}
-
-fn alert(message: impl Into<SharedString>, id: &'static str) -> impl IntoElement {
-    div()
-        .id(id)
-        .role(Role::Alert)
-        .flex()
-        .items_start()
-        .gap(px(theme::SPACE_2))
-        .p(px(theme::SPACE_3))
-        .rounded(px(theme::CONTROL))
-        .border_1()
-        .border_color(rgb(theme::RECORD_RED).opacity(0.55))
-        .bg(rgb(theme::RECORD_RED).opacity(0.08))
-        .child(icon("warning", 16., theme::RECORD_RED))
-        .child(message.into())
+        .child(input.bg(rgb(theme::active().rail)))
 }
 
 fn step(
@@ -244,17 +219,48 @@ fn step(
     body: Div,
 ) -> impl IntoElement {
     let current = active == this;
+    let heading = theme::TITLE
+        .style(
+            div()
+                .id(("setup-heading", number))
+                .role(Role::Heading)
+                .aria_level(2),
+        )
+        .child(title);
+    let layout = div().flex_1().min_w_0().flex();
+    let layout = if current {
+        layout
+            .flex_col()
+            .gap(px(theme::SPACE_2))
+            .child(heading)
+            .child(body)
+    } else {
+        layout
+            .flex_wrap()
+            .items_center()
+            .justify_between()
+            .gap(px(theme::SPACE_2))
+            .min_h(px(theme::BUTTON_HEIGHT))
+            .child(heading)
+            .child(body)
+    };
     div()
         .id(("setup-step", number))
         .role(Role::ListItem)
-        .when(current, |row| row.aria_description("Current step"))
+        .when(current, |row| {
+            row.aria_description("Current step").items_start()
+        })
+        .when(!current, |row| row.items_center())
         .flex()
-        .items_start()
         .gap(px(theme::SPACE_4))
         .px(px(theme::SPACE_6))
-        .py(px(theme::SPACE_4))
+        .py(px(if current {
+            theme::SPACE_4
+        } else {
+            theme::SPACE_3
+        }))
         .when(number > 1, |row| {
-            row.border_t_1().border_color(rgb(theme::RULE))
+            row.border_t_1().border_color(rgb(theme::active().rule))
         })
         .child(
             theme::META
@@ -267,34 +273,21 @@ fn step(
                 .rounded_full()
                 .border_1()
                 .border_color(rgb(if current {
-                    theme::AMBER
+                    theme::active().amber
                 } else {
-                    theme::CONTROL_EDGE
+                    theme::active().control_edge
                 }))
-                .bg(rgb(if current { theme::AMBER } else { theme::RAIL }))
-                .text_color(rgb(if current {
-                    theme::ON_AMBER
+                .bg(rgb(if current {
+                    theme::active().amber_fill
                 } else {
-                    theme::SECONDARY
+                    theme::active().rail
+                }))
+                .text_color(rgb(if current {
+                    theme::active().on_amber
+                } else {
+                    theme::active().secondary
                 }))
                 .child(number.to_string()),
         )
-        .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .flex()
-                .flex_col()
-                .child(
-                    theme::TITLE
-                        .style(
-                            div()
-                                .id(("setup-heading", number))
-                                .role(Role::Heading)
-                                .aria_level(2),
-                        )
-                        .child(title),
-                )
-                .child(body.when(current, |body| body.mt(px(theme::SPACE_2)))),
-        )
+        .child(layout)
 }

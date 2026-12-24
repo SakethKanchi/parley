@@ -16,10 +16,10 @@ mod linux;
 #[cfg(target_os = "linux")]
 pub use linux::run;
 
-#[cfg(windows)]
-mod windows;
-#[cfg(windows)]
-pub use windows::start;
+#[cfg(any(windows, target_os = "macos"))]
+mod native;
+#[cfg(any(windows, target_os = "macos"))]
+pub use native::start;
 
 pub enum Request {
     Open,
@@ -73,10 +73,14 @@ fn status_text(meetings: &[LiveMeeting]) -> Cow<'static, str> {
     }
 }
 
-/// The Parley mark as square BGRA pixels, the order GPUI renders.
-fn icon_bgra(px: i32) -> anyhow::Result<Vec<[u8; 4]>> {
+/// The app icon: the mark's bars on its dark tile.
+#[cfg(any(target_os = "linux", windows))]
+const ICON_SVG: &[u8] = include_bytes!("../../../crates/web-api/assets/icon.svg");
+
+/// An SVG as square BGRA pixels, the order GPUI renders.
+fn render_bgra(svg: &[u8], px: i32) -> anyhow::Result<Vec<[u8; 4]>> {
     let renderer = SvgRenderer::new(Arc::new(Icons));
-    let svg = renderer.parse_svg(include_bytes!("../../../crates/web-api/assets/icon.svg"))?;
+    let svg = renderer.parse_svg(svg)?;
     let image = renderer.render_parsed(
         &svg,
         SvgSize::ExactSize(size(DevicePixels(px), DevicePixels(px))),

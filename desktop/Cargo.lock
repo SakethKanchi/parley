@@ -6464,6 +6464,7 @@ dependencies = [
  "tokio",
  "tray-icon",
  "web-api",
+ "whisper-rs",
  "windows-registry 0.101.0",
 ]
 

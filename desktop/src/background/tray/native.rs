@@ -3,17 +3,30 @@ use std::{borrow::Cow, cell::RefCell, rc::Rc, sync::Arc, time::Duration};
 use gpui::App;
 use tokio::sync::mpsc::UnboundedSender;
 use tray_icon::{
-    Icon, MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent,
+    Icon, TrayIconBuilder,
     menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem},
 };
+#[cfg(windows)]
+use tray_icon::{MouseButton, MouseButtonState, TrayIconEvent};
 use web_api::BotControl;
 
-use super::{Availability, Request, icon_bgra, status_text};
+#[cfg(windows)]
+use super::ICON_SVG;
+use super::{Availability, Request, render_bgra, status_text};
 
+#[cfg(windows)]
 const ICON_SIZE: i32 = 32;
+// 18 points at 2x, the menu bar's icon height.
+#[cfg(target_os = "macos")]
+const ICON_SIZE: i32 = 36;
 
-/// Shows the tray icon. Windows delivers its clicks through the message loop of the
-/// thread that created it, and GPUI's loop on the main thread dispatches them.
+/// The mark's bars without the dark tile. macOS draws a template image from its alpha in
+/// the menu bar's own color.
+#[cfg(target_os = "macos")]
+const TEMPLATE_SVG: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="43 43 170 170"><rect x="47" y="65" width="99" height="27" rx="13.5"/><rect x="83" y="114.5" width="126" height="27" rx="13.5"/><rect x="47" y="164" width="72" height="27" rx="13.5"/></svg>"#;
+
+/// Shows the tray icon on Windows or the menu bar icon on macOS. Both deliver clicks
+/// through the main thread's event loop, which GPUI runs.
 pub fn start(
     cx: &mut App,
     requests: UnboundedSender<Request>,
@@ -26,17 +39,27 @@ pub fn start(
     let menu = Menu::new();
     menu.append_items(&[&open, &status, &PredefinedMenuItem::separator(), &quit])?;
 
-    let rgba = icon_bgra(ICON_SIZE)?
+    #[cfg(windows)]
+    let rgba = render_bgra(ICON_SVG, ICON_SIZE)?
         .into_iter()
         .flat_map(|[b, g, r, a]| [r, g, b, a])
         .collect();
-    let icon = TrayIconBuilder::new()
+    #[cfg(target_os = "macos")]
+    let rgba = render_bgra(TEMPLATE_SVG, ICON_SIZE)?
+        .into_iter()
+        .flat_map(|[_, _, _, a]| [0, 0, 0, a])
+        .collect();
+    let image = Icon::from_rgba(rgba, ICON_SIZE as u32, ICON_SIZE as u32)?;
+    let builder = TrayIconBuilder::new()
         .with_id("parley-desktop")
         .with_tooltip("Parley")
-        .with_icon(Icon::from_rgba(rgba, ICON_SIZE as u32, ICON_SIZE as u32)?)
-        .with_menu(Box::new(menu))
-        .with_menu_on_left_click(false)
-        .build()?;
+        .with_menu(Box::new(menu));
+    // On Windows a click opens the window; a Mac status item opens its menu on click.
+    #[cfg(windows)]
+    let builder = builder.with_icon(image).with_menu_on_left_click(false);
+    #[cfg(target_os = "macos")]
+    let builder = builder.with_icon_templated(image);
+    let icon = builder.build()?;
 
     let (open_id, quit_id) = (open.id().clone(), quit.id().clone());
     let menu_requests = requests.clone();
@@ -47,6 +70,7 @@ pub fn start(
             let _ = menu_requests.send(Request::Quit);
         }
     })));
+    #[cfg(windows)]
     TrayIconEvent::set_event_handler(Some(move |event| {
         if let TrayIconEvent::Click {
             button: MouseButton::Left,

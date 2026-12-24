@@ -1,9 +1,9 @@
 //! One Parley per data folder: a second launch asks the running app to open its window.
 
-#[cfg(target_os = "linux")]
-mod linux;
-#[cfg(target_os = "linux")]
-pub use linux::{Listener, activate_running, listen};
+#[cfg(unix)]
+mod unix;
+#[cfg(unix)]
+pub use unix::{Listener, activate_running, listen};
 
 #[cfg(windows)]
 mod windows;

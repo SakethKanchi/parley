@@ -1,11 +1,12 @@
 use std::{
     env,
-    fs::{self, DirBuilder, OpenOptions},
-    io::{self, Write},
-    os::unix::fs::{DirBuilderExt, OpenOptionsExt},
+    fs::{self, DirBuilder},
+    io,
+    os::unix::fs::DirBuilderExt,
     path::{Path, PathBuf},
-    sync::atomic::{AtomicU64, Ordering},
 };
+
+use super::unix::write_atomic;
 
 const ENTRY: &str = "parley-desktop.desktop";
 
@@ -54,36 +55,6 @@ pub fn set_enabled(dir: &Path, exe: &Path, on: bool) -> io::Result<()> {
          X-GNOME-Autostart-enabled=true\n"
     );
     write_atomic(dir, ENTRY, entry.as_bytes())
-}
-
-/// Replaces `dir/name` through a temporary file, so readers never see a partial file.
-pub(in crate::background) fn write_atomic(
-    dir: &Path,
-    name: &str,
-    contents: &[u8],
-) -> io::Result<()> {
-    static NEXT: AtomicU64 = AtomicU64::new(0);
-    let (temporary, mut file) = loop {
-        let id = NEXT.fetch_add(1, Ordering::Relaxed);
-        let path = dir.join(format!(".parley-desktop-{}-{id}.tmp", std::process::id()));
-        match OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .mode(0o600)
-            .open(&path)
-        {
-            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
-            result => break (path, result?),
-        }
-    };
-
-    let result = file.write_all(contents);
-    drop(file);
-    let result = result.and_then(|()| fs::rename(&temporary, dir.join(name)));
-    if result.is_err() {
-        let _ = fs::remove_file(temporary);
-    }
-    result
 }
 
 pub(in crate::background) fn quote_executable(exe: &Path) -> io::Result<String> {

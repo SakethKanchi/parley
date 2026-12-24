@@ -197,7 +197,7 @@ jobs:
           Get-Content $log
           if ($app.HasExited) { throw "Parley exited with code $($app.ExitCode)" }
           if ($title -ne 'Parley') { throw "No window titled Parley (got '$title')" }
-          if (Select-String -Path $log -Pattern 'Could not' -Quiet) { throw 'Parley reported a startup error' }
+          if (Select-String -Path $log -Pattern 'Could not' -CaseSensitive -Quiet) { throw 'Parley reported a startup error' }
           $second = Start-Process -FilePath $exe -PassThru
           if (-not $second.WaitForExit(30000)) { throw 'A second launch kept running' }
           if ($app.HasExited) { throw 'The first app exited after a second launch' }
@@ -209,6 +209,71 @@ jobs:
         with:
           name: parley-windows-screenshot
           path: ${{ runner.temp }}/parley-windows.png
+          if-no-files-found: ignore
+
+  desktop-macos:
+    name: Desktop app (macOS)
+    needs: changes
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.changes.outputs.desktop == 'true') }}
+    runs-on: macos-latest
+    defaults:
+      run:
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+
+      - name: Set up Rust
+        # Installs the toolchain pinned in desktop/rust-toolchain.toml.
+        run: rustup toolchain install
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: desktop -> target
+
+      - name: Run desktop tests
+        run: cargo test --locked
+
+      - name: Run Clippy
+        run: cargo clippy --all-targets --locked -- -D warnings
+
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+
+      - name: Open Parley.app
+        # Reuses the test build's dev profile. A second launch must hand over to the first.
+        run: |
+          cargo build --locked
+          app=$(packaging/macos/bundle.sh target/debug/parley-desktop "$RUNNER_TEMP")
+          version=$(sed -n '/^\[workspace\.package\]/,/^\[/s/^version = "\(.*\)"$/\1/p' ../Cargo.toml)
+          bundled=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Contents/Info.plist")
+          [ "$bundled" = "$version" ] || { echo "Bundle version $bundled is not $version"; exit 1; }
+          export PARLEY_DATA_DIR="$RUNNER_TEMP/parley-data"
+          log="$RUNNER_TEMP/parley-stderr.log"
+          "$app/Contents/MacOS/parley-desktop" 2> "$log" &
+          app_pid=$!
+          sleep 25
+          screencapture -x "$RUNNER_TEMP/parley-macos.png" || echo 'This runner does not allow screen capture.'
+          cat "$log"
+          kill -0 "$app_pid" || { echo 'Parley exited'; exit 1; }
+          if grep -q 'Could not' "$log"; then echo 'Parley reported a startup error'; exit 1; fi
+          "$app/Contents/MacOS/parley-desktop" &
+          second_pid=$!
+          for _ in $(seq 30); do kill -0 "$second_pid" 2>/dev/null || break; sleep 1; done
+          if kill -0 "$second_pid" 2>/dev/null; then echo 'A second launch kept running'; exit 1; fi
+          wait "$second_pid" || { echo 'A second launch failed'; exit 1; }
+          # macOS itself must also hand a Finder-style open to the running app.
+          open "$app"
+          sleep 10
+          count=$(pgrep -f 'Parley.app/Contents/MacOS/parley-desktop' | wc -l | tr -d ' ')
+          [ "$count" = 1 ] || { echo "Expected one Parley process, found $count"; exit 1; }
+          kill "$app_pid"
+
+      - name: Upload the screenshot
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: parley-macos-screenshot
+          path: ${{ runner.temp }}/parley-macos.png
           if-no-files-found: ignore
 
   docker:

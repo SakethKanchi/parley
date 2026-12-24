@@ -28,8 +28,14 @@ web-api = { path = "../crates/web-api" }
 [target.'cfg(target_os = "linux")'.dependencies]
 ksni = { version = "0.3", default-features = false, features = ["async-io"] }
 
-[target."cfg(windows)".dependencies]
+[target.'cfg(any(windows, target_os = "macos"))'.dependencies]
 tray-icon = "0.28.0"
+
+# Whisper on the Mac's GPU. Cargo merges the feature into the whisper-rs that stt-client uses.
+[target.'cfg(target_os = "macos")'.dependencies]
+whisper-rs = { version = "0.16", features = ["metal"] }
+
+[target.'cfg(windows)'.dependencies]
 windows-registry = "0.101.0"
 
 [dev-dependencies]

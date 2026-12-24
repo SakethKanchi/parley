@@ -6,7 +6,10 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
-use gpui::{AppContext, Entity, TestAppContext, VisualTestContext, px, size};
+use gpui::{
+    AppContext, Entity, ScrollDelta, ScrollEvent, TestAppContext, VisualTestContext, point, px,
+    size,
+};
 use gpui_component::Root;
 use store::{Store, Utterance, UtteranceContent};
 use web_api::ops;
@@ -199,6 +202,44 @@ fn click(cx: &mut VisualTestContext, selector: &'static str) {
     cx.simulate_click(bounds.center(), Default::default());
 }
 
+fn click_in_notes(cx: &mut VisualTestContext, selector: &'static str) {
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    let notes = cx.debug_bounds("meeting-notes-content").unwrap();
+    let target = cx.debug_bounds(selector).unwrap();
+    if !notes.contains(&target.center()) {
+        cx.simulate_event(ScrollEvent {
+            position: notes.center(),
+            delta: ScrollDelta::Pixels(point(px(0.), notes.center().y - target.center().y)),
+            ..Default::default()
+        });
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+    }
+    assert!(notes.contains(&cx.debug_bounds(selector).unwrap().center()));
+    click(cx, selector);
+}
+
+#[gpui::test]
+async fn topic_links_jump_inside_the_visible_transcript_pane(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    cx.update(theme::install_components);
+    let demo = Demo::seed();
+    let store = Arc::new(Store::open(demo.0.join("meetings.db")).unwrap());
+    let tokio = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(2)
+        .enable_all()
+        .build()
+        .unwrap();
+    let data = AppData::detached(store, demo.0.clone(), tokio.handle().clone()).unwrap();
+    let (mut window, meeting) = open(cx, data, 1).await;
+    window.simulate_resize(size(px(1440.), px(900.)));
+    click_in_notes(&mut window, "topic-transcript-jump");
+    window.update(|window, cx| window.draw(cx).clear(cx));
+    assert!(window.debug_bounds("meeting-notes-content").is_some());
+    assert!(window.debug_bounds("meeting-transcript-content").is_some());
+    assert!(window.debug_bounds("jumped-transcript-line").is_some());
+    assert!(!meeting.read_with(&window, |view, _| view.transcript));
+}
+
 #[gpui::test]
 async fn seeded_meeting_actions_persist_and_topic_jumps(cx: &mut TestAppContext) {
     // SQLite work runs on real Tokio threads. Let the scheduler wait for their wakeups.
@@ -229,7 +270,7 @@ async fn seeded_meeting_actions_persist_and_topic_jumps(cx: &mut TestAppContext)
     let (mut window, meeting) = open(cx, data.clone(), 1).await;
 
     let before = store.get_todo(1).unwrap().unwrap().done;
-    click(&mut window, "meeting-todo-1");
+    click_in_notes(&mut window, "meeting-todo-1");
     cx.condition(&meeting, |view, _| view.pending_todos.is_empty())
         .await;
     assert_eq!(
@@ -252,7 +293,7 @@ async fn seeded_meeting_actions_persist_and_topic_jumps(cx: &mut TestAppContext)
             .done),
         i64::from(before == 0)
     );
-    click(&mut window, "topic-transcript-jump");
+    click_in_notes(&mut window, "topic-transcript-jump");
     window.update(|window, cx| window.draw(cx).clear(cx));
     assert!(window.debug_bounds("jumped-transcript-line").is_some());
 

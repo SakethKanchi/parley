@@ -68,7 +68,7 @@ const ROW_ACTIONS: &str = "row-actions";
 #[derive(Clone, Copy)]
 pub(crate) enum StripPlacement {
     Inline,
-    Meeting { wide: bool },
+    Meeting { wide: bool, split: bool },
     Item { wide: bool },
 }
 
@@ -76,7 +76,15 @@ impl StripPlacement {
     fn place(self, strip: Stateful<Div>) -> Stateful<Div> {
         let (wide, inset, cover) = match self {
             Self::Inline => return strip,
-            Self::Meeting { wide } => (
+            Self::Meeting { wide, split: true } => (
+                wide,
+                t::SPACE_4,
+                t::COMPACT_MEETING_ACTION_COUNT_WIDTH
+                    + t::COMPACT_MEETING_DURATION_WIDTH
+                    + t::COMPACT_MEETING_TIME_WIDTH
+                    + 2. * t::SPACE_2,
+            ),
+            Self::Meeting { wide, split: false } => (
                 wide,
                 t::SPACE_4,
                 t::MEETING_ACTION_COUNT_WIDTH
@@ -94,7 +102,7 @@ impl StripPlacement {
             .justify_end()
             .when(wide, |strip| strip.my_auto().top_0().bottom_0())
             .when(!wide, |strip| strip.bottom(px(t::SPACE_1)))
-            .bg(rgb(t::HOVER))
+            .bg(rgb(t::active().hover))
             .rounded(px(t::MARK))
             .on_click(|_, _, cx| cx.stop_propagation())
     }
@@ -223,7 +231,8 @@ pub(crate) fn row_actions(
         .relative()
         .group(ROW_ACTIONS)
         .when(selected, |row| {
-            row.bg(rgb(t::HOVER)).border_color(rgb(t::AMBER))
+            row.bg(rgb(t::active().selected))
+                .border_color(rgb(t::active().amber))
         })
         .child(RowStrip {
             actions: actions.clone(),
@@ -254,10 +263,10 @@ impl Variant {
     pub(crate) fn quiet_danger(cx: &App) -> Self {
         Self::QuietDanger(
             ButtonCustomVariant::new(cx)
-                .foreground(rgb(t::SECONDARY).into())
-                .hover_foreground(rgb(t::PAPER).into())
-                .hover(rgb(t::DANGER_HOVER).into())
-                .active(rgb(t::DANGER_ACTIVE).into()),
+                .foreground(rgb(t::active().secondary).into())
+                .hover_foreground(rgb(t::active().paper).into())
+                .hover(rgb(t::active().danger_hover).into())
+                .active(rgb(t::active().danger_active).into()),
         )
     }
 }
@@ -273,12 +282,12 @@ pub(crate) fn button(id: impl Into<ElementId>, variant: Variant) -> Button {
     match variant {
         Variant::Default => base,
         Variant::Primary => base.primary().font_weight(FontWeight::SEMIBOLD),
-        Variant::Quiet => base.ghost().text_color(rgb(t::SECONDARY)),
+        Variant::Quiet => base.ghost().text_color(rgb(t::active().secondary)),
         Variant::QuietDanger(style) => base.custom(style),
         Variant::Danger => base
             .danger()
             .border_1()
-            .border_color(rgb(t::RECORD_RED).opacity(0.65)),
+            .border_color(rgb(t::active().record_red)),
     }
 }
 
@@ -325,8 +334,8 @@ pub(crate) fn control(id: impl Into<ElementId>, label: impl Into<SharedString>) 
         .border_1()
         .border_color(gpui::transparent_black())
         .font_weight(FontWeight::MEDIUM)
-        .focus_visible(|style| style.border_color(rgb(t::AMBER)))
-        .hover(|style| style.bg(rgb(t::HOVER)))
+        .focus_visible(|style| style.border_color(rgb(t::active().amber)))
+        .hover(|style| style.bg(rgb(t::active().hover)))
 }
 
 pub(crate) fn toolbar(title: impl IntoElement, actions: impl IntoElement) -> Div {
@@ -337,9 +346,9 @@ pub(crate) fn toolbar(title: impl IntoElement, actions: impl IntoElement) -> Div
         .items_center()
         .gap(px(t::SPACE_3))
         .px(px(t::CONTENT_INSET))
-        .bg(rgb(t::GROUND))
+        .bg(rgb(t::active().ground))
         .border_b_1()
-        .border_color(rgb(t::RULE))
+        .border_color(rgb(t::active().rule))
         .child(title)
         .child(
             div()
@@ -365,17 +374,18 @@ pub(crate) fn filter_chip(
         .items_center()
         .gap(px(t::SPACE_2))
         .rounded(px(t::CONTROL))
-        .border_color(rgb(t::CONTROL_EDGE))
-        .text_color(rgb(t::SECONDARY))
+        .border_color(rgb(t::active().control_edge))
+        .text_color(rgb(t::active().secondary))
         .aria_toggled(if selected {
             Toggled::True
         } else {
             Toggled::False
         })
         .when(selected, |chip| {
-            chip.border_color(rgb(t::AMBER).opacity(0.7))
-                .bg(rgb(t::AMBER).opacity(0.12))
-                .text_color(rgb(t::AMBER))
+            let palette = t::active();
+            chip.border_color(rgb(palette.amber).opacity(palette.active_chip_edge_opacity))
+                .bg(rgb(palette.amber).opacity(0.12))
+                .text_color(rgb(palette.amber))
         })
 }
 
@@ -408,7 +418,7 @@ pub(crate) fn section(title: impl Into<SharedString>) -> Stateful<Div> {
 pub(crate) fn meta(text: impl Into<SharedString>) -> Div {
     t::META
         .style(div())
-        .text_color(rgb(t::MUTED))
+        .text_color(rgb(t::active().muted))
         .child(text.into())
 }
 
@@ -425,9 +435,9 @@ pub(crate) fn callout(
     level: Severity,
 ) -> Stateful<Div> {
     let (glyph, edge, role) = match level {
-        Severity::Error => ("warning", t::RECORD_RED, Role::Alert),
-        Severity::Warning => ("warning", t::AMBER, Role::Alert),
-        Severity::Info => ("icons/info.svg", t::CONTROL_EDGE, Role::Status),
+        Severity::Error => ("warning", t::active().record_red, Role::Alert),
+        Severity::Warning => ("warning", t::active().amber, Role::Alert),
+        Severity::Info => ("icons/info.svg", t::active().control_edge, Role::Status),
     };
     t::BODY
         .style(div().id(id).role(role))
@@ -457,9 +467,13 @@ pub(crate) fn empty_state(
         .flex_shrink_0()
         .gap(px(t::SPACE_2))
         .p(px(t::SPACE_6))
-        .child(icon(glyph, 22., t::SECONDARY))
+        .child(icon(glyph, 22., t::active().secondary))
         .child(section(title))
-        .child(div().text_color(rgb(t::SECONDARY)).child(body.into()))
+        .child(
+            div()
+                .text_color(rgb(t::active().secondary))
+                .child(body.into()),
+        )
         .children(action)
 }
 
@@ -478,8 +492,8 @@ pub(crate) fn loading(glyph: &'static str, label: &'static str, rows: usize) -> 
                 .gap(px(t::SPACE_3))
                 .h(px(t::SKELETON_ROW))
                 .border_b_1()
-                .border_color(rgb(t::RULE))
-                .child(icon(glyph, 16., t::CONTROL_EDGE))
+                .border_color(rgb(t::active().rule))
+                .child(icon(glyph, 16., t::active().control_edge))
                 .child(
                     div()
                         .flex_1()
@@ -491,14 +505,14 @@ pub(crate) fn loading(glyph: &'static str, label: &'static str, rows: usize) -> 
                                 .w(px(176. - 16. * (index % 3) as f32))
                                 .h(px(10.))
                                 .rounded(px(t::MARK))
-                                .bg(rgb(t::HOVER)),
+                                .bg(rgb(t::active().hover)),
                         )
                         .child(
                             div()
                                 .w(px(112.))
                                 .h(px(6.))
                                 .rounded(px(t::MARK))
-                                .bg(rgb(t::SURFACE)),
+                                .bg(rgb(t::active().surface)),
                         ),
                 )
         }))
@@ -506,9 +520,9 @@ pub(crate) fn loading(glyph: &'static str, label: &'static str, rows: usize) -> 
 
 pub(crate) fn kbd(key: impl Into<SharedString>) -> Div {
     meta(key)
-        .bg(rgb(t::RAIL))
+        .bg(rgb(t::active().rail))
         .border_1()
-        .border_color(rgb(t::CONTROL_EDGE))
+        .border_color(rgb(t::active().control_edge))
         .rounded(px(t::MARK))
         .px(px(t::SPACE_1))
 }
@@ -541,10 +555,18 @@ pub(crate) fn checkbox(
         .when(has_content, |mark| mark.mt(px(2.)))
         .rounded(px(t::MARK))
         .border_1()
-        .border_color(rgb(if checked { t::AMBER } else { t::CONTROL_EDGE }))
-        .bg(rgb(if checked { t::AMBER } else { t::RAIL }))
+        .border_color(rgb(if checked {
+            t::active().amber
+        } else {
+            t::active().control_edge
+        }))
+        .bg(rgb(if checked {
+            t::active().amber_fill
+        } else {
+            t::active().rail
+        }))
         .when(checked, |mark| {
-            mark.child(icon("icons/check.svg", 12., t::ON_AMBER))
+            mark.child(icon("icons/check.svg", 12., t::active().on_amber))
         });
     div()
         .id(id)
@@ -575,8 +597,8 @@ pub(crate) fn checkbox(
                     .cursor_pointer()
                     .focus_visible(|style| {
                         style
-                            .border_color(rgb(t::AMBER))
-                            .bg(rgb(t::AMBER).opacity(0.12))
+                            .border_color(rgb(t::active().amber))
+                            .bg(rgb(t::active().amber).opacity(0.12))
                     })
                     .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
                     .on_click(click)

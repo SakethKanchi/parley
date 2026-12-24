@@ -1,5 +1,5 @@
 use gpui::{
-    Context, Div, FontWeight, Role, SharedString, Window, div, prelude::*, px, relative, rgb,
+    Context, Div, FontWeight, Pixels, Role, SharedString, div, prelude::*, px, relative, rgb,
 };
 use gpui_component::{Disableable, input::Input};
 use store::Todo;
@@ -20,8 +20,14 @@ const SUGGESTIONS: [&str; 3] = [
 ];
 
 impl Meeting {
-    pub(super) fn notes(&self, detail: &Detail, window: &Window, cx: &Context<Self>) -> Div {
-        let wide = window.viewport_size().width >= px(theme::WIDE);
+    pub(super) fn notes(
+        &self,
+        detail: &Detail,
+        width: Pixels,
+        side_by_side: bool,
+        cx: &Context<Self>,
+    ) -> Div {
+        let wide = width >= px(theme::NOTES_COLUMNS_MIN);
         let mut layout = div().flex().flex_col().gap(px(theme::SPACE_6));
         if !detail.timeline.lanes.is_empty() {
             layout = layout.child(
@@ -58,7 +64,7 @@ impl Meeting {
                     } else {
                         "No notes are available for this meeting."
                     },
-                    (!detail.lines.is_empty()).then(|| {
+                    (!side_by_side && !detail.lines.is_empty()).then(|| {
                         ui::button("read-transcript", ui::Variant::Default)
                             .label("Read the transcript")
                             .debug_selector(|| "read-transcript".into())
@@ -106,7 +112,7 @@ impl Meeting {
                                     let jump = point.jump.and_then(|(index, related)| {
                                         Some((index, related, detail.lines.get(index)?.time?))
                                     });
-                                    bullet(point.text.clone(), theme::SECONDARY).when_some(
+                                    bullet(point.text.clone(), theme::active().secondary).when_some(
                                         jump,
                                         |row, (index, related, time)| {
                                             let offset = offset(time);
@@ -130,7 +136,7 @@ impl Meeting {
                                                     .px(px(theme::SPACE_1))
                                                     .flex()
                                                     .items_center()
-                                                    .text_color(rgb(theme::AMBER))
+                                                    .text_color(rgb(theme::active().amber))
                                                     .underline()
                                                     .debug_selector(|| {
                                                         "topic-transcript-jump".into()
@@ -154,10 +160,14 @@ impl Meeting {
             );
         }
         if !notes.decisions.is_empty() {
-            reader = reader.child(lines("Decisions", &notes.decisions, theme::PAPER));
+            reader = reader.child(lines("Decisions", &notes.decisions, theme::active().paper));
         }
         if !notes.questions.is_empty() {
-            reader = reader.child(lines("Open questions", &notes.questions, theme::SECONDARY));
+            reader = reader.child(lines(
+                "Open questions",
+                &notes.questions,
+                theme::active().secondary,
+            ));
         }
         let rail = div()
             .flex()
@@ -204,7 +214,7 @@ impl Meeting {
                     .child(
                         theme::META
                             .style(div())
-                            .text_color(rgb(theme::MUTED))
+                            .text_color(rgb(theme::active().muted))
                             .child(format!("{open} open")),
                     ),
             )
@@ -235,14 +245,15 @@ impl Meeting {
                                 theme::BODY
                                     .style(div())
                                     .when(done, |task| {
-                                        task.line_through().text_color(rgb(theme::SECONDARY))
+                                        task.line_through()
+                                            .text_color(rgb(theme::active().secondary))
                                     })
                                     .child(todo.task.clone()),
                             )
                             .child(
                                 theme::META
                                     .style(div())
-                                    .text_color(rgb(theme::MUTED))
+                                    .text_color(rgb(theme::active().muted))
                                     .child(if pending {
                                         format!("{owner} · Saving…")
                                     } else {
@@ -263,7 +274,7 @@ impl Meeting {
                         .px(px(theme::SPACE_3))
                         .py(px(theme::SPACE_2))
                         .when(index > 0, |row| {
-                            row.border_t_1().border_color(rgb(theme::RULE))
+                            row.border_t_1().border_color(rgb(theme::active().rule))
                         })
                         .debug_selector(|| format!("meeting-todo-{id}"))
                     })),
@@ -280,7 +291,7 @@ impl Meeting {
                 .flex_col()
                 .gap(px(theme::SPACE_2))
                 .border_t_1()
-                .border_color(rgb(theme::RULE))
+                .border_color(rgb(theme::active().rule))
                 .pt(px(theme::SPACE_4))
                 .child(ui::section("Ask"))
                 .child(
@@ -293,7 +304,7 @@ impl Meeting {
                                 theme::BODY
                                     .style(Input::new(input))
                                     .py_0()
-                                    .bg(rgb(theme::RAIL))
+                                    .bg(rgb(theme::active().rail))
                                     .aria_label("Ask about this meeting")
                                     .disabled(self.ask.pending),
                             ),
@@ -358,7 +369,7 @@ fn bullet(text: SharedString, color: u32) -> Div {
                 .mt(px(10.))
                 .flex_shrink_0()
                 .rounded_full()
-                .bg(rgb(theme::CONTROL_EDGE)),
+                .bg(rgb(theme::active().control_edge)),
         )
         .child(
             theme::LEAD
@@ -400,7 +411,7 @@ fn timeline(timeline: &Timeline, wide: bool) -> Div {
                         .style(div())
                         .w(px(head_width))
                         .flex_shrink_0()
-                        .text_color(rgb(theme::MUTED))
+                        .text_color(rgb(theme::active().muted))
                         .child("Speaker"),
                 )
                 .child(
@@ -411,9 +422,9 @@ fn timeline(timeline: &Timeline, wide: bool) -> Div {
                         .flex()
                         .justify_between()
                         .border_b_1()
-                        .border_color(rgb(theme::RULE))
+                        .border_color(rgb(theme::active().rule))
                         .pb(px(theme::SPACE_1))
-                        .text_color(rgb(theme::MUTED))
+                        .text_color(rgb(theme::active().muted))
                         .children((0..=ticks).map(|tick| offset(timeline.span * tick / ticks))),
                 ),
         )
@@ -443,7 +454,7 @@ fn timeline(timeline: &Timeline, wide: bool) -> Div {
                             theme::META
                                 .style(div())
                                 .flex_shrink_0()
-                                .text_color(rgb(theme::MUTED))
+                                .text_color(rgb(theme::active().muted))
                                 .child(format!("{} · {}%", duration(lane.time), lane.share)),
                         ),
                 )
@@ -455,7 +466,7 @@ fn timeline(timeline: &Timeline, wide: bool) -> Div {
                         .h(px(18.))
                         .overflow_hidden()
                         .rounded(px(theme::MARK))
-                        .bg(rgb(theme::RAIL))
+                        .bg(rgb(theme::active().rail))
                         .children(lane.blocks.iter().map(|&(start, end)| {
                             let (left, width) = bar_extent(start, end, timeline.span);
                             div()

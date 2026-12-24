@@ -33,7 +33,9 @@ pub(super) fn save_actions() -> Div {
 }
 
 pub(super) fn secondary(text: impl Into<SharedString>) -> Div {
-    div().text_color(rgb(theme::SECONDARY)).child(text.into())
+    div()
+        .text_color(rgb(theme::active().secondary))
+        .child(text.into())
 }
 
 pub(super) fn field(
@@ -63,7 +65,7 @@ pub(super) fn row(label: impl IntoElement, control: impl IntoElement) -> Div {
         .justify_between()
         .gap(px(theme::SPACE_4))
         .border_b_1()
-        .border_color(rgb(theme::RULE))
+        .border_color(rgb(theme::active().rule))
         .py(px(theme::SPACE_3))
         .child(label)
         .child(control)
@@ -79,7 +81,7 @@ pub(super) fn input(
         .id(id)
         .aria_label(label)
         .disabled(busy)
-        .bg(rgb(theme::RAIL))
+        .bg(rgb(theme::active().rail))
 }
 
 #[derive(Clone)]
@@ -138,7 +140,7 @@ pub(super) fn choice_field(
             .id(id)
             .accessibility_label(label)
             .disabled(busy)
-            .bg(rgb(theme::RAIL)),
+            .bg(rgb(theme::active().rail)),
     )
 }
 

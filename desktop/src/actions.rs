@@ -250,7 +250,11 @@ impl Entry {
             .items_center()
             .gap(px(theme::SPACE_2))
             .w_full()
-            .child(icon(self.icon, theme::ACTION_ICON_SIZE, theme::SECONDARY))
+            .child(icon(
+                self.icon,
+                theme::ACTION_ICON_SIZE,
+                theme::active().secondary,
+            ))
             .child(div().flex_1().min_w_0().truncate().child(label.into()))
             .children(
                 self.keys

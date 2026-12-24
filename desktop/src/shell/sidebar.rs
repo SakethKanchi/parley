@@ -27,16 +27,12 @@ pub(super) fn render(
     window: &Window,
     cx: &Context<AppShell>,
 ) -> impl IntoElement {
-    let width = if window.viewport_size().width < px(theme::COMPACT) {
-        theme::COMPACT_RAIL_WIDTH
-    } else {
-        theme::RAIL_WIDTH
-    };
+    let width = super::split::rail_width(window.viewport_size().width);
     div()
         .id("workspace-rail")
         .role(Role::Navigation)
         .aria_label("Workspace")
-        .w(px(width))
+        .w(width)
         .h_full()
         .flex_shrink_0()
         .overflow_y_scroll()
@@ -48,9 +44,9 @@ pub(super) fn render(
         .when(cfg!(target_os = "macos"), |rail| {
             rail.pt(px(theme::TOOLBAR_HEIGHT))
         })
-        .bg(rgb(theme::RAIL))
+        .bg(rgb(theme::active().rail))
         .border_r_1()
-        .border_color(rgb(theme::RULE))
+        .border_color(rgb(theme::active().rule))
         .child(
             div()
                 .flex()
@@ -75,12 +71,16 @@ pub(super) fn render(
                         .flex()
                         .items_center()
                         .gap(px(theme::SPACE_2))
-                        .bg(rgb(theme::GROUND))
-                        .border_color(rgb(theme::CONTROL_EDGE))
+                        .bg(rgb(theme::active().ground))
+                        .border_color(rgb(theme::active().control_edge))
                         .rounded(px(theme::CONTROL))
-                        .child(icon(entry.icon, theme::ACTION_ICON_SIZE, theme::MUTED))
+                        .child(icon(
+                            entry.icon,
+                            theme::ACTION_ICON_SIZE,
+                            theme::active().muted,
+                        ))
                         .child(div().flex_1().min_w_0().truncate().child(
-                            if width == theme::RAIL_WIDTH {
+                            if width == px(theme::RAIL_WIDTH) {
                                 "Search transcripts"
                             } else {
                                 "Search"
@@ -106,7 +106,7 @@ pub(super) fn render(
                 .flex_col()
                 .gap(px(theme::SPACE_2))
                 .border_t_1()
-                .border_color(rgb(theme::RULE))
+                .border_color(rgb(theme::active().rule))
                 .pt(px(theme::SPACE_2))
                 .child(nav(shell, Screen::Settings, cx))
                 .child(
@@ -116,9 +116,9 @@ pub(super) fn render(
                         .items_center()
                         .gap(px(theme::SPACE_2))
                         .child(status_dot(if shell.rail.connected {
-                            theme::SECONDARY
+                            theme::active().secondary
                         } else {
-                            theme::CONTROL_EDGE
+                            theme::active().control_edge
                         }))
                         .child(ui::meta(if shell.rail.connected {
                             "Bot connected"
@@ -166,24 +166,24 @@ fn nav(shell: &AppShell, route: Screen, cx: &Context<AppShell>) -> impl IntoElem
         .items_center()
         .gap(px(theme::SPACE_2))
         .rounded(px(theme::CONTROL))
-        .text_color(rgb(theme::SECONDARY))
+        .text_color(rgb(theme::active().secondary))
         .aria_toggled(if current {
             Toggled::True
         } else {
             Toggled::False
         })
         .when(current, |row| {
-            row.bg(rgb(theme::SURFACE))
-                .border_color(rgb(theme::RULE))
-                .text_color(rgb(theme::PAPER))
+            row.bg(rgb(theme::active().surface))
+                .border_color(rgb(theme::active().rule))
+                .text_color(rgb(theme::active().paper))
         })
         .child(icon(
             entry.icon,
             theme::ACTION_ICON_SIZE,
             if current {
-                theme::AMBER
+                theme::active().amber
             } else {
-                theme::SECONDARY
+                theme::active().secondary
             },
         ))
         .child(div().min_w_0().flex_1().truncate().child(entry.label))
@@ -191,7 +191,7 @@ fn nav(shell: &AppShell, route: Screen, cx: &Context<AppShell>) -> impl IntoElem
             row.child(ui::meta(count.to_string()))
         })
         .when_some(elapsed, |row, elapsed| {
-            row.child(status_dot(theme::RECORD_RED))
+            row.child(status_dot(theme::active().record_red))
                 .child(ui::meta(elapsed))
         })
         .on_click(cx.listener(move |shell, _, window, cx| shell.navigate_to(route, window, cx)))
@@ -246,8 +246,8 @@ fn guild_switcher(shell: &AppShell, cx: &Context<AppShell>) -> impl IntoElement 
         ui::control("switch-guild", label.clone())
             .debug_selector(|| label.to_string())
             .aria_expanded(shell.guild_menu_open)
-            .bg(rgb(theme::SURFACE))
-            .border_color(rgb(theme::CONTROL_EDGE))
+            .bg(rgb(theme::active().surface))
+            .border_color(rgb(theme::active().control_edge))
             .on_click(cx.listener(|shell, _, _, cx| {
                 shell.guild_menu_open = !shell.guild_menu_open;
                 cx.notify();
@@ -263,7 +263,7 @@ fn guild_switcher(shell: &AppShell, cx: &Context<AppShell>) -> impl IntoElement 
                     .id("guild-options")
                     .role(Role::Group)
                     .aria_label("Discord servers")
-                    .border_color(rgb(theme::CONTROL_EDGE))
+                    .border_color(rgb(theme::active().control_edge))
                     .rounded(px(theme::CONTROL))
                     .flex()
                     .flex_col()
@@ -286,9 +286,9 @@ fn guild_switcher(shell: &AppShell, cx: &Context<AppShell>) -> impl IntoElement 
                             .px(px(theme::SPACE_2))
                             .rounded(px(theme::MARK))
                             .text_color(rgb(if guild.id == current.id {
-                                theme::PAPER
+                                theme::active().paper
                             } else {
-                                theme::SECONDARY
+                                theme::active().secondary
                             }))
                             .child(div().truncate().child(guild.name.clone()))
                             .on_click(cx.listener(move |shell, _, _, cx| {
@@ -331,11 +331,15 @@ fn guild_face<E: Styled + ParentElement + FluentBuilder>(
                 .justify_center()
                 .rounded(px(theme::MARK))
                 .bg(rgb(if interactive {
-                    theme::AMBER
+                    theme::active().amber_fill
                 } else {
-                    theme::SECONDARY
+                    theme::active().secondary
                 }))
-                .text_color(rgb(theme::ON_AMBER))
+                .text_color(rgb(if interactive {
+                    theme::active().on_amber
+                } else {
+                    theme::active().on_badge
+                }))
                 .child(initial),
         )
         .child(
@@ -347,6 +351,6 @@ fn guild_face<E: Styled + ParentElement + FluentBuilder>(
                 .child(guild.name.clone()),
         )
         .when(interactive, |element| {
-            element.child(icon("switch", 16., theme::SECONDARY))
+            element.child(icon("switch", 16., theme::active().secondary))
         })
 }

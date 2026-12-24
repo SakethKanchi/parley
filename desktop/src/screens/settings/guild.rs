@@ -358,7 +358,7 @@ impl Settings {
                 Some(Ok(commands)) => stack().children(commands.iter().map(|command| {
                     stack()
                         .border_t_1()
-                        .border_color(rgb(theme::RULE))
+                        .border_color(rgb(theme::active().rule))
                         .py(px(theme::SPACE_2))
                         .child(ui::section(format!("/{}", command.spec.name)))
                         .child(secondary(command.spec.description.clone()))

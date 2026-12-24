@@ -29,10 +29,14 @@ impl ActionItems {
             .flex_wrap()
             .gap_x(px(theme::SPACE_2))
             .gap_y(px(theme::SPACE_1))
-            .text_color(rgb(theme::SECONDARY))
+            .text_color(rgb(theme::active().secondary))
             .min_w_0()
             .when(item.assignees.is_empty(), |group| {
-                group.child(div().text_color(rgb(theme::MUTED)).child("Unassigned"))
+                group.child(
+                    div()
+                        .text_color(rgb(theme::active().muted))
+                        .child("Unassigned"),
+                )
             })
             .children(item.assignees.iter().map(assignee));
         let task = div()
@@ -44,7 +48,7 @@ impl ActionItems {
                 FontWeight::MEDIUM
             })
             .when(done, |task| {
-                task.line_through().text_color(rgb(theme::MUTED))
+                task.line_through().text_color(rgb(theme::active().muted))
             })
             .child(item.task.clone());
         let source = self.source(item, wide, cx);
@@ -154,9 +158,9 @@ impl ActionItems {
             .flex_col()
             .gap(px(theme::SPACE_2))
             .when(!first, |row| {
-                row.border_t_1().border_color(rgb(theme::RULE))
+                row.border_t_1().border_color(rgb(theme::active().rule))
             })
-            .when(selected, |row| row.bg(rgb(theme::HOVER)))
+            .when(selected, |row| row.bg(rgb(theme::active().selected)))
             .child(self.reveal.track(id, div().child(line)))
             .when(editors, |row| {
                 row.child(
@@ -190,7 +194,7 @@ impl ActionItems {
         let wrapper = theme::META
             .style(div())
             .min_w_0()
-            .text_color(rgb(theme::MUTED))
+            .text_color(rgb(theme::active().muted))
             .when(wide, |source| {
                 source.w(px(theme::ACTION_SOURCE_WIDTH)).flex_shrink_0()
             });
@@ -206,7 +210,7 @@ impl ActionItems {
                 .items_center()
                 .gap(px(theme::SPACE_1))
                 .rounded(px(theme::CONTROL))
-                .child(icon("meetings", 14., theme::MUTED))
+                .child(icon("meetings", 14., theme::active().muted))
                 .child(div().truncate().child(title.to_owned()))
                 .when(!date.is_empty(), |source| {
                     source.child(div().flex_shrink_0().child(format!("· {date}")))
@@ -238,7 +242,7 @@ impl ActionItems {
                             theme::BODY
                                 .style(Input::new(input))
                                 .py_0()
-                                .bg(rgb(theme::RAIL))
+                                .bg(rgb(theme::active().rail))
                                 .aria_label("Action item text")
                                 .disabled(self.pending),
                         ),
@@ -260,7 +264,7 @@ impl ActionItems {
                 .child(
                     theme::META
                         .style(div())
-                        .text_color(rgb(theme::MUTED))
+                        .text_color(rgb(theme::active().muted))
                         .child(if options.is_empty() {
                             "Nobody has attended a meeting yet."
                         } else {

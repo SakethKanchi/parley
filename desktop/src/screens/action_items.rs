@@ -544,7 +544,7 @@ impl ActionItems {
                     .child(
                         theme::META
                             .style(div())
-                            .text_color(rgb(theme::MUTED))
+                            .text_color(rgb(theme::active().muted))
                             .child(format!(
                                 "{} selected · Cancel to change filters.",
                                 selected.len()

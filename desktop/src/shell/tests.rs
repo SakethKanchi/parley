@@ -49,6 +49,163 @@ fn redraw(visual: &mut VisualTestContext) {
 }
 
 #[gpui::test]
+async fn responsive_workspace_keeps_selection_and_restores_the_active_tab(cx: &mut TestAppContext) {
+    let store = Arc::new(Store::open(":memory:").unwrap());
+    let older = save_meeting(&store, "guild", "Roadmap review", "2026-12-16");
+    let newest = save_meeting(&store, "guild", "Playtest notes", "2026-12-17");
+    let (window, shell) = open_workspace(store, Screen::Meetings, cx).await;
+    let mut visual = VisualTestContext::from_window(window.into(), cx);
+    let resize = |visual: &mut VisualTestContext, width| {
+        visual.simulate_resize(gpui::size(px(width), px(900.)));
+        redraw(visual);
+    };
+    resize(&mut visual, 1440.);
+    assert!(visual.debug_bounds("meetings-view").is_some());
+    assert!(visual.debug_bounds("no-meeting-open").is_some());
+
+    visual.simulate_keystrokes("down enter");
+    redraw(&mut visual);
+    assert_eq!(
+        shell.read_with(&visual, |shell, _| shell.route),
+        Screen::Meeting(newest)
+    );
+    assert!(visual.debug_bounds("meetings-view").is_some());
+    assert!(visual.debug_bounds("no-meeting-open").is_none());
+    assert!(visual.debug_bounds("meeting-notes-content").is_some());
+    assert!(visual.debug_bounds("meeting-transcript-content").is_some());
+    visual.simulate_keystrokes("j enter");
+    redraw(&mut visual);
+    assert_eq!(
+        shell.read_with(&visual, |shell, _| shell.route),
+        Screen::Meeting(older)
+    );
+
+    resize(&mut visual, 1000.);
+    assert!(visual.debug_bounds("meetings-view").is_none());
+    assert!(visual.debug_bounds("meeting-notes-tab").is_some());
+    let transcript = visual.debug_bounds("meeting-transcript-tab").unwrap();
+    visual.simulate_click(transcript.center(), Default::default());
+    redraw(&mut visual);
+    assert!(visual.debug_bounds("meeting-notes-content").is_none());
+    assert!(visual.debug_bounds("meeting-transcript-content").is_some());
+
+    resize(&mut visual, 1440.);
+    assert!(visual.debug_bounds("meetings-view").is_some());
+    assert!(visual.debug_bounds("meeting-notes-content").is_some());
+    resize(&mut visual, 1000.);
+    assert_eq!(
+        shell.read_with(&visual, |shell, _| shell.route),
+        Screen::Meeting(older)
+    );
+    assert!(visual.debug_bounds("meeting-notes-content").is_none());
+    assert!(visual.debug_bounds("meeting-transcript-content").is_some());
+
+    resize(&mut visual, 1440.);
+    visual.simulate_keystrokes("escape");
+    redraw(&mut visual);
+    assert_eq!(
+        shell.read_with(&visual, |shell, _| shell.route),
+        Screen::Meetings
+    );
+    assert!(visual.debug_bounds("meetings-view").is_some());
+    assert!(visual.debug_bounds("no-meeting-open").is_some());
+    assert!(visual.debug_bounds("meeting-transcript-content").is_none());
+}
+
+#[gpui::test]
+async fn theme_choice_applies_immediately_and_is_saved(cx: &mut TestAppContext) {
+    use gpui_component::{Theme, ThemeMode};
+    use theme::ThemeChoice;
+    let store = Arc::new(Store::open(":memory:").unwrap());
+    let (window, shell) = open_workspace(store, Screen::Settings, cx).await;
+    let mut visual = VisualTestContext::from_window(window.into(), cx);
+    let data_dir = shell.read_with(&visual, |shell, _| shell.data.state.data_dir.clone());
+    visual.update(|_, cx| {
+        assert!(shell.update(cx, |shell, cx| shell.select_settings_section("app", cx)));
+        assert_eq!(UiPreferences::get(cx).theme, ThemeChoice::System);
+        AppShell::sync_appearance(WindowAppearance::Dark, cx);
+        assert_eq!(Theme::global(cx).mode, ThemeMode::Dark);
+    });
+    redraw(&mut visual);
+    let light = visual.debug_bounds("appearance-light").unwrap();
+    visual.simulate_click(light.center(), Default::default());
+    visual.read(|cx| {
+        assert_eq!(UiPreferences::get(cx).theme, ThemeChoice::Light);
+        assert_eq!(Theme::global(cx).mode, ThemeMode::Light);
+        assert_eq!(
+            Theme::global(cx).background,
+            rgb(theme::active().ground).into()
+        );
+    });
+    let saved =
+        await_preferences(data_dir.clone(), |prefs| prefs.theme == ThemeChoice::Light).await;
+    assert_eq!(saved.theme, ThemeChoice::Light);
+
+    redraw(&mut visual);
+    let dark = visual.debug_bounds("appearance-dark").unwrap();
+    visual.simulate_click(dark.center(), Default::default());
+    visual.update(|_, cx| {
+        AppShell::sync_appearance(WindowAppearance::Light, cx);
+        assert_eq!(Theme::global(cx).mode, ThemeMode::Dark);
+    });
+    await_preferences(data_dir, |prefs| prefs.theme == ThemeChoice::Dark).await;
+}
+
+#[gpui::test]
+async fn dragging_the_meeting_divider_saves_the_rendered_width(cx: &mut TestAppContext) {
+    let (window, shell) = open_workspace(
+        Arc::new(Store::open(":memory:").unwrap()),
+        Screen::Meetings,
+        cx,
+    )
+    .await;
+    let mut visual = VisualTestContext::from_window(window.into(), cx);
+    visual.simulate_resize(gpui::size(px(1440.), px(900.)));
+    redraw(&mut visual);
+    let initial = visual.debug_bounds("Resize meeting list").unwrap().center();
+    let mut moved = initial;
+    moved.x += px(52.);
+    visual.simulate_mouse_down(initial, gpui::MouseButton::Left, Default::default());
+    visual.simulate_event(gpui::MouseMoveEvent {
+        position: moved,
+        modifiers: Default::default(),
+        pressed_button: Some(gpui::MouseButton::Left),
+    });
+    visual.simulate_mouse_up(moved, gpui::MouseButton::Left, Default::default());
+    redraw(&mut visual);
+    let actual = visual.debug_bounds("Resize meeting list").unwrap().center();
+    assert!((actual.x - moved.x).abs() <= px(2.));
+    let data_dir = shell.read_with(&visual, |shell, _| shell.data.state.data_dir.clone());
+    let saved = await_preferences(data_dir, |prefs| {
+        prefs.meetings_width > theme::MEETINGS_PANE_DEFAULT
+    })
+    .await;
+    assert!((px(saved.meetings_width) - (actual.x - px(theme::RAIL_WIDTH))).abs() <= px(2.));
+}
+
+async fn await_preferences(
+    data_dir: PathBuf,
+    matches: impl Fn(Preferences) -> bool + Send + 'static,
+) -> Preferences {
+    TOKIO
+        .spawn(async move {
+            tokio::time::timeout(Duration::from_secs(2), async move {
+                loop {
+                    let prefs = Preferences::read(&data_dir);
+                    if matches(prefs) {
+                        break prefs;
+                    }
+                    tokio::time::sleep(Duration::from_millis(10)).await;
+                }
+            })
+            .await
+            .expect("desktop preferences were not saved")
+        })
+        .await
+        .unwrap()
+}
+
+#[gpui::test]
 async fn palette_opens_a_partial_title_from_the_selected_guild(cx: &mut TestAppContext) {
     let store = Arc::new(Store::open(":memory:").unwrap());
     store.upsert_guild("guild", None).unwrap();
@@ -271,6 +428,7 @@ fn save_meeting(store: &Store, guild: &str, title: &str, date: &str) -> i64 {
 }
 
 async fn open_meetings(store: Arc<Store>, cx: &mut TestAppContext) -> WindowHandle<AppShell> {
+    cx.executor().allow_parking();
     cx.update(crate::theme::install_components);
     let window = cx
         .update(|cx| {

@@ -213,7 +213,7 @@ fn nonblank(value: Option<&str>) -> Option<&str> {
 }
 
 pub(crate) fn person_color(name: &str) -> u32 {
-    theme::PENCIL[person_index(name)]
+    theme::active().pencil[person_index(name)]
 }
 
 #[cfg(test)]

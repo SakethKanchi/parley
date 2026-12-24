@@ -289,11 +289,11 @@ impl Meeting {
                     let selected = selected.clone();
                     let id = link.id;
                     Checkbox::new(("merge-meeting-source", id as u64))
-                        .w_full().py(px(theme::SPACE_2)).border_b_1().border_color(rgb(theme::RULE))
+                        .w_full().py(px(theme::SPACE_2)).border_b_1().border_color(rgb(theme::active().rule))
                         .accessibility_label(link.title.clone()).checked(checked.contains(&id))
                         .debug_selector(|| format!("merge-source-{id}"))
                         .child(div().min_w_0().flex().flex_col().child(link.title.clone())
-                            .when(link.date != link.title, |row| row.child(theme::META.style(div()).text_color(rgb(theme::MUTED)).child(link.date.clone()))))
+                            .when(link.date != link.title, |row| row.child(theme::META.style(div()).text_color(rgb(theme::active().muted)).child(link.date.clone()))))
                         .on_change(move |checked, window, _| {
                             if *checked { selected.borrow_mut().insert(id); } else { selected.borrow_mut().remove(&id); }
                             window.refresh();

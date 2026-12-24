@@ -118,7 +118,7 @@ impl FirstRun {
                 .child(ui::button("setup-connect", ui::Variant::Primary).label("Connect to Discord").disabled(self.busy)
                     .on_click(cx.listener(FirstRun::save_click)))
                 .when(self.busy, |row| row.child(div().id("setup-connecting").role(Role::Status)
-                    .text_color(rgb(theme::SECONDARY)).child("Connecting to Discord…")))
+                    .text_color(rgb(theme::active().secondary)).child("Connecting to Discord…")))
                 .when(self.token_set && discord_invite_url(&self.client_id).is_some(), |row| row
                     .child(ui::button("setup-back-to-invite", ui::Variant::Default).label("Back to invite").disabled(self.busy)
                         .on_click(cx.listener(|setup, _, _, cx| setup.show(Step::Invite, cx))))))
@@ -170,7 +170,7 @@ impl FirstRun {
                             .child(theme::TITLE.style(div()).child("Connected servers"))
                             .children(guilds.into_iter().map(|guild| {
                                 div().id(SharedString::from(format!("setup-guild-{}", guild.id))).role(Role::ListItem)
-                                    .text_color(rgb(theme::SECONDARY))
+                                    .text_color(rgb(theme::active().secondary))
                                     .child(if guild.name.is_empty() { guild.id } else { guild.name })
                             })),
                     )
@@ -191,7 +191,7 @@ fn column() -> Div {
 }
 
 fn copy(text: &'static str) -> Div {
-    div().text_color(rgb(theme::SECONDARY)).child(text)
+    div().text_color(rgb(theme::active().secondary)).child(text)
 }
 
 fn actions() -> Div {
@@ -208,7 +208,7 @@ fn field(label: &'static str, input: Input) -> Div {
         .flex_col()
         .gap(px(theme::SPACE_1))
         .child(label)
-        .child(input.bg(rgb(theme::RAIL)))
+        .child(input.bg(rgb(theme::active().rail)))
 }
 
 fn step(
@@ -260,7 +260,7 @@ fn step(
             theme::SPACE_3
         }))
         .when(number > 1, |row| {
-            row.border_t_1().border_color(rgb(theme::RULE))
+            row.border_t_1().border_color(rgb(theme::active().rule))
         })
         .child(
             theme::META
@@ -273,15 +273,19 @@ fn step(
                 .rounded_full()
                 .border_1()
                 .border_color(rgb(if current {
-                    theme::AMBER
+                    theme::active().amber
                 } else {
-                    theme::CONTROL_EDGE
+                    theme::active().control_edge
                 }))
-                .bg(rgb(if current { theme::AMBER } else { theme::RAIL }))
-                .text_color(rgb(if current {
-                    theme::ON_AMBER
+                .bg(rgb(if current {
+                    theme::active().amber_fill
                 } else {
-                    theme::SECONDARY
+                    theme::active().rail
+                }))
+                .text_color(rgb(if current {
+                    theme::active().on_amber
+                } else {
+                    theme::active().secondary
                 }))
                 .child(number.to_string()),
         )

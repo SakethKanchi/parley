@@ -127,7 +127,7 @@ impl Section {
             }
             Self::MemberDashboard => "Give server members a web dashboard for meeting notes.",
             Self::Commands => "Review this server’s custom slash commands.",
-            Self::App => "Choose how Parley starts on this computer.",
+            Self::App => "Choose Parley’s appearance and how it starts.",
         }
     }
 
@@ -405,7 +405,7 @@ impl Render for Settings {
                     .child(
                         theme::COLUMN_HEAD
                             .style(div())
-                            .text_color(rgb(theme::MUTED))
+                            .text_color(rgb(theme::active().muted))
                             .px(px(theme::SPACE_2))
                             .child(label),
                     )
@@ -423,17 +423,23 @@ impl Render for Settings {
                             .px(px(theme::SPACE_2))
                             .rounded(px(theme::CONTROL))
                             .text_color(rgb(if current {
-                                theme::PAPER
+                                theme::active().paper
                             } else {
-                                theme::SECONDARY
+                                theme::active().secondary
                             }))
                             .when(current, |entry| {
-                                entry.bg(rgb(theme::SURFACE)).border_color(rgb(theme::RULE))
+                                entry
+                                    .bg(rgb(theme::active().surface))
+                                    .border_color(rgb(theme::active().rule))
                             })
                             .child(icon(
                                 item.glyph(),
                                 16.,
-                                if current { theme::AMBER } else { theme::MUTED },
+                                if current {
+                                    theme::active().amber
+                                } else {
+                                    theme::active().muted
+                                },
                             ))
                             .child(item.label())
                             .on_click(cx.listener(move |view, _, _, cx| view.show(item, cx)))
@@ -466,7 +472,7 @@ impl Render for Settings {
                             .child(
                                 div()
                                     .border_b_1()
-                                    .border_color(rgb(theme::RULE))
+                                    .border_color(rgb(theme::active().rule))
                                     .pb(px(theme::SPACE_3))
                                     .child(ui::section(section.label()))
                                     .child(forms::secondary(section.description())),

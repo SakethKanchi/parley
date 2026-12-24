@@ -234,9 +234,9 @@ impl Live {
                                     .px(px(theme::SPACE_2))
                                     .py(px(2.))
                                     .border_1()
-                                    .border_color(rgb(theme::RECORD_RED).opacity(0.5))
+                                    .border_color(rgb(theme::active().record_red).opacity(0.5))
                                     .rounded(px(theme::MARK))
-                                    .child(dot(theme::RECORD_RED, 8.))
+                                    .child(dot(theme::active().record_red, 8.))
                                     .child("Rec"),
                             )
                             .child(
@@ -280,7 +280,7 @@ impl Live {
                             .child(
                                 theme::CAPTION
                                     .style(div())
-                                    .text_color(rgb(theme::MUTED))
+                                    .text_color(rgb(theme::active().muted))
                                     .child("Parley posts the notes in Discord when they're ready."),
                             ),
                     ),
@@ -333,24 +333,26 @@ impl Live {
                                                     .items_center()
                                                     .gap(px(theme::SPACE_2))
                                                     .text_color(rgb(if active {
-                                                        theme::AMBER
+                                                        theme::active().amber
                                                     } else {
-                                                        theme::MUTED
+                                                        theme::active().muted
                                                     }))
                                                     .when(index != 0, |step| {
                                                         step.child(
                                                             div()
                                                                 .w(px(theme::SPACE_4))
                                                                 .h(px(1.))
-                                                                .bg(rgb(theme::CONTROL_EDGE)),
+                                                                .bg(rgb(
+                                                                    theme::active().control_edge
+                                                                )),
                                                         )
                                                     })
                                                     .when(active || complete, |step| {
                                                         step.child(dot(
                                                             if active {
-                                                                theme::AMBER
+                                                                theme::active().amber
                                                             } else {
-                                                                theme::SECONDARY
+                                                                theme::active().secondary
                                                             },
                                                             7.,
                                                         ))
@@ -439,7 +441,7 @@ impl Render for Live {
                 screen.child(
                     theme::META
                         .style(div().id("live-summary").role(Role::Status))
-                        .text_color(rgb(theme::MUTED))
+                        .text_color(rgb(theme::active().muted))
                         .child(summary),
                 )
             })
@@ -505,7 +507,7 @@ fn channel(session: &Session, metadata: String) -> Div {
         .child(
             theme::META
                 .style(div())
-                .text_color(rgb(theme::MUTED))
+                .text_color(rgb(theme::active().muted))
                 .child(metadata),
         )
 }
@@ -517,13 +519,13 @@ fn people(session: &Session) -> Div {
     let count = session.people.len();
     div()
         .border_t_1()
-        .border_color(rgb(theme::RULE))
+        .border_color(rgb(theme::active().rule))
         .px(px(theme::SPACE_4))
         .py(px(theme::SPACE_3))
         .child(
             theme::COLUMN_HEAD
                 .style(div())
-                .text_color(rgb(theme::SECONDARY))
+                .text_color(rgb(theme::active().secondary))
                 .child(if session.recording {
                     format!(
                         "{count} track{}, one per person in the call",
@@ -557,7 +559,7 @@ fn people(session: &Session) -> Div {
                                 .style(div())
                                 .w(px(theme::SPACE_4))
                                 .text_right()
-                                .text_color(rgb(theme::MUTED))
+                                .text_color(rgb(theme::active().muted))
                                 .child((index + 1).to_string()),
                         )
                         .child(avatar(name, 24.))

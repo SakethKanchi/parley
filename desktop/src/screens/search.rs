@@ -174,7 +174,7 @@ impl Search {
                         theme::META
                             .style(div().id("search-count").role(Role::Status))
                             .text_right()
-                            .text_color(rgb(theme::MUTED))
+                            .text_color(rgb(theme::active().muted))
                             .child(status),
                     )
                     .children(groups.iter().map(|group| {
@@ -234,8 +234,8 @@ impl Render for Search {
                         .py_0()
                         .role(Role::SearchInput)
                         .aria_label("Search this server’s transcripts")
-                        .prefix(icon("search", 16., theme::MUTED))
-                        .bg(rgb(theme::RAIL)),
+                        .prefix(icon("search", 16., theme::active().muted))
+                        .bg(rgb(theme::active().rail)),
                 ),
             )
             .child(

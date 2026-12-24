@@ -126,7 +126,7 @@ pub(super) fn render(
                 .child(
                     theme::META
                         .style(div())
-                        .text_color(rgb(theme::MUTED))
+                        .text_color(rgb(theme::active().muted))
                         .child(group.metadata.clone()),
                 ),
         )
@@ -164,14 +164,14 @@ fn result_row(
         |time| format!("Open {}, {} at {time}", group.title, line.speaker),
     );
     let highlight = HighlightStyle {
-        color: Some(rgb(theme::PAPER).into()),
-        background_color: Some(rgb(theme::AMBER).opacity(0.25).into()),
+        color: Some(rgb(theme::active().paper).into()),
+        background_color: Some(rgb(theme::active().search_highlight).into()),
         ..Default::default()
     };
     let line_id = line.id;
     let text = line.text.clone();
     let view = cx.weak_entity();
-    let row = ui::control(("search-result", line_id as u64), label)
+    let row = ui::row_control(("search-result", line_id as u64), label)
         .debug_selector(|| "search-result".to_owned())
         .role(Role::Link)
         .aria_description(line.text.clone())
@@ -185,7 +185,7 @@ fn result_row(
                 .w(px(theme::TIMECODE_WIDTH))
                 .text_right()
                 .flex_shrink_0()
-                .text_color(rgb(theme::MUTED))
+                .text_color(rgb(theme::active().muted))
                 .children(line.timestamp.clone()),
         )
         .child(
@@ -204,7 +204,7 @@ fn result_row(
                 .child(
                     theme::LEAD
                         .style(div())
-                        .text_color(rgb(theme::SECONDARY))
+                        .text_color(rgb(theme::active().secondary))
                         .child(StyledText::new(line.text.clone()).with_highlights(
                             line.matches.iter().cloned().map(|range| (range, highlight)),
                         )),
@@ -215,7 +215,7 @@ fn result_row(
         .id(("search-item", line_id as u64))
         .role(Role::ListItem)
         .border_t_1()
-        .border_color(rgb(theme::RULE))
+        .border_color(rgb(theme::active().rule))
         .child(ui::row_actions(
             row,
             (line_id, line.text.clone()),

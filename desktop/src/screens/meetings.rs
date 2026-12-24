@@ -8,9 +8,12 @@ use gpui::{
 use gpui_component::{notification::Notification, scroll::ScrollableElement};
 use web_api::ops::{self, DayGroup};
 
-use crate::{AppData, actions::Id, meeting_rows::MeetingHistory, theme, ui};
+use crate::{AppData, actions::Id, meeting_rows::MeetingHistory, shell::split, theme, ui};
 
-use super::{Navigate, Screen, meeting::Meeting};
+use super::{
+    Navigate, Screen,
+    meeting::{Meeting, MeetingChange},
+};
 
 pub struct Meetings {
     data: AppData,
@@ -24,6 +27,7 @@ pub struct Meetings {
     loaded: bool,
     failed: bool,
     selected: Option<i64>,
+    open: Option<i64>,
 }
 
 enum Entry {
@@ -49,9 +53,24 @@ impl Meetings {
             loaded: false,
             failed: false,
             selected: None,
+            open: None,
         };
         screen.refresh(cx);
         screen
+    }
+
+    pub(crate) fn set_open(&mut self, route: Screen, cx: &mut Context<Self>) {
+        let open = match route {
+            Screen::Meeting(id) => Some(id),
+            _ => None,
+        };
+        if self.open != open {
+            self.open = open;
+            if open.is_some() {
+                self.selected = open;
+            }
+            cx.notify();
+        }
     }
 
     pub fn refresh(&mut self, cx: &mut Context<Self>) {
@@ -116,7 +135,7 @@ impl Meetings {
                 );
         }
         self.list
-            .reset_with_uniform_height(self.entries.len(), px(64.));
+            .reset_with_uniform_height(self.entries.len(), px(theme::MEETING_ROW_HEIGHT));
         if preserve_scroll && top.item_ix < self.entries.len() {
             self.list.scroll_to(top);
         }
@@ -195,7 +214,10 @@ impl Meetings {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self
+        if matches!(action, Id::Open | Id::OpenMeeting) {
+            self.selected = Some(id);
+            cx.emit(Navigate(Screen::Meeting(id)));
+        } else if self
             .row_work
             .as_ref()
             .and_then(WeakEntity::upgrade)
@@ -206,9 +228,6 @@ impl Meetings {
                 Notification::warning("Finish the current action first."),
                 cx,
             );
-        } else if matches!(action, Id::Open | Id::OpenMeeting) {
-            self.selected = Some(id);
-            cx.emit(Navigate(Screen::Meeting(id)));
         } else {
             let list = cx.weak_entity();
             self.row_work = Some(Meeting::open_row_action(
@@ -217,13 +236,14 @@ impl Meetings {
                 action,
                 window,
                 cx,
-                move |deleted, cx| {
+                move |change, cx| {
                     let _ = list.update(cx, |list, cx| {
                         list.load = None;
-                        if let Some(id) = deleted {
+                        if let MeetingChange::Deleted(id) = change {
                             list.remove_row(id);
                             cx.notify();
                         }
+                        cx.emit(change);
                         list.refresh(cx);
                     });
                 },
@@ -304,16 +324,15 @@ impl Meetings {
             Entry::Row { index, first, last } => {
                 let record = &self.history.rows[index];
                 let id = record.id;
-                let row = row::render(
-                    record,
-                    first,
-                    last,
-                    window.viewport_size().width >= px(theme::WIDE),
-                )
-                .debug_selector(|| record.title.to_string())
-                .on_click(cx.listener(move |view, _, window, cx| {
-                    view.perform_row_action(id, Id::OpenMeeting, window, cx);
-                }));
+                let viewport = window.viewport_size().width;
+                let split = split::meetings_visible(viewport);
+                let wide = !split && viewport >= px(theme::WIDE);
+                let open = self.open == Some(id);
+                let row = row::render(record, first, last, wide, split, open)
+                    .debug_selector(|| record.title.to_string())
+                    .on_click(cx.listener(move |view, _, window, cx| {
+                        view.perform_row_action(id, Id::OpenMeeting, window, cx);
+                    }));
                 let mut actions = vec![
                     ui::RowAction::new(Id::OpenMeeting),
                     ui::RowAction::new(Id::Export),
@@ -329,9 +348,7 @@ impl Meetings {
                     self.selected == Some(id),
                     actions,
                     &self.selection_focus,
-                    ui::StripPlacement::Meeting {
-                        wide: window.viewport_size().width >= px(theme::WIDE),
-                    },
+                    ui::StripPlacement::Meeting { wide, split, open },
                     move |action, window, cx| {
                         let _ = view.update(cx, |view, cx| {
                             view.perform_row_action(id, action, window, cx)
@@ -345,11 +362,16 @@ impl Meetings {
 }
 
 impl EventEmitter<Navigate> for Meetings {}
+impl EventEmitter<MeetingChange> for Meetings {}
 
 impl Render for Meetings {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let inset = theme::CONTENT_INSET;
-        div().id("meetings-view").track_focus(&self.selection_focus).flex().flex_col().size_full().min_h_0()
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let inset = if split::meetings_visible(window.viewport_size().width) {
+            theme::SPACE_3
+        } else {
+            theme::CONTENT_INSET
+        };
+        div().id("meetings-view").debug_selector(|| "meetings-view".into()).track_focus(&self.selection_focus).flex().flex_col().size_full().min_h_0()
             .when(self.data.guild_id.is_some(), |screen| screen.child(
                 div().id("channel-filters").role(Role::Group).aria_label("Channel filter")
                     .mx(px(inset)).my(px(theme::SPACE_4)).flex().flex_wrap().gap(px(theme::SPACE_2))

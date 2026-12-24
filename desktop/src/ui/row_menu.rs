@@ -99,7 +99,7 @@ impl RenderOnce for RowMenu {
                                     .id("flat-row-menu")
                                     .overflow_hidden()
                                     .border_1()
-                                    .border_color(rgb(t::CONTROL_EDGE))
+                                    .border_color(rgb(t::active().control_edge))
                                     .rounded(px(t::CONTROL))
                                     .child(menu.view.clone()),
                             ),

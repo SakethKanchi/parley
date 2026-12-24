@@ -1,12 +1,40 @@
-use gpui::{Context, Div, div, prelude::*};
+use gpui::{Context, Div, Role, div, prelude::*};
 use gpui_component::{Disableable, switch::Switch};
 
 use crate::{
     background::{autostart, launch_path},
+    shell::preferences::UiPreferences,
+    theme::{self, ThemeChoice},
     ui,
 };
 
 use super::{Section, Settings, forms::*};
+
+fn appearance(cx: &Context<Settings>) -> Div {
+    let current = UiPreferences::get(cx).theme;
+    row(
+        stack()
+            .min_w_0()
+            .flex_1()
+            .child("Appearance")
+            .child(ui::meta("System follows this computer’s appearance.")),
+        actions()
+            .id("appearance-options")
+            .role(Role::Group)
+            .aria_label("Appearance")
+            .children(ThemeChoice::ALL.map(|choice| {
+                let id = format!("appearance-{}", choice.slug());
+                ui::filter_chip(id.clone(), choice.label(), current == choice)
+                    .debug_selector(move || id.clone())
+                    .child(choice.label())
+                    .on_click(cx.listener(move |_, _, window, cx| {
+                        UiPreferences::update(cx, |prefs| prefs.theme = choice);
+                        theme::set_choice(choice, window, cx);
+                        cx.notify();
+                    }))
+            })),
+    )
+}
 
 impl Settings {
     pub(super) fn load_autostart(&mut self, cx: &mut Context<Self>) {
@@ -31,7 +59,7 @@ impl Settings {
 
     pub(super) fn app_view(&self, cx: &mut Context<Self>) -> Div {
         let available = self.autostart.is_some();
-        row(
+        group().child(appearance(cx)).child(row(
             stack()
                 .flex_1()
                 .child("Start Parley when I log in")
@@ -50,7 +78,7 @@ impl Settings {
                         cx.listener(|view, enabled, _, cx| view.save_autostart(*enabled, cx)),
                     ),
             ),
-        )
+        ))
     }
 
     fn save_autostart(&mut self, enabled: bool, cx: &mut Context<Self>) {

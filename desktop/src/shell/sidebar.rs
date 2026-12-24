@@ -2,17 +2,24 @@ use gpui::{
     Context, FontWeight, IntoElement, Role, SharedString, Toggled, Window, div, prelude::*, px, rgb,
 };
 
-use crate::{icons::icon, screens::Screen, theme, ui};
+use chrono::Utc;
+use gpui_component::tooltip::Tooltip;
+
+use crate::{
+    actions::{self, Id},
+    icons::icon,
+    screens::Screen,
+    theme, ui,
+};
 
 use super::{AppShell, Guild};
 
-const NAV: [(Screen, &str); 6] = [
-    (Screen::Meetings, "meetings"),
-    (Screen::Live, "live"),
-    (Screen::ActionItems, "action-items"),
-    (Screen::Search, "search"),
-    (Screen::Analytics, "analytics"),
-    (Screen::Settings, "settings"),
+const NAV: [Screen; 5] = [
+    Screen::Meetings,
+    Screen::Live,
+    Screen::ActionItems,
+    Screen::Search,
+    Screen::Analytics,
 ];
 
 pub(super) fn render(
@@ -50,60 +57,152 @@ pub(super) fn render(
                 .flex_col()
                 .gap(px(theme::SPACE_3))
                 .child(theme::wordmark().px(px(10.)))
-                .child(guild_switcher(shell, cx)),
+                .child(guild_switcher(shell, cx))
+                .child({
+                    let entry = actions::entry(Id::FocusSearch);
+                    ui::control("sidebar-search", "Search transcripts")
+                        .tooltip(move |_, cx| {
+                            cx.new(|_| {
+                                Tooltip::new(format!(
+                                    "Search transcripts ({})",
+                                    actions::key_label(entry.keys[0])
+                                ))
+                            })
+                            .into()
+                        })
+                        .h(px(theme::NAV_HEIGHT))
+                        .px(px(theme::SPACE_2))
+                        .flex()
+                        .items_center()
+                        .gap(px(theme::SPACE_2))
+                        .bg(rgb(theme::GROUND))
+                        .border_color(rgb(theme::CONTROL_EDGE))
+                        .rounded(px(theme::CONTROL))
+                        .child(icon(entry.icon, theme::ACTION_ICON_SIZE, theme::MUTED))
+                        .child(div().flex_1().min_w_0().truncate().child(
+                            if width == theme::RAIL_WIDTH {
+                                "Search transcripts"
+                            } else {
+                                "Search"
+                            },
+                        ))
+                        .child(ui::kbd("/").flex_shrink_0())
+                        .on_click(cx.listener(|shell, _, window, cx| {
+                            shell.run_action(Id::FocusSearch, window, cx)
+                        }))
+                }),
         )
         .child(
             div()
                 .flex()
                 .flex_col()
                 .gap(px(2.))
-                .children(NAV.into_iter().map(|(route, glyph)| {
-                    let current = shell.route == route
-                        || (route == Screen::Meetings && matches!(shell.route, Screen::Meeting(_)));
-                    let recording = route == Screen::Live && shell.recording;
-                    ui::control(glyph, route.title())
-                        .when(recording, |row| {
-                            row.aria_description("Recording in progress")
-                        })
-                        .h(px(theme::NAV_HEIGHT))
-                        .px(px(10.))
+                .children(NAV.into_iter().map(|route| nav(shell, route, cx))),
+        )
+        .child(
+            div()
+                .mt_auto()
+                .flex()
+                .flex_col()
+                .gap(px(theme::SPACE_2))
+                .border_t_1()
+                .border_color(rgb(theme::RULE))
+                .pt(px(theme::SPACE_2))
+                .child(nav(shell, Screen::Settings, cx))
+                .child(
+                    div()
+                        .px(px(theme::SPACE_2))
                         .flex()
                         .items_center()
-                        .gap(px(theme::SPACE_3))
-                        .rounded(px(theme::CONTROL))
-                        .text_color(rgb(theme::SECONDARY))
-                        .aria_toggled(if current {
-                            Toggled::True
+                        .gap(px(theme::SPACE_2))
+                        .child(status_dot(if shell.rail.connected {
+                            theme::SECONDARY
                         } else {
-                            Toggled::False
-                        })
-                        .when(current, |row| {
-                            row.bg(rgb(theme::SURFACE))
-                                .border_color(rgb(theme::RULE))
-                                .text_color(rgb(theme::PAPER))
-                        })
-                        .child(icon(
-                            glyph,
-                            18.,
-                            if current {
-                                theme::AMBER
-                            } else {
-                                theme::SECONDARY
-                            },
-                        ))
-                        .child(route.title())
-                        .when(recording, |row| {
-                            row.child(
-                                div()
-                                    .ml_auto()
-                                    .size(px(8.))
-                                    .rounded_full()
-                                    .bg(rgb(theme::RECORD_RED)),
-                            )
-                        })
-                        .on_click(cx.listener(move |shell, _, _, cx| shell.navigate(route, cx)))
-                })),
+                            theme::CONTROL_EDGE
+                        }))
+                        .child(ui::meta(if shell.rail.connected {
+                            "Bot connected"
+                        } else {
+                            "Bot disconnected"
+                        })),
+                ),
         )
+}
+
+fn nav(shell: &AppShell, route: Screen, cx: &Context<AppShell>) -> impl IntoElement {
+    let entry = actions::entry(Id::Navigate(route));
+    let current = shell.route == route
+        || (route == Screen::Meetings && matches!(shell.route, Screen::Meeting(_)));
+    let elapsed = shell
+        .rail
+        .recording_since
+        .filter(|_| route == Screen::Live)
+        .map(|start| {
+            let elapsed = (Utc::now() - start).num_seconds().max(0);
+            web_api::ops::offset(elapsed * 1000)
+        });
+    let count = match route {
+        Screen::Meetings => shell
+            .rail
+            .meetings_today
+            .map(|count| (count, "meetings today")),
+        Screen::ActionItems => shell
+            .rail
+            .open_items
+            .map(|count| (count, "open action items")),
+        _ => None,
+    };
+    ui::control(entry.label, entry.label)
+        .tooltip(move |_, cx| cx.new(|_| Tooltip::new(entry.tip())).into())
+        .when_some(count, |row, (count, label)| {
+            row.aria_description(format!("{count} {label}"))
+        })
+        .when(elapsed.is_some(), |row| {
+            row.aria_description("Recording in progress")
+        })
+        .h(px(theme::NAV_HEIGHT))
+        .px(px(theme::SPACE_2))
+        .flex()
+        .items_center()
+        .gap(px(theme::SPACE_2))
+        .rounded(px(theme::CONTROL))
+        .text_color(rgb(theme::SECONDARY))
+        .aria_toggled(if current {
+            Toggled::True
+        } else {
+            Toggled::False
+        })
+        .when(current, |row| {
+            row.bg(rgb(theme::SURFACE))
+                .border_color(rgb(theme::RULE))
+                .text_color(rgb(theme::PAPER))
+        })
+        .child(icon(
+            entry.icon,
+            theme::ACTION_ICON_SIZE,
+            if current {
+                theme::AMBER
+            } else {
+                theme::SECONDARY
+            },
+        ))
+        .child(div().min_w_0().flex_1().truncate().child(entry.label))
+        .when_some(count, |row, (count, _)| {
+            row.child(ui::meta(count.to_string()))
+        })
+        .when_some(elapsed, |row, elapsed| {
+            row.child(status_dot(theme::RECORD_RED))
+                .child(ui::meta(elapsed))
+        })
+        .on_click(cx.listener(move |shell, _, window, cx| shell.navigate_to(route, window, cx)))
+}
+
+fn status_dot(color: u32) -> impl IntoElement {
+    div()
+        .size(px(theme::SPACE_2))
+        .flex_shrink_0()
+        .rounded_full()
+        .bg(rgb(color))
 }
 
 fn guild_switcher(shell: &AppShell, cx: &Context<AppShell>) -> impl IntoElement {

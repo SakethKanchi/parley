@@ -80,9 +80,9 @@ fn main() -> anyhow::Result<()> {
         current_headless_renderer,
     );
     cx.update(|cx| -> gpui::Result<()> {
-        bind_keys(cx);
         theme::load_fonts(cx)?;
         theme::install_components(cx);
+        bind_keys(cx);
         Ok(())
     })?;
     let dimensions = env::var("PARLEY_SCREENSHOT_SIZE").unwrap_or_else(|_| "1280x820".into());
@@ -131,12 +131,28 @@ fn main() -> anyhow::Result<()> {
             Ok::<_, gpui::InvalidKeystrokeError>(())
         })??;
     }
+    let interaction = env::var("PARLEY_SCREENSHOT_INTERACTION").ok();
     // Let screens finish loads that run on the Tokio runtime.
     for _ in 0..20 {
         cx.run_until_parked();
         std::thread::sleep(std::time::Duration::from_millis(50));
     }
     cx.run_until_parked();
+    if let Some(interaction) = interaction {
+        let key = match interaction.as_str() {
+            "palette" => "secondary-k",
+            "shortcuts" => "?",
+            "selected" => "down",
+            _ => anyhow::bail!("Unknown screenshot interaction: {interaction}"),
+        };
+        cx.update_window(window.into(), |_, window, cx| {
+            window.draw(cx).clear(cx);
+            let key = gpui::Keystroke::parse_with_os(key, cx.platform_info().os)?;
+            window.dispatch_keystroke(key, cx);
+            Ok::<_, gpui::InvalidKeystrokeError>(())
+        })??;
+        cx.run_until_parked();
+    }
     cx.update_window(window.into(), |_, window, cx| window.draw(cx).clear(cx))?;
     cx.capture_screenshot(window.into())?.save(output)?;
     Ok(())

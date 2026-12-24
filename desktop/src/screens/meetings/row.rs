@@ -81,6 +81,7 @@ pub(super) fn render(row: &MeetingRow, first: bool, last: bool, wide: bool) -> S
                 .flex()
                 .flex_col()
                 .gap(px(theme::SPACE_1))
+                .when(!wide, |column| column.mr_auto())
                 .child(attendees(&row.attendees, attendee_label.clone()))
                 .when(!row.talk_share.is_empty(), |column| {
                     column.child(talk_share(&row.talk_share))
@@ -141,18 +142,28 @@ pub(super) fn render(row: &MeetingRow, first: bool, last: bool, wide: bool) -> S
                 .rounded_br(px(theme::PANEL))
         })
         .when(wide, |row| row.items_center().gap(px(theme::SPACE_4)))
-        .when(!wide, |row| row.flex_col())
+        .items_center()
         .child(
             div()
                 .flex()
-                .flex_col()
                 .min_w_0()
                 .flex_1()
-                .child(title)
-                .child(note),
+                .gap(px(theme::SPACE_2))
+                .when(wide, |content| {
+                    content.items_center().gap(px(theme::SPACE_4))
+                })
+                .when(!wide, |content| content.flex_col())
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .min_w_0()
+                        .flex_1()
+                        .child(title)
+                        .child(note),
+                )
+                .child(metadata),
         )
-        .child(metadata)
-        .when(wide, |row| row.child(icon("chevron", 16., theme::MUTED)))
 }
 
 fn talk_share(shares: &[(String, f64)]) -> Div {

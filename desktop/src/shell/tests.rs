@@ -7,9 +7,251 @@ static TOKIO: LazyLock<tokio::runtime::Runtime> =
     LazyLock::new(|| tokio::runtime::Runtime::new().unwrap());
 
 fn test_data(store: Arc<Store>) -> AppData {
-    let mut data = AppData::detached(store, std::env::temp_dir(), TOKIO.handle().clone()).unwrap();
+    let data_dir = std::env::temp_dir().join(format!(
+        "parley-shell-test-{}-{}",
+        std::process::id(),
+        Utc::now().timestamp_nanos_opt().unwrap(),
+    ));
+    let mut data = AppData::detached(store, data_dir, TOKIO.handle().clone()).unwrap();
     data.guild_id = Some("guild".into());
     data
+}
+
+async fn open_workspace(
+    store: Arc<Store>,
+    route: Screen,
+    cx: &mut TestAppContext,
+) -> (WindowHandle<Root>, Entity<AppShell>) {
+    cx.executor().allow_parking();
+    cx.update(|cx| {
+        crate::theme::install_components(cx);
+        bind_keys(cx);
+    });
+    let window = cx
+        .update(|cx| {
+            cx.open_window(Default::default(), move |window, cx| {
+                let view = cx.new(|cx| AppShell::new(test_data(store), route, window, cx));
+                cx.new(|cx| Root::new(view, window, cx))
+            })
+        })
+        .await
+        .unwrap();
+    cx.run_until_parked();
+    let shell = window.root(cx).unwrap().read_with(cx, |root, _| {
+        root.view().clone().downcast::<AppShell>().unwrap()
+    });
+    (window, shell)
+}
+
+fn redraw(visual: &mut VisualTestContext) {
+    visual.run_until_parked();
+    visual.update(|window, cx| window.draw(cx).clear(cx));
+}
+
+#[gpui::test]
+async fn palette_opens_a_partial_title_from_the_selected_guild(cx: &mut TestAppContext) {
+    let store = Arc::new(Store::open(":memory:").unwrap());
+    store.upsert_guild("guild", None).unwrap();
+    store.upsert_guild("other", None).unwrap();
+    let expected = save_meeting(
+        &store,
+        "guild",
+        "Release planning retrospective",
+        "2026-12-16",
+    );
+    save_meeting(&store, "other", "Planning retro", "2026-12-17");
+    let (window, shell) = open_workspace(store, Screen::Meetings, cx).await;
+    let mut visual = VisualTestContext::from_window(window.into(), cx);
+    redraw(&mut visual);
+    visual.simulate_keystrokes("secondary-k");
+    redraw(&mut visual);
+    assert!(visual.debug_bounds("command-palette").is_some());
+    visual.simulate_keystrokes("j k / ? backspace delete enter");
+    redraw(&mut visual);
+    assert!(visual.debug_bounds("command-palette").is_some());
+    assert_eq!(
+        shell.read_with(&visual, |shell, _| shell.route),
+        Screen::Meetings
+    );
+    visual.simulate_keystrokes("escape");
+    redraw(&mut visual);
+    assert!(visual.debug_bounds("command-palette").is_none());
+    visual.simulate_keystrokes("secondary-k");
+    redraw(&mut visual);
+    visual.simulate_input("planning retro");
+    redraw(&mut visual);
+    visual.simulate_keystrokes("enter");
+    redraw(&mut visual);
+    assert_eq!(
+        shell.read_with(&visual, |shell, _| shell.route),
+        Screen::Meeting(expected)
+    );
+    assert!(visual.debug_bounds("command-palette").is_none());
+}
+
+#[gpui::test]
+async fn selected_meeting_opens_and_escape_returns_after_dismissing_the_sheet(
+    cx: &mut TestAppContext,
+) {
+    let store = Arc::new(Store::open(":memory:").unwrap());
+    save_meeting(&store, "guild", "Roadmap review", "2026-12-16");
+    let expected = save_meeting(&store, "guild", "Playtest notes", "2026-12-17");
+    let (window, shell) = open_workspace(store, Screen::Meetings, cx).await;
+    let mut visual = VisualTestContext::from_window(window.into(), cx);
+    redraw(&mut visual);
+    visual.simulate_keystrokes("down enter");
+    redraw(&mut visual);
+    assert_eq!(
+        shell.read_with(&visual, |shell, _| shell.route),
+        Screen::Meeting(expected)
+    );
+    visual.simulate_keystrokes("?");
+    redraw(&mut visual);
+    assert!(visual.update(|window, cx| window.has_active_dialog(cx)));
+    visual.simulate_keystrokes("j k / ? backspace delete enter");
+    redraw(&mut visual);
+    assert!(visual.update(|window, cx| window.has_active_dialog(cx)));
+    assert_eq!(
+        shell.read_with(&visual, |shell, _| shell.route),
+        Screen::Meeting(expected)
+    );
+    visual.simulate_keystrokes("escape");
+    redraw(&mut visual);
+    assert!(!visual.update(|window, cx| window.has_active_dialog(cx)));
+    assert_eq!(
+        shell.read_with(&visual, |shell, _| shell.route),
+        Screen::Meeting(expected)
+    );
+    visual.simulate_keystrokes("escape");
+    assert_eq!(
+        shell.read_with(&visual, |shell, _| shell.route),
+        Screen::Meetings
+    );
+}
+
+#[gpui::test]
+async fn a_context_menu_opens_the_right_clicked_meeting(cx: &mut TestAppContext) {
+    let store = Arc::new(Store::open(":memory:").unwrap());
+    let expected = save_meeting(&store, "guild", "Roadmap review", "2026-12-16");
+    save_meeting(&store, "guild", "Playtest notes", "2026-12-17");
+    let (window, shell) = open_workspace(store, Screen::Meetings, cx).await;
+    let mut visual = VisualTestContext::from_window(window.into(), cx);
+    redraw(&mut visual);
+    let row = visual.debug_bounds("Roadmap review").unwrap();
+    visual.simulate_mouse_down(row.center(), gpui::MouseButton::Right, Default::default());
+    visual.simulate_mouse_up(row.center(), gpui::MouseButton::Right, Default::default());
+    redraw(&mut visual);
+    visual.simulate_keystrokes("j k / ? backspace delete");
+    assert_eq!(
+        shell.read_with(&visual, |shell, _| shell.route),
+        Screen::Meetings
+    );
+    visual.simulate_keystrokes("down enter");
+    redraw(&mut visual);
+    assert_eq!(
+        shell.read_with(&visual, |shell, _| shell.route),
+        Screen::Meeting(expected)
+    );
+}
+
+#[gpui::test]
+async fn typing_in_search_does_not_run_workspace_keys(cx: &mut TestAppContext) {
+    let store = Arc::new(Store::open(":memory:").unwrap());
+    let (window, shell) = open_workspace(store, Screen::Meetings, cx).await;
+    let mut visual = VisualTestContext::from_window(window.into(), cx);
+    redraw(&mut visual);
+    visual.simulate_keystrokes("/");
+    redraw(&mut visual);
+    let search = shell.read_with(&visual, |shell, _| {
+        shell.routed.view.clone().downcast::<Search>().unwrap()
+    });
+    let state = |visual: &VisualTestContext| visual.read(|cx| search.read(cx).keyboard_state(cx));
+
+    visual.simulate_keystrokes("j k / ?");
+    assert_eq!(state(&visual), ("jk/?".into(), None));
+    assert!(visual.debug_bounds("keyboard-shortcuts").is_none());
+    visual.simulate_keystrokes("backspace delete");
+    assert_eq!(state(&visual), ("jk/".into(), None));
+    visual.simulate_keystrokes("enter");
+    redraw(&mut visual);
+    assert_eq!(
+        shell.read_with(&visual, |shell, _| shell.route),
+        Screen::Search
+    );
+}
+
+#[gpui::test]
+async fn first_run_does_not_accept_workspace_navigation(cx: &mut TestAppContext) {
+    let store = Arc::new(Store::open(":memory:").unwrap());
+    let (window, shell) = open_workspace(store, Screen::FirstRun, cx).await;
+    let mut visual = VisualTestContext::from_window(window.into(), cx);
+    redraw(&mut visual);
+    visual.simulate_keystrokes("secondary-1 secondary-2 secondary-3 secondary-4 secondary-5 secondary-6 secondary-f secondary-k");
+    assert_eq!(
+        shell.read_with(&visual, |shell, _| shell.route),
+        Screen::FirstRun
+    );
+    assert!(visual.debug_bounds("command-palette").is_none());
+}
+
+#[gpui::test]
+async fn deleting_a_meeting_from_the_list_keeps_the_list_open(cx: &mut TestAppContext) {
+    let store = Arc::new(Store::open(":memory:").unwrap());
+    let id = save_meeting(&store, "guild", "Delete from list", "2026-12-17");
+    store
+        .set_meeting_status(id, "done", Some("2026-12-17T12:30:00Z"))
+        .unwrap();
+    save_meeting(&store, "guild", "Keep this meeting", "2026-12-16");
+    let (window, shell) = open_workspace(store.clone(), Screen::Meetings, cx).await;
+    let mut visual = VisualTestContext::from_window(window.into(), cx);
+    redraw(&mut visual);
+
+    visual.simulate_keystrokes("down backspace");
+    assert_eq!(
+        shell.read_with(&visual, |shell, _| shell.route),
+        Screen::Meetings
+    );
+    for _ in 0..30 {
+        redraw(&mut visual);
+        if visual.debug_bounds("confirm-delete-meeting").is_some() {
+            break;
+        }
+        cx.executor().advance_clock(Duration::from_millis(20));
+    }
+    assert!(visual.debug_bounds("confirm-delete-meeting").is_some());
+    visual.simulate_keystrokes("escape");
+    redraw(&mut visual);
+    assert!(store.get_meeting(id).unwrap().is_some());
+    assert!(visual.debug_bounds("Delete from list").is_some());
+    assert_eq!(
+        shell.read_with(&visual, |shell, _| shell.route),
+        Screen::Meetings
+    );
+
+    visual.simulate_keystrokes("delete");
+    for _ in 0..30 {
+        redraw(&mut visual);
+        if visual.debug_bounds("confirm-delete-meeting").is_some() {
+            break;
+        }
+        cx.executor().advance_clock(Duration::from_millis(20));
+    }
+    let confirm = visual.debug_bounds("confirm-delete-meeting").unwrap();
+    visual.simulate_click(confirm.center(), Default::default());
+    for _ in 0..30 {
+        redraw(&mut visual);
+        if visual.debug_bounds("Delete from list").is_none() {
+            break;
+        }
+        cx.executor().advance_clock(Duration::from_millis(20));
+    }
+    assert!(store.get_meeting(id).unwrap().is_none());
+    assert!(visual.debug_bounds("Delete from list").is_none());
+    assert!(visual.debug_bounds("Keep this meeting").is_some());
+    assert_eq!(
+        shell.read_with(&visual, |shell, _| shell.route),
+        Screen::Meetings
+    );
 }
 
 fn save_meeting(store: &Store, guild: &str, title: &str, date: &str) -> i64 {

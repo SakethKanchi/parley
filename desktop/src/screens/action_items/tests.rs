@@ -146,6 +146,8 @@ async fn action_controls_persist_edits_and_merge(cx: &mut gpui::TestAppContext) 
         let bounds = visual
             .debug_bounds(selector)
             .unwrap_or_else(|| panic!("Missing control: {selector}"));
+        visual.simulate_mouse_move(bounds.center(), None, Default::default());
+        redraw(visual);
         visual.simulate_click(bounds.center(), Default::default());
         redraw(visual);
     };
@@ -175,6 +177,12 @@ async fn action_controls_persist_edits_and_merge(cx: &mut gpui::TestAppContext) 
     assert_eq!(reassigned.assignees.len(), 1);
     assert_eq!(reassigned.assignees[0].user_id.as_deref(), Some("nova"));
 
+    visual.simulate_keystrokes("backspace");
+    redraw(&mut visual);
+    assert!(visual.update(|window, cx| window.has_active_dialog(cx)));
+    assert!(get(2).deleted_at.is_none());
+    visual.simulate_keystrokes("escape");
+    redraw(&mut visual);
     click(&mut visual, "delete-2");
     assert!(get(2).deleted_at.is_some());
     assert!(visual.debug_bounds("Run a clean test build").is_none());

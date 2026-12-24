@@ -19,11 +19,18 @@ use gpui_component::{
 };
 use web_api::ops::{RetryAction, offset};
 
-use crate::{AppData, icons::icon, theme, ui};
+use crate::{
+    AppData,
+    actions::{self as app_actions, Id},
+    icons::icon,
+    theme, ui,
+};
 
 use super::{Navigate, Screen, meetings::row::avatar};
 use actions::{Ask, Work};
 use model::{Detail, Link};
+
+type ListChanged = dyn Fn(Option<i64>, &mut gpui::App);
 
 pub struct Meeting {
     id: i64,
@@ -39,6 +46,7 @@ pub struct Meeting {
     input: Option<(gpui::Entity<InputState>, Subscription)>,
     ask: Ask,
     work: Option<Work>,
+    list_changed: Option<Box<ListChanged>>,
     pending_todos: HashSet<i64>,
     load: Task<()>,
 }
@@ -48,7 +56,13 @@ impl Meeting {
         let Screen::Meeting(id) = route else {
             unreachable!("the router passes a meeting ID")
         };
-        let mut screen = Self {
+        let mut screen = Self::unloaded(data, id, cx);
+        screen.reload(cx);
+        screen
+    }
+
+    fn unloaded(data: AppData, id: i64, cx: &mut Context<Self>) -> Self {
+        Self {
             id,
             data,
             detail: None,
@@ -62,11 +76,10 @@ impl Meeting {
             input: None,
             ask: Ask::default(),
             work: None,
+            list_changed: None,
             pending_todos: HashSet::new(),
             load: Task::ready(()),
-        };
-        screen.reload(cx);
-        screen
+        }
     }
 
     fn reload(&mut self, cx: &mut Context<Self>) {
@@ -157,6 +170,7 @@ impl Meeting {
                         "Back to meetings",
                         ui::Variant::Quiet,
                     )
+                    .tooltip(app_actions::entry(Id::Back).tip())
                     .on_click(cx.listener(|_, _, _, cx| cx.emit(Navigate(Screen::Meetings)))),
                 )
                 .child(theme::TOOLBAR_TITLE.style(div()).child("Meetings"))

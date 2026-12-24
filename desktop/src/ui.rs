@@ -1,6 +1,9 @@
+use std::{cell::Cell, rc::Rc};
+
 use gpui::{
-    AnyElement, AnyWindowHandle, App, ClickEvent, Div, ElementId, FontWeight, MouseButton, Role,
-    SharedString, Stateful, Toggled, Window, div, prelude::*, px, rgb,
+    AnyElement, AnyWindowHandle, App, ClickEvent, Div, ElementId, FocusHandle, FontWeight,
+    MouseButton, RenderOnce, Role, ScrollHandle, SharedString, Stateful, Toggled, Window, div,
+    prelude::*, px, rgb,
 };
 use gpui_component::{
     Icon, Sizable, WindowExt,
@@ -9,7 +12,234 @@ use gpui_component::{
     notification::Notification,
 };
 
-use crate::{icons::icon, theme as t};
+use crate::{
+    actions::{self, Id},
+    icons::icon,
+    theme as t,
+};
+
+mod row_menu;
+
+#[derive(Clone, Copy)]
+pub(crate) struct RowAction {
+    pub id: Id,
+    pub label: &'static str,
+    pub disabled: bool,
+}
+
+impl RowAction {
+    pub(crate) fn new(id: Id) -> Self {
+        Self {
+            id,
+            label: actions::entry(id).label,
+            disabled: false,
+        }
+    }
+}
+
+pub(crate) fn move_selection(
+    rows: impl Iterator<Item = (usize, i64)>,
+    selected: Option<i64>,
+    forward: bool,
+) -> Option<(usize, i64)> {
+    let mut previous = None;
+    let mut first = None;
+    for row in rows {
+        first.get_or_insert(row);
+        if forward && previous.is_some_and(|(_, id)| Some(id) == selected) {
+            return Some(row);
+        }
+        if !forward && Some(row.1) == selected {
+            return previous.or(Some(row));
+        }
+        previous = Some(row);
+    }
+    if forward && previous.is_some_and(|(_, id)| Some(id) == selected) {
+        previous
+    } else if forward {
+        first
+    } else {
+        previous
+    }
+}
+
+const ROW_ACTIONS: &str = "row-actions";
+
+#[derive(Clone, Copy)]
+pub(crate) enum StripPlacement {
+    Inline,
+    Meeting { wide: bool },
+    Item { wide: bool },
+}
+
+impl StripPlacement {
+    fn place(self, strip: Stateful<Div>) -> Stateful<Div> {
+        let (wide, inset, cover) = match self {
+            Self::Inline => return strip,
+            Self::Meeting { wide } => (
+                wide,
+                t::SPACE_4,
+                t::MEETING_ACTION_COUNT_WIDTH
+                    + t::MEETING_DURATION_WIDTH
+                    + t::MEETING_TIME_WIDTH
+                    + 2. * t::SPACE_3,
+            ),
+            Self::Item { wide } => (wide, t::SPACE_3, t::ACTION_SOURCE_WIDTH),
+        };
+        strip
+            .absolute()
+            .right(px(inset))
+            .min_w(px(cover))
+            .h(px(t::BUTTON_HEIGHT))
+            .justify_end()
+            .when(wide, |strip| strip.my_auto().top_0().bottom_0())
+            .when(!wide, |strip| strip.bottom(px(t::SPACE_1)))
+            .bg(rgb(t::HOVER))
+            .rounded(px(t::MARK))
+            .on_click(|_, _, cx| cx.stop_propagation())
+    }
+}
+
+type RowHandler = Rc<dyn Fn(Id, &mut Window, &mut App)>;
+
+#[derive(Default)]
+pub(crate) struct RevealRow {
+    pub scroll: ScrollHandle,
+    pending: Rc<Cell<Option<i64>>>,
+}
+
+impl RevealRow {
+    pub(crate) fn select(&self, id: i64) {
+        self.pending.set(Some(id));
+    }
+
+    pub(crate) fn track(&self, id: i64, row: Div) -> Div {
+        if self.pending.get() != Some(id) {
+            return row;
+        }
+        let scroll = self.scroll.clone();
+        let pending = self.pending.clone();
+        row.on_children_prepainted(move |children, window, _| {
+            let Some(row) = children.first() else {
+                return;
+            };
+            if pending.get() != Some(id) {
+                return;
+            }
+            pending.set(None);
+            let viewport = scroll.bounds();
+            let delta = if row.top() < viewport.top() || row.size.height > viewport.size.height {
+                viewport.top() - row.top()
+            } else if row.bottom() > viewport.bottom() {
+                viewport.bottom() - row.bottom()
+            } else {
+                return;
+            };
+            let scroll = scroll.clone();
+            window.on_next_frame(move |window, _| {
+                let mut offset = scroll.offset();
+                offset.y += delta;
+                scroll.set_offset(offset);
+                window.refresh();
+            });
+        })
+    }
+}
+
+#[derive(IntoElement)]
+struct RowStrip {
+    actions: Rc<Vec<RowAction>>,
+    selected: bool,
+    selection_focus: FocusHandle,
+    placement: StripPlacement,
+    handler: RowHandler,
+    row_id: i64,
+}
+
+impl RenderOnce for RowStrip {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        use gpui_component::Disableable;
+        let focus = window.use_keyed_state("row-action-focus", cx, |_, cx| cx.focus_handle());
+        let focus = focus.read(cx);
+        let visible = window.last_input_was_keyboard()
+            && (focus.contains_focused(window, cx)
+                || (self.selected && self.selection_focus.is_focused(window)));
+        let strip = div()
+            .id(ROW_ACTIONS)
+            .track_focus(focus)
+            .role(Role::Group)
+            .aria_label("Row actions")
+            .flex()
+            .flex_shrink_0()
+            .items_center()
+            .opacity(if visible { 1. } else { 0. })
+            .group_hover(ROW_ACTIONS, |style| style.opacity(1.))
+            .children(self.actions.iter().copied().map(|action| {
+                let entry = actions::entry(action.id);
+                let handler = self.handler.clone();
+                let row_id = self.row_id;
+                let variant = if matches!(action.id, Id::DeleteItem | Id::DeleteMeeting) {
+                    Variant::quiet_danger(cx)
+                } else {
+                    Variant::Quiet
+                };
+                let selector = match action.id {
+                    Id::ToggleItem => "check",
+                    Id::EditItem => "edit",
+                    Id::ReassignItem => "reassign",
+                    Id::DeleteItem => "delete",
+                    _ => action.label,
+                };
+                icon_button(action.label, entry.icon, action.label, variant)
+                    .tooltip(
+                        entry
+                            .keys
+                            .first()
+                            .map_or_else(|| action.label.to_owned(), |_| entry.tip()),
+                    )
+                    .debug_selector(move || format!("{selector}-{row_id}"))
+                    .disabled(action.disabled)
+                    .on_click(move |_, window, cx| {
+                        cx.stop_propagation();
+                        handler(action.id, window, cx);
+                    })
+            }));
+        self.placement.place(strip)
+    }
+}
+
+pub(crate) fn row_actions(
+    row: Stateful<Div>,
+    row_id: i64,
+    selected: bool,
+    actions: Vec<RowAction>,
+    selection_focus: &FocusHandle,
+    placement: StripPlacement,
+    handler: impl Fn(Id, &mut Window, &mut App) + 'static,
+) -> impl IntoElement {
+    let handler: RowHandler = Rc::new(handler);
+    let actions = Rc::new(actions);
+    let row = row
+        .relative()
+        .group(ROW_ACTIONS)
+        .when(selected, |row| {
+            row.bg(rgb(t::HOVER)).border_color(rgb(t::AMBER))
+        })
+        .child(RowStrip {
+            actions: actions.clone(),
+            selected,
+            selection_focus: selection_focus.clone(),
+            placement,
+            handler: handler.clone(),
+            row_id,
+        });
+    row_menu::RowMenu {
+        id: ("row-menu", row_id as u64).into(),
+        row: row.into_any_element(),
+        actions,
+        handler,
+    }
+}
 
 #[derive(Clone, Copy)]
 pub(crate) enum Variant {

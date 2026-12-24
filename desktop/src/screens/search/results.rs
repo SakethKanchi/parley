@@ -2,12 +2,13 @@ use std::ops::Range;
 
 use chrono::Local;
 use gpui::{
-    Context, Div, HighlightStyle, Role, SharedString, StyledText, div, prelude::*, px, rgb,
+    ClipboardItem, Context, HighlightStyle, Role, SharedString, StyledText, div, prelude::*, px,
+    rgb,
 };
 use store::{SEARCH_HIGHLIGHT_MARKERS, Utterance};
 use web_api::ops::{SearchGroup, offset, parse_utc};
 
-use crate::{meeting_rows::person_color, theme, ui};
+use crate::{actions::Id, meeting_rows::person_color, theme, ui};
 
 use super::super::live::dot;
 use super::{Navigate, Screen, Search};
@@ -20,7 +21,7 @@ pub(super) struct Group {
 }
 
 pub(super) struct Line {
-    id: i64,
+    pub id: i64,
     pub speaker: SharedString,
     pub timestamp: Option<SharedString>,
     pub text: SharedString,
@@ -92,7 +93,13 @@ fn split_matches(marked: String) -> (String, Vec<Range<usize>>) {
     (text, matches)
 }
 
-pub(super) fn render(group: &Group, cx: &Context<Search>) -> impl IntoElement {
+pub(super) fn render(
+    group: &Group,
+    selected: Option<i64>,
+    reveal: &ui::RevealRow,
+    selection_focus: &gpui::FocusHandle,
+    cx: &Context<Search>,
+) -> impl IntoElement {
     let id = group.id;
     theme::panel()
         .overflow_hidden()
@@ -127,11 +134,30 @@ pub(super) fn render(group: &Group, cx: &Context<Search>) -> impl IntoElement {
             div()
                 .id(("search-lines", id as u64))
                 .role(Role::List)
-                .children(group.lines.iter().map(|line| result_row(group, line, cx))),
+                .children(group.lines.iter().map(|line| {
+                    reveal.track(
+                        line.id,
+                        div().child(result_row(group, line, selected, selection_focus, cx)),
+                    )
+                })),
         )
 }
 
-fn result_row(group: &Group, line: &Line, cx: &Context<Search>) -> Div {
+pub(super) fn run_action(action: Id, meeting: i64, text: &str, cx: &mut Context<Search>) {
+    match action {
+        Id::Open | Id::OpenMeeting => cx.emit(Navigate(Screen::Meeting(meeting))),
+        Id::CopyLine => cx.write_to_clipboard(ClipboardItem::new_string(text.to_owned())),
+        _ => {}
+    }
+}
+
+fn result_row(
+    group: &Group,
+    line: &Line,
+    selected: Option<i64>,
+    selection_focus: &gpui::FocusHandle,
+    cx: &Context<Search>,
+) -> impl IntoElement {
     let id = group.id;
     let label = line.timestamp.as_ref().map_or_else(
         || format!("Open {}, {}", group.title, line.speaker),
@@ -142,58 +168,65 @@ fn result_row(group: &Group, line: &Line, cx: &Context<Search>) -> Div {
         background_color: Some(rgb(theme::AMBER).opacity(0.25).into()),
         ..Default::default()
     };
-    div().border_t_1().border_color(rgb(theme::RULE)).child(
-        div()
-            .id(("search-item", line.id as u64))
-            .role(Role::ListItem)
-            .child(
-                ui::control(("search-result", line.id as u64), label)
-                    .debug_selector(|| "search-result".to_owned())
-                    .role(Role::Link)
-                    .aria_description(line.text.clone())
-                    .w_full()
-                    .flex()
-                    .gap(px(theme::SPACE_3))
-                    .p(px(theme::SPACE_3))
-                    .child(
-                        theme::META
-                            .style(div())
-                            .w(px(theme::TIMECODE_WIDTH))
-                            .text_right()
-                            .flex_shrink_0()
-                            .text_color(rgb(theme::MUTED))
-                            .children(line.timestamp.clone()),
-                    )
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .child(
-                                theme::SPEAKER
-                                    .style(div())
-                                    .flex()
-                                    .items_center()
-                                    .gap(px(theme::SPACE_2))
-                                    .child(dot(person_color(&line.speaker), 7.))
-                                    .child(line.speaker.clone()),
-                            )
-                            .child(
-                                theme::LEAD
-                                    .style(div())
-                                    .text_color(rgb(theme::SECONDARY))
-                                    .child(
-                                        StyledText::new(line.text.clone()).with_highlights(
-                                            line.matches
-                                                .iter()
-                                                .cloned()
-                                                .map(|range| (range, highlight)),
-                                        ),
-                                    ),
-                            ),
-                    )
-                    .on_click(
-                        cx.listener(move |_, _, _, cx| cx.emit(Navigate(Screen::Meeting(id)))),
-                    ),
-            ),
-    )
+    let line_id = line.id;
+    let text = line.text.clone();
+    let view = cx.weak_entity();
+    let row = ui::control(("search-result", line_id as u64), label)
+        .debug_selector(|| "search-result".to_owned())
+        .role(Role::Link)
+        .aria_description(line.text.clone())
+        .w_full()
+        .flex()
+        .gap(px(theme::SPACE_3))
+        .p(px(theme::SPACE_3))
+        .child(
+            theme::META
+                .style(div())
+                .w(px(theme::TIMECODE_WIDTH))
+                .text_right()
+                .flex_shrink_0()
+                .text_color(rgb(theme::MUTED))
+                .children(line.timestamp.clone()),
+        )
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .child(
+                    theme::SPEAKER
+                        .style(div())
+                        .flex()
+                        .items_center()
+                        .gap(px(theme::SPACE_2))
+                        .child(dot(person_color(&line.speaker), 7.))
+                        .child(line.speaker.clone()),
+                )
+                .child(
+                    theme::LEAD
+                        .style(div())
+                        .text_color(rgb(theme::SECONDARY))
+                        .child(StyledText::new(line.text.clone()).with_highlights(
+                            line.matches.iter().cloned().map(|range| (range, highlight)),
+                        )),
+                ),
+        )
+        .on_click(cx.listener(move |_, _, _, cx| cx.emit(Navigate(Screen::Meeting(id)))));
+    div()
+        .id(("search-item", line_id as u64))
+        .role(Role::ListItem)
+        .border_t_1()
+        .border_color(rgb(theme::RULE))
+        .child(ui::row_actions(
+            row,
+            line_id,
+            selected == Some(line_id),
+            [Id::OpenMeeting, Id::CopyLine]
+                .map(ui::RowAction::new)
+                .to_vec(),
+            selection_focus,
+            ui::StripPlacement::Inline,
+            move |action, _, cx| {
+                let _ = view.update(cx, |_, cx| run_action(action, id, &text, cx));
+            },
+        ))
 }

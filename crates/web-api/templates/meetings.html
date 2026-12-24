@@ -5,18 +5,17 @@
 {% import "meetings/_recording.html" as recording_row %}
 
 {% block title %}Meetings{% endblock %}
+{% block crumb %}{{ ui::toolbar_title("Meetings") }}{% endblock %}
 
 {% block content %}
 <div class="@container">
-  <h1 class="page-title">Meetings</h1>
-
   {% if let Some(guild) = shell.guild() %}
-    <div id="live-stop-feedback" class="mt-4 empty:hidden">{%- if let Some(message) = stop_error -%}{{ ui::alert(message) }}{%- endif -%}</div>
-    <div id="meeting-list-feedback" class="mt-4 empty:hidden"></div>
+    <div id="live-stop-feedback" class="mb-4 empty:hidden">{%- if let Some(message) = stop_error -%}{{ ui::alert(message) }}{%- endif -%}</div>
+    <div id="meeting-list-feedback" class="mb-4 empty:hidden"></div>
     <div id="meeting-list-{{ guild.id }}" hx-get="{{ next }}" hx-trigger="meetings-refresh from:body"
          hx-select="#meeting-list-{{ guild.id }}" hx-swap="outerHTML swapEmpty:false">
     {% if let Some(data) = data %}
-    <nav aria-label="Channel filter" class="mt-5 flex flex-wrap gap-2">
+    <nav aria-label="Channel filter" class="scroll-x gap-2 lg:flex-wrap">
       <a href="/" {{ ui::filter_chip(!data.filtered, "page") }}>All channels</a>
       {% for filter in data.filters %}
         <a href="{{ filter.href }}" {{ ui::filter_chip(filter.current, "page") }}><span class="min-w-0 truncate">#{{ filter.name }}</span></a>
@@ -29,7 +28,7 @@
       {% endfor %}
     </div>
 
-    <div id="meeting-history" class="mt-8 space-y-8">
+    <div id="meeting-history" class="mt-6 space-y-7">
       {% for group in data.groups %}
         <section>
           <h2 class="section-title mb-2.5 flex items-baseline gap-2 px-1"><span>{{ group.label }}</span> <span class="font-sans text-meta font-normal text-muted">{{ group.rows.len() }}<span class="sr-only"> {% if group.rows.len() == 1 %}meeting{% else %}meetings{% endif %}</span></span></h2>

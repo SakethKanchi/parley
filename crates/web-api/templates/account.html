@@ -1,10 +1,12 @@
 {% extends "base.html" %}
+{% import "ui.html" as ui %}
 
 {% block title %}Account{% if shell.user.is_admin %} &amp; Users{% endif %}{% endblock %}
 
+{% block crumb %}{% if shell.user.is_admin %}{{ ui::toolbar_title("Account & Users") }}{% else %}{{ ui::toolbar_title("Account") }}{% endif %}{% endblock %}
+
 {% block content %}
-<div class="max-w-4xl">
-  <h1 class="mb-7 page-title">Account{% if shell.user.is_admin %} &amp; Users{% endif %}</h1>
+<div class="max-w-5xl">
   {% include "account/_password.html" %}
   {% if let Some(panel) = users %}
     {% include "account/_users.html" %}

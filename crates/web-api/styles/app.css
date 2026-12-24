@@ -166,6 +166,15 @@
   .input:focus {
     border-color: var(--color-accent);
   }
+  /* The outline continues the amber border, so focus reads as one ring. */
+  .input:focus-visible {
+    outline-offset: 0;
+  }
+  textarea.input {
+    block-size: auto;
+    padding-block: 0.5rem;
+    line-height: 1.25rem;
+  }
   .input[aria-invalid="true"] {
     border-color: var(--color-live);
   }
@@ -227,6 +236,54 @@
     to { translate: 100cqi; }
   }
 
+  /* One line that scrolls sideways; an edge fades only while more content hides behind it. */
+  .scroll-x {
+    display: flex;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    @supports (animation-timeline: scroll()) {
+      mask-image: linear-gradient(
+        to right,
+        transparent,
+        black var(--fade-start),
+        black calc(100% - var(--fade-end)),
+        transparent
+      );
+      animation: scroll-x-fade linear both;
+      animation-timeline: scroll(self inline);
+    }
+    & > * {
+      flex-shrink: 0;
+    }
+    & > :focus-visible {
+      outline-offset: -2px;
+    }
+  }
+  @keyframes scroll-x-fade {
+    0% {
+      --fade-start: 0px;
+      --fade-end: 2rem;
+    }
+    15%, 85% {
+      --fade-start: 2rem;
+      --fade-end: 2rem;
+    }
+    100% {
+      --fade-start: 2rem;
+      --fade-end: 0px;
+    }
+  }
+
+  /* The current page's name in the sticky top bar. */
+  .toolbar-title {
+    font-family: var(--font-label);
+    font-size: 1.375rem;
+    line-height: 1.75rem;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+
   /* Titles are set like tape-box labels: condensed, tight, sentence case. */
   .page-title {
     font-family: var(--font-label);
@@ -282,6 +339,47 @@
   .tab[aria-current] {
     border-color: var(--color-accent);
     color: var(--color-text);
+  }
+
+  /* Settings sections: a side list on wide screens, a scrolling tab row on narrow ones. */
+  .section-nav {
+    @media (width < 64rem) {
+      gap: 1.5rem;
+      border-block-end: 1px solid var(--color-border);
+      & > .column-head {
+        display: none;
+      }
+    }
+    @media (width >= 64rem) {
+      position: sticky;
+      inset-block-start: 4.75rem;
+      display: flex;
+      flex-direction: column;
+      gap: 0.125rem;
+      & > .column-head {
+        padding: 0 0.625rem 0.25rem;
+      }
+      & > a + .column-head {
+        margin-block-start: 1.25rem;
+      }
+      & > .tab {
+        margin: 0;
+        padding: 0.3125rem 0.625rem;
+        border: 1px solid transparent;
+        border-radius: var(--radius-control);
+        font: 500 0.875rem / 1.25rem var(--font-sans);
+        color: var(--color-secondary);
+        &:hover {
+          background: var(--color-hover);
+          color: var(--color-text);
+        }
+        &[aria-current] {
+          border-color: var(--color-border);
+          background: var(--color-surface);
+          color: var(--color-text);
+        }
+      }
+    }
   }
 
   /* Errors carry a Record Red edge and mark; the message stays Paper. */
@@ -346,9 +444,21 @@
   }
 }
 
+/* Registered so `scroll-x-fade` can interpolate them; both stay 0 when nothing scrolls. */
+@property --fade-start {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+@property --fade-end {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
 @layer components {
-  .dashboard-crumb {
-    display: none;
+  .dashboard-layout {
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .dashboard-menu[popover] {
@@ -371,6 +481,8 @@
   /* One navigation tree: removing popover on wide screens makes it a sticky sidebar. */
   .dashboard-layout:has(> .dashboard-menu:not([popover])) {
     grid-template-columns: 232px minmax(0, 1fr);
+    /* The menu is one viewport tall; this carries its column to the end of a longer page. */
+    background: linear-gradient(90deg, var(--color-rail) 231px, var(--color-border) 231px 232px, transparent 232px);
 
     .dashboard-menu {
       grid-area: 1 / 1 / span 2;
@@ -381,10 +493,6 @@
       padding-block: 1.25rem;
       overflow: auto;
       border-inline-end: 1px solid var(--color-border);
-    }
-
-    .dashboard-crumb {
-      display: block;
     }
 
     #dashboard-menu-button {

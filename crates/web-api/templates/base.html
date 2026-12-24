@@ -21,14 +21,15 @@
 {% endif %}
 <a href="#main" class="sr-only rounded-control bg-accent text-on-accent focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:px-3 focus:py-1.5 focus:outline-text">Skip to content</a>
 <div class="dashboard-layout grid min-h-dvh w-full grid-rows-[auto_1fr]">
-  <header class="sticky top-0 z-20 flex min-h-13 items-center justify-between gap-3 border-b border-border bg-bg px-4 py-2 sm:px-8">
+  <header class="sticky top-0 z-20 flex min-h-13 items-center gap-3 border-b border-border bg-bg px-4 py-2 sm:px-8">
     <button id="dashboard-menu-button" type="button" popovertarget="dashboard-menu" aria-controls="dashboard-menu" class="btn">
       {% call icons::svg("size-4") %}<path d="M4 6h16M4 12h16M4 18h16"/>{% endcall %} Menu
     </button>
-    <div class="dashboard-crumb min-w-0 py-1 font-medium text-text">{% block crumb %}{% endblock %}</div>
+    <div class="min-w-0 flex-1 font-medium text-text">{% block crumb %}{% endblock %}</div>
     {#- The Search page has its own field; a second, empty one would compete with it. -#}
     {%- if shell.path != "/search" %}
-    <form action="/search" method="get" role="search" aria-label="Global transcript search" class="relative flex min-w-0 flex-1 items-center md:max-w-72">
+    <a href="/search" aria-label="Search transcripts" class="btn btn-quiet w-9 px-0 md:hidden">{{ icons::search() }}</a>
+    <form action="/search" method="get" role="search" aria-label="Global transcript search" class="relative hidden w-72 items-center md:flex">
       {{ icons::search("pointer-events-none absolute left-3 size-4 text-muted") }}
       <input type="search" name="q" aria-label="Search transcripts" placeholder="Search transcripts…" enterkeyhint="search" class="input pr-3 pl-9">
     </form>
@@ -106,7 +107,8 @@
       </div>
     </div>
   </aside>
-  <main id="main" tabindex="-1" class="mx-auto w-full min-w-0 max-w-[1536px] px-4 py-6 [overflow-wrap:anywhere] sm:px-8 sm:py-8">
+  {#- Left-aligned, so the content edge meets the top bar title on very wide screens. #}
+  <main id="main" tabindex="-1" class="w-full min-w-0 max-w-[1536px] px-4 py-5 [overflow-wrap:anywhere] sm:px-8 sm:py-6">
     {%- block content %}{% endblock %}
   </main>
 </div>
@@ -135,6 +137,17 @@
   }
   wide.addEventListener('change', syncMenu);
   syncMenu();
+  // Keep the current tab or filter in view inside its scrolling row.
+  function centerCurrent() {
+    for (const row of document.querySelectorAll('.scroll-x')) {
+      const current = row.querySelector('[aria-current]');
+      if (current && row.scrollWidth > row.clientWidth) {
+        row.scrollLeft = current.offsetLeft - row.offsetLeft - (row.clientWidth - current.offsetWidth) / 2;
+      }
+    }
+  }
+  document.fonts.ready.then(centerCurrent);
+  document.addEventListener('htmx:after:swap', centerCurrent);
 }
 </script>
 {% if shell.path == "/live" || shell.path == "/" %}

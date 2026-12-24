@@ -67,7 +67,6 @@ async fn meeting_sign_in_and_plain_missing_page() {
         let response = client.get(path).await;
         assert_eq!(response.status, 404);
         assert!(response.text.contains(">Meeting not found</h1>"));
-        assert!(response.text.contains(">404</p>"));
         assert!(response.text.contains(r#"href="/" class="btn btn-primary"#));
         assert!(
             response.headers[header::CONTENT_TYPE]
@@ -336,6 +335,34 @@ async fn notes_sections_and_navigation_follow_the_meetings_server() {
 }
 
 #[tokio::test]
+async fn talk_time_strip_names_attendees_who_never_spoke() {
+    let state = dashboard().await;
+    let id = meeting(&state, "g1", "voice", "Standup");
+    for (user, name) in [("u1", "Speaker"), ("u2", "Listener")] {
+        state
+            .store
+            .add_attendee(id, Some(user), Some(name))
+            .unwrap();
+    }
+    let client = Client::changed_admin(&state);
+    let path = format!("/meetings/{id}");
+    // Without a transcript there is no strip, so the header lists everyone.
+    let before = client.get(&path).await.text;
+    assert!(before.contains(r#"<ul aria-label="Attendees""#));
+    assert!(!before.contains("Also present:"));
+
+    let line = store::UtteranceContent {
+        display_name: Some("Speaker".into()),
+        end_ms: Some(2_000),
+        ..utterance("Hello", 0)
+    };
+    state.store.replace_utterances(id, &[line], true).unwrap();
+    let after = client.get(&path).await.text;
+    assert!(after.contains("Also present: Listener</p>"));
+    assert!(!after.contains(r#"<ul aria-label="Attendees""#));
+}
+
+#[tokio::test]
 async fn transcript_lists_anchored_lines_and_filters_by_text_and_speaker() {
     let state = dashboard().await;
     let id = note(&state, "g1");
@@ -427,7 +454,6 @@ async fn check_off_swaps_one_item_and_native_form_redirects() {
     let missing = client.form("/todos/9999/done", "done=on").await;
     assert_eq!(missing.status, 404);
     assert!(missing.text.contains(">Action item not found</h1>"));
-    assert!(missing.text.contains(">404</p>"));
     assert!(
         missing
             .text

@@ -225,7 +225,7 @@ async fn admin_can_add_change_role_reset_and_confirm_delete() {
     assert!(
         added
             .text
-            .contains(r#"<table aria-labelledby="users-heading""#)
+            .contains(r#"<table role="table" aria-labelledby="users-heading""#)
     );
     let reader = state
         .store

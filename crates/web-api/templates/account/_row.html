@@ -1,23 +1,23 @@
-<tr id="user-{{ user.id }}" class="scroll-mt-16 border-b border-border last:border-b-0">
-  <th scope="row" class="py-3 pr-4 text-left font-medium">
+<tr role="row" id="user-{{ user.id }}" class="scroll-mt-16 border-b border-border last:border-b-0 max-lg:grid max-lg:grid-cols-[minmax(0,1fr)_auto] max-lg:items-center max-lg:gap-x-3 max-lg:py-2.5">
+  <th role="rowheader" scope="row" class="text-left font-medium lg:py-3 lg:pr-4">
     <span class="flex min-w-28 items-center gap-2.5">{{ people::avatar(user.username) }}<span class="wrap-anywhere">{{ user.username }}</span>{% if user.id == panel.viewer %}<span class="text-xs font-normal text-muted">(you)</span>{% endif %}</span>
   </th>
-  <td class="min-w-24 py-3 pr-4 wrap-anywhere text-secondary">{% if let Some(email) = user.email %}{{ email }}{% else %}<span class="text-muted">None</span>{% endif %}</td>
-  <td class="py-3 pr-4 whitespace-nowrap">{% if user.is_admin %}Admin{% else %}<span class="text-secondary">Member</span>{% endif %}</td>
-  <td class="py-2">
+  <td role="cell" class="wrap-anywhere text-secondary max-lg:order-3 max-lg:col-span-2 max-lg:pl-8.5 lg:min-w-24 lg:py-3 lg:pr-4{% if user.email.is_none() %} max-lg:hidden{% endif %}">{% if let Some(email) = user.email %}{{ email }}{% else %}<span class="text-muted">None</span>{% endif %}</td>
+  <td role="cell" class="whitespace-nowrap lg:py-3 lg:pr-4">{% if user.is_admin %}Admin{% else %}<span class="text-secondary">Member</span>{% endif %}</td>
+  <td role="cell" class="max-lg:order-4 max-lg:col-span-2 lg:py-2">
     {% if user.id != panel.viewer %}
-    <div class="flex flex-wrap items-center justify-end gap-2">
+    <div class="flex flex-wrap items-center max-lg:mt-1 max-lg:-ml-3.5 lg:-mr-3.5 lg:justify-end">
       <form class="group flex flex-wrap items-center gap-2" method="post" action="/account/users/{{ user.id }}/role#user-{{ user.id }}" hx-post="/account/users/{{ user.id }}/role" hx-target="#users" hx-swap="outerHTML" hx-sync="#users:drop" hx-disable="find button">
         <input type="hidden" name="role" value="{% if user.is_admin %}member{% else %}admin{% endif %}">
         {% if user.is_admin %}
-        <button type="submit" class="btn" aria-label="Remove admin access for {{ user.username }}">Remove admin</button>
+        <button type="submit" class="btn btn-quiet" aria-label="Remove admin access for {{ user.username }}">Remove admin</button>
         {% else %}
-        <button type="submit" class="btn" aria-label="Make admin: {{ user.username }}">Make admin</button>
+        <button type="submit" class="btn btn-quiet" aria-label="Make admin: {{ user.username }}">Make admin</button>
         {% endif %}
         {{ feedback::pending("Saving role…") }}
       </form>
-      <a class="btn" href="/account?manage=reset&amp;id={{ user.id }}#user-action-{{ user.id }}" aria-label="Reset password for {{ user.username }}">Reset password</a>
-      <a class="btn btn-danger" href="/account?manage=delete&amp;id={{ user.id }}#user-action-{{ user.id }}" aria-label="Delete {{ user.username }}">Delete</a>
+      <a class="btn btn-quiet" href="/account?manage=reset&amp;id={{ user.id }}#user-action-{{ user.id }}" aria-label="Reset password for {{ user.username }}">Reset password</a>
+      <a class="btn btn-quiet btn-danger" href="/account?manage=delete&amp;id={{ user.id }}#user-action-{{ user.id }}" aria-label="Delete {{ user.username }}">Delete</a>
     </div>
     {% else %}
     <span class="sr-only">Manage your own password above.</span>
@@ -26,11 +26,11 @@
 </tr>
 {% if let Some(error) = panel.error_for(user.id) %}
 {% let error_id = "user-error-{}"|format(user.id) %}
-<tr><td colspan="4" class="py-3">{{ feedback::error(error.message(), error_id, panel.fragment) }}</td></tr>
+<tr role="row" class="max-lg:block"><td role="cell" colspan="4" class="py-3 max-lg:block">{{ feedback::error(error.message(), error_id, panel.fragment) }}</td></tr>
 {% endif %}
 {% if user.id != panel.viewer && (panel.resetting(user.id) || panel.deleting(user.id)) %}
-<tr id="user-action-{{ user.id }}" class="scroll-mt-16 border-b border-border">
-  <td colspan="4" class="py-4">
+<tr role="row" id="user-action-{{ user.id }}" class="scroll-mt-16 border-b border-border max-lg:block">
+  <td role="cell" colspan="4" class="py-4 max-lg:block">
     {% if panel.resetting(user.id) %}
     <form method="post" action="/account/users/{{ user.id }}/password#user-{{ user.id }}" hx-post="/account/users/{{ user.id }}/password" hx-target="#users" hx-swap="outerHTML" hx-sync="#users:drop" hx-disable="find button" class="group max-w-sm space-y-3" aria-labelledby="user-reset-{{ user.id }}">
       <h3 id="user-reset-{{ user.id }}" class="font-semibold wrap-anywhere">Reset password for {{ user.username }}</h3>

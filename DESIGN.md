@@ -201,7 +201,7 @@ A warm, low-light palette: brown-black graphite, cream paper text, one amber sig
 ### Named Rules
 **The One Signal Rule.** VU Amber means "you can act here" or "this is current". If an element is amber, it is interactive or selected. Nothing decorative is amber.
 
-**The Pencil Rule.** A person's colour appears only on their stem lane, dot or avatar. Never on text, borders, backgrounds of rows, or charts unrelated to that person.
+**The Pencil Rule.** A person's colour appears only on their stem lane, talk share, dot or avatar. Never on text, borders, backgrounds of rows, or charts unrelated to that person.
 
 **The Closed Palette Rule.** `app.css` resets `--color-*`, so only the tokens above exist. A stray Tailwind palette class such as `text-blue-500` builds to nothing. Add a token in `crates/web-api/styles/app.css` before you use a new colour.
 
@@ -214,7 +214,8 @@ Both fonts ship as subset WOFF2 files in `crates/web-api/assets/`. The body sets
 
 ### Hierarchy
 - **Counter** (Condensed 600, 44px/44px, tabular): the elapsed-time readout of a live recording. One per page at most.
-- **Headline** (Condensed 600, 30px/36px, -0.005em, balanced wrap): `.page-title`, and the four stat figures on Analytics.
+- **Headline** (Condensed 600, 30px/36px, -0.005em, balanced wrap): `.page-title`, for a meeting's own title, the signed-out pages, and the four stat figures on Analytics.
+- **Toolbar title** (Condensed 600, 22px/28px, one line): `.toolbar-title`, the page name in the sticky top bar.
 - **Title** (Condensed 600, 18px/24px, 0.005em): `.section-title` for panel and section heads.
 - **Tab** (Condensed 600, 17px/24px): meeting Notes and Transcript tabs, settings section tabs.
 - **Speaker** (Condensed 600, 15px/20px, `.speaker`): speaker names in stem lanes, transcript lines and search hits, plus the recording banner.
@@ -234,9 +235,9 @@ Counter (`.counter`), Headline (`.page-title`), Title (`.section-title`) and Tab
 
 ## Layout
 
-Dense and grid-aligned. The shell is a CSS grid: a 232px sticky sidebar plus a fluid column at 768px (`48rem`) and wider. Below 768px the same sidebar becomes a popover opened by the Menu button, so there is one navigation tree. The top bar is sticky, at least 52px tall, and holds the breadcrumb (wide screens) and the global transcript search (up to 288px).
+Dense and grid-aligned. The shell is a CSS grid: a 232px sticky sidebar plus a fluid column at 768px (`48rem`) and wider. Below 768px the same sidebar becomes a popover opened by the Menu button, so there is one navigation tree. The top bar is sticky, at least 52px tall, and holds the page name on the left and the global transcript search (288px) on the right. A page never repeats its name below the bar. A meeting has its own title, so its bar shows "Meetings / #channel" instead. Below 768px the search field becomes a search icon.
 
-Main content is centred with a 1536px maximum. It is padded 16px at the sides and 24px vertically, rising to 32px both ways from 640px. On a meeting, the notes column and the side rail split at 1280px, with the rail at `min(34%, 340px)` and a 40px gutter. Narrow forms cap their width with `max-w-sm` to `max-w-xl`.
+Main content is left-aligned with a 1536px maximum, so its edge always meets the top bar's title. It is padded 16px at the sides and 20px vertically, rising to 32px and 24px from 640px. A meeting caps at 1280px; its notes column (up to 76ch) and side rail split at a 1280px viewport, with the rail at `clamp(340px, 38%, 30rem)` and a 40px gutter. Settings puts a 192px section list beside a 768px column from 1024px. Narrow forms cap their width with `max-w-sm` to `max-w-xl`.
 
 Spacing follows Tailwind's 4px grid. The working steps are 8px (most gaps), 12px, 16px (panel padding), 24px (between sections) and 32px (major blocks). Breakpoints in use: `sm` 640px, `md` 768px, `lg` 1024px, `xl` 1280px. Content wraps with `overflow-wrap: anywhere` so long Discord names never break the grid.
 
@@ -283,13 +284,13 @@ The `filter_chip` macro in `crates/web-api/templates/ui.html`: 32px, control rad
 Sidebar items are 36px rows with an 18px Lucide line icon (1.75 stroke, from `crates/web-api/templates/icons.html`), Paper Secondary label, and Graphite Hover on hover. The current page gets Graphite Surface, a Rule border, Paper text and an amber icon. The Live item carries a recording dot. The server switcher and user menu open anchored popovers. An "Update available" notice sits above the user row with an amber 40% border and 10% fill.
 
 ### Tabs
-The `tab` macro in `ui.html` (class `.tab`). Text tabs on a shared Rule baseline: Tab type in Paper Muted. On narrow screens the tab row stays one line and scrolls sideways, so the baseline never breaks. Hover turns Paper; current turns Paper with a 2px VU Amber underline. They are links with `aria-current="page"`, not ARIA tabs.
+The `tab` macro in `ui.html` (class `.tab`). Text tabs on a shared Rule baseline: Tab type in Paper Muted. On narrow screens the tab row stays one line and scrolls sideways (`.scroll-x`), so the baseline never breaks; an edge fades while more tabs hide behind it. Channel and assignee filters scroll the same way. From 1024px the Settings sections become a side list (`.section-nav`) in two groups, "This server" and "This install". Hover turns Paper; current turns Paper with a 2px VU Amber underline. They are links with `aria-current="page"`, not ARIA tabs.
 
 ### People marks
-From `crates/web-api/templates/people.html`. The **avatar** is a 24px circle (20px with 9px initials in stem lanes and other dense rows) in the person's colour with dark semibold initials and a 2px ring in the colour behind it; overlapping stacks put earlier people on top. The **dot** is an 8px circle before a name. Both are `aria-hidden`; the name itself is always printed.
+From `crates/web-api/templates/people.html`. The **avatar** is a 24px circle (20px with 9px initials in stem lanes and other dense rows) in the person's colour with dark semibold initials and a 2px ring in the colour behind it; groups sit side by side with a 4px gap so every initial stays readable. The **talk share** is a 6px bar under a meeting row's avatars, one segment per speaker, longest first. The **dot** is an 8px circle before a name. All three are `aria-hidden`; the name itself is always printed.
 
 ### Stems strip (signature)
-The meeting's talk-time chart, in `crates/web-api/templates/meeting/_stems.html`. A panel holds a time ruler (Control Edge ticks, caption labels) over one lane per speaker. Each lane shows an avatar, the speaker name in Speaker type, and a caption such as "5m · 38%". To the right is a 20px Graphite Rail track with blocks in the person's colour at 85% opacity, 100% on hover. Each block links to that line of the transcript. On small screens, lanes stack and every second tick label hides.
+The meeting's talk-time chart, in `crates/web-api/templates/meeting/_stems.html`. A panel holds a time ruler (Control Edge ticks, caption labels) over one lane per speaker. Each lane shows an avatar, the speaker name in Speaker type, and a caption such as "5m · 38%". To the right is a 20px Graphite Rail track with blocks in the person's colour at 85% opacity, 100% on hover. Each block links to that line of the transcript. In a narrow panel, lanes stack and every second tick label hides. The strip names every speaker, so the meeting header lists attendees only when there is no strip; people who never spoke follow it as "Also present".
 
 ### Status dots
 The `status_dot` macro in `ui.html`: an 8px dot, filled Paper Secondary when a thing is set, outlined Control Edge when not. Never amber.

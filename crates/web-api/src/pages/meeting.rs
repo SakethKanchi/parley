@@ -285,6 +285,19 @@ struct MeetingPage<'a> {
     feedback: Feedback,
 }
 
+impl MeetingPage<'_> {
+    /// Attendees the talk-time strip does not name because they never spoke.
+    fn silent_attendees(&self) -> Vec<&str> {
+        let lanes = &self.document.stems.lanes;
+        self.detail
+            .attendees
+            .iter()
+            .filter_map(|person| person.display_name.as_deref())
+            .filter(|name| lanes.iter().all(|lane| lane.name != *name))
+            .collect()
+    }
+}
+
 async fn display(
     state: &AppState,
     mut shell: Shell,

@@ -20,7 +20,7 @@ use store::{Meeting, RichMeeting};
 
 use super::{
     Clock, Shell, duration,
-    format::{meeting_title, named_meeting_title, parse_utc},
+    format::{meeting_title, named_meeting_title, parse_utc, talk_share},
     is_htmx,
     live::ordered_sessions,
     meeting::inline_error,
@@ -161,6 +161,7 @@ struct MeetingRow {
     duration: Option<String>,
     time: String,
     attendee_names: Vec<Option<String>>,
+    talk_share: Vec<(String, f64)>,
     open_actions: i64,
     total_actions: i64,
 }
@@ -415,6 +416,7 @@ fn meeting_row(
         retry: retry && !status.active,
         duration: length,
         time,
+        talk_share: talk_share(&meeting.talktime),
         attendee_names: meeting.attendee_names,
         open_actions: meeting.open_action_count,
         total_actions: meeting.action_count,

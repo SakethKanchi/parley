@@ -2,7 +2,7 @@
 {% import "ui.html" as ui %}
 {% import "not_found/_content.html" as not_found %}
 {% block title %}{% if status.as_u16() == 404 %}Meeting not found{% else %}Meeting unavailable{% endif %}{% endblock %}
-{% block crumb %}Meetings{% endblock %}
+{% block crumb %}<a href="/" class="text-secondary hover:text-text">Meetings</a>{% endblock %}
 {% block content %}
 <div id="meeting-content">
   {% if status.as_u16() == 404 %}

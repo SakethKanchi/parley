@@ -2,7 +2,7 @@
 {% import "ui.html" as ui %}
 {% import "not_found/_content.html" as not_found %}
 {% block title %}{% if error.status.as_u16() == 404 %}Action item not found{% else %}Action item unavailable{% endif %}{% endblock %}
-{% block crumb %}Action items{% endblock %}
+{% block crumb %}<a href="/action-items" class="text-secondary hover:text-text">Action items</a>{% endblock %}
 {% block content %}
 {% if error.status.as_u16() == 404 %}
   {{ not_found::content("Action item not found", "/action-items", "Back to Action items") }}

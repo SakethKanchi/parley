@@ -1,5 +1,7 @@
 {% extends "base.html" %}
+{% import "ui.html" as ui %}
 {% block title %}Action items{% endblock %}
+{% block crumb %}{{ ui::toolbar_title("Action items") }}{% endblock %}
 {% block content %}
 <div id="action-items">
   <div class="sticky top-14 z-10 w-fit rounded-control bg-bg text-meta text-secondary has-[.htmx-request]:border has-[.htmx-request]:border-control has-[.htmx-request]:px-3 has-[.htmx-request]:py-1" role="status">

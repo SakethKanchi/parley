@@ -2,13 +2,12 @@
 {% import "people.html" as people %}
 {% import "ui.html" as ui %}
 {% block title %}Analytics{% endblock %}
+{% block crumb %}{{ ui::toolbar_title("Analytics") }}{% endblock %}
 {% block content %}
-<h1 class="page-title">Analytics</h1>
-{% if shell.guild().is_some() %}<p class="mt-1.5 text-secondary">How this server meets</p>{% endif %}
 {% if failed %}
-  <div class="mt-8 max-w-xl">{{ ui::alert("Could not load analytics. Reload this page to try again.") }}</div>
+  <div class="max-w-xl">{{ ui::alert("Could not load analytics. Reload this page to try again.") }}</div>
 {% else if let Some(analytics) = analytics %}
-  <dl class="panel mt-7 grid grid-cols-2 tabular-nums lg:grid-cols-4 [&>div]:border-border [&>div]:px-5 [&>div]:py-4 max-lg:[&>div:nth-child(-n+2)]:border-b max-lg:[&>div:nth-child(odd)]:border-r lg:[&>div:not(:last-child)]:border-r">
+  <dl class="panel grid grid-cols-2 tabular-nums lg:grid-cols-4 [&>div]:border-border [&>div]:px-5 [&>div]:py-4 max-lg:[&>div:nth-child(-n+2)]:border-b max-lg:[&>div:nth-child(odd)]:border-r lg:[&>div:not(:last-child)]:border-r">
     <div class="flex flex-col">
       <dt class="order-2 mt-0.5 text-secondary">Meetings <span class="block text-muted">{{ analytics.active_days }} active day{% if analytics.active_days != 1 %}s{% endif %}</span></dt>
       <dd class="page-title">{{ analytics.total_meetings }}</dd>
@@ -27,7 +26,7 @@
     </div>
   </dl>
 
-  <section class="mt-10">
+  <section class="mt-8">
     <div class="flex flex-wrap items-baseline gap-x-3">
       <h2 class="section-title">Meetings per day</h2>
       <p class="text-xs text-muted">Last 30 days</p>
@@ -37,52 +36,40 @@
     {% include "analytics/timeline.html" %}
   </section>
 
-  <section class="mt-10">
-    <h2 class="section-title">Talk time by person</h2>
-    {% if analytics.talk_leaders == 0 %}
-      <p class="mt-3 text-muted">No speaker data yet.</p>
-    {% else %}
-      <ol role="list" class="panel mt-3 space-y-2 px-4 py-4 tabular-nums">
-        {% for person in analytics.people.iter().take(*analytics.talk_leaders) %}
-        <li class="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-5 gap-y-1 max-lg:pb-1 lg:grid-cols-[minmax(9rem,13rem)_minmax(0,3fr)_minmax(12rem,auto)]">
-          <span class="flex min-w-0 items-center gap-2">{{ people::avatar(person.name, "size-5 text-[9px]") }}<span class="speaker truncate">{{ person.name }}</span></span>
-          <svg aria-hidden="true" class="order-last h-5 w-full overflow-hidden rounded-mark max-lg:col-span-2 lg:order-none" viewBox="0 0 100 20" preserveAspectRatio="none">
-            <rect class="fill-rail" width="100" height="20"/>
-            <rect width="{{ person.talk_percent }}" height="20" rx="1" style="fill:{{ crate::pages::person_color(person.name) }}"/>
-          </svg>
-          <span class="text-right text-xs text-secondary">{{ person.talk_time() }} · {{ person.talk_percent }}% <span class="text-muted">· {{ person.words }} word{% if person.words != 1 %}s{% endif %}</span></span>
-        </li>
-        {% endfor %}
-      </ol>
-    {% endif %}
-  </section>
-
-  <section class="mt-10">
+  <section class="mt-8">
     <div class="flex flex-wrap items-baseline gap-x-3">
-      <h2 id="participation-heading" class="section-title">Participation</h2>
+      <h2 id="people-heading" class="section-title">People</h2>
       <p class="text-xs text-muted tabular-nums">{{ analytics.people.len() }} {% if analytics.people.len() == 1 %}person{% else %}people{% endif %}</p>
     </div>
     {% if analytics.people.is_empty() %}
       <p class="mt-3 text-muted">No participation data yet.</p>
     {% else %}
-      <div class="panel mt-3 overflow-x-auto" role="region" aria-labelledby="participation-heading" tabindex="0">
-        <table aria-labelledby="participation-heading" class="w-full min-w-md border-collapse text-right tabular-nums">
-          <thead class="column-head border-b border-border">
-            <tr>
-              <th scope="col" class="px-4 py-2.5 text-left">Person</th>
-              <th scope="col" class="px-4 py-2.5">Meetings attended</th>
-              <th scope="col" class="px-4 py-2.5">Talk time</th>
+      <div class="panel mt-3 overflow-x-auto" role="region" aria-labelledby="people-heading" tabindex="0">
+        <table aria-labelledby="people-heading" class="w-full min-w-2xl border-separate border-spacing-0 text-right tabular-nums [&_tbody_tr:not(:last-child)>*]:border-b [&_tbody_tr>*]:border-border">
+          <thead class="column-head whitespace-nowrap">
+            <tr class="*:border-b *:border-border">
+              <th scope="col" class="sticky left-0 z-1 rounded-tl-panel bg-surface px-4 py-2.5 text-left">Person</th>
+              <th scope="col" class="w-2/5 px-4 py-2.5 text-left">Talk time</th>
               <th scope="col" class="px-4 py-2.5">Words spoken</th>
+              <th scope="col" class="px-4 py-2.5">Meetings attended</th>
               <th scope="col" class="px-4 py-2.5">Action items done</th>
             </tr>
           </thead>
-          <tbody class="divide-y divide-border">
+          <tbody>
             {% for person in analytics.people %}
-            <tr class="hover:bg-hover/60">
-              <th scope="row" class="px-4 py-2.5 text-left font-medium whitespace-nowrap"><span class="inline-flex items-center gap-2.5">{{ people::avatar(person.name) }}<span>{{ person.name }}</span></span></th>
-              <td class="px-4 py-2.5">{{ person.meetings }}</td>
-              <td class="px-4 py-2.5 whitespace-nowrap text-secondary">{{ person.talk_time() }}</td>
+            <tr class="group/person hover:bg-hover">
+              <th scope="row" class="sticky left-0 z-1 bg-surface px-4 py-2.5 text-left font-medium whitespace-nowrap group-last/person:rounded-bl-panel group-hover/person:bg-hover"><span class="inline-flex items-center gap-2.5">{{ people::avatar(person.name) }}<span class="max-w-32 truncate sm:max-w-56">{{ person.name }}</span></span></th>
+              <td class="px-4 py-2.5">
+                <span class="flex items-center gap-4">
+                  <span class="w-24 shrink-0 text-left whitespace-nowrap">{{ person.talk_time() }} · {{ person.talk_percent }}%</span>
+                  <svg aria-hidden="true" class="h-3 min-w-0 flex-1 overflow-hidden rounded-mark" viewBox="0 0 100 12" preserveAspectRatio="none">
+                    <rect class="fill-rail" width="100" height="12"/>
+                    <rect width="{{ person.talk_percent }}" height="12" style="fill:{{ crate::pages::person_color(person.name) }}"/>
+                  </svg>
+                </span>
+              </td>
               <td class="px-4 py-2.5 text-secondary">{{ person.words }}</td>
+              <td class="px-4 py-2.5">{{ person.meetings }}</td>
               <td class="px-4 py-2.5 whitespace-nowrap">{{ person.tasks_done }} / {{ person.tasks_total }}</td>
             </tr>
             {% endfor %}

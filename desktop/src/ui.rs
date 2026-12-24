@@ -68,13 +68,12 @@ pub(crate) fn keep_selection(
     selected: Option<i64>,
     position: Option<usize>,
 ) -> Option<i64> {
-    let position = position?;
     let mut replacement = None;
     for (index, id) in ids.enumerate() {
         if Some(id) == selected {
             return selected;
         }
-        if index <= position {
+        if position.is_some_and(|position| index <= position) {
             replacement = Some(id);
         }
     }
@@ -261,7 +260,6 @@ pub(crate) fn row_actions(
 ) -> impl IntoElement {
     let handler: RowHandler = Rc::new(handler);
     let actions = Rc::new(actions);
-    let list_focus = selection_focus.clone();
     let highlighted = placement.highlighted(selected);
     let fill = if highlighted {
         t::active().selected
@@ -272,13 +270,6 @@ pub(crate) fn row_actions(
         .relative()
         .group(ROW_ACTIONS)
         .hover(|style| style.bg(rgb(fill)))
-        .when(!selected, |row| {
-            row.on_mouse_move(move |_, window, cx| {
-                if list_focus.is_focused(window) {
-                    window.blur(cx);
-                }
-            })
-        })
         .when(highlighted, |row| {
             row.bg(rgb(fill))
                 .border_t_1()
@@ -671,6 +662,18 @@ mod tests {
         px, size,
     };
     use gpui_component::Root;
+
+    #[test]
+    fn keeps_a_selection_when_the_row_first_appears() {
+        assert_eq!(
+            super::keep_selection([2, 7, 9].into_iter(), Some(7), None),
+            Some(7)
+        );
+        assert_eq!(
+            super::keep_selection([2, 9].into_iter(), Some(7), None),
+            None
+        );
+    }
 
     struct ButtonSize;
 

@@ -328,6 +328,109 @@ async fn check_ask_escape(cx: &mut TestAppContext, width: f32) {
 }
 
 #[gpui::test]
+async fn split_list_merge_reloads_the_open_target_and_closes_the_open_source(
+    cx: &mut TestAppContext,
+) {
+    cx.executor().allow_parking();
+    cx.update(|cx| {
+        theme::install_components(cx);
+        crate::bind_keys(cx);
+    });
+    let demo = Demo::seed();
+    let store = Arc::new(Store::open(demo.0.join("meetings.db")).unwrap());
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    let data = AppData::detached(store.clone(), demo.0.clone(), runtime.handle().clone()).unwrap();
+    let (mut visual, meeting) = open(cx, data, 1).await;
+    visual.simulate_resize(size(px(1440.), px(1400.)));
+    visual.update(|window, cx| window.draw(cx).clear(cx));
+
+    let executor = cx.executor().clone();
+    let merge = |visual: &mut VisualTestContext, title, target, source| {
+        let row = visual.debug_bounds(title).unwrap();
+        visual.simulate_mouse_move(row.center(), None, Default::default());
+        visual.update(|window, cx| window.draw(cx).clear(cx));
+        click(visual, target);
+        for _ in 0..30 {
+            visual.run_until_parked();
+            visual.update(|window, cx| window.draw(cx).clear(cx));
+            if visual.debug_bounds(source).is_some() {
+                break;
+            }
+            executor.advance_clock(Duration::from_millis(20));
+        }
+        click(visual, source);
+        click(visual, "confirm-merge-meeting");
+    };
+    let wait_for_merge = |source, target| {
+        let store = store.clone();
+        runtime.spawn(async move {
+            tokio::time::timeout(Duration::from_secs(3), async move {
+                loop {
+                    if store.get_meeting(source).unwrap().is_none()
+                        && store
+                            .get_meeting(target)
+                            .unwrap()
+                            .is_some_and(|meeting| !meeting.is_active())
+                    {
+                        break;
+                    }
+                    tokio::time::sleep(Duration::from_millis(10)).await;
+                }
+            })
+            .await
+            .expect("the meeting merge should finish");
+        })
+    };
+    let merged_count =
+        store.list_utterances(1).unwrap().len() + store.list_utterances(2).unwrap().len();
+    merge(
+        &mut visual,
+        "Launch go/no-go: solo ships Friday",
+        "Merge meeting-1",
+        "merge-source-2",
+    );
+    wait_for_merge(2, 1).await.unwrap();
+    cx.condition(&meeting, |view, _| {
+        view.detail
+            .as_ref()
+            .is_some_and(|detail| detail.status.pending() || detail.lines.len() == merged_count)
+    })
+    .await;
+    visual.run_until_parked();
+    executor.advance_clock(Duration::from_secs(3));
+    cx.condition(&meeting, |view, _| {
+        view.detail
+            .as_ref()
+            .is_some_and(|detail| detail.lines.len() == merged_count)
+    })
+    .await;
+
+    visual.update(|window, cx| window.draw(cx).clear(cx));
+    merge(
+        &mut visual,
+        "Sprint retro after the demo weekend",
+        "Merge meeting-3",
+        "merge-source-1",
+    );
+    wait_for_merge(1, 3).await.unwrap();
+    let shell = visual.update(|window, cx| {
+        window
+            .root::<Root>()
+            .flatten()
+            .unwrap()
+            .read(cx)
+            .view()
+            .clone()
+            .downcast::<crate::AppShell>()
+            .unwrap()
+    });
+    cx.condition(&shell, |view, _| view.meeting().is_none())
+        .await;
+    visual.update(|window, cx| window.draw(cx).clear(cx));
+    assert!(visual.debug_bounds("no-meeting-open").is_some());
+}
+
+#[gpui::test]
 async fn seeded_meeting_actions_persist_and_topic_jumps(cx: &mut TestAppContext) {
     // SQLite work runs on real Tokio threads. Let the scheduler wait for their wakeups.
     cx.executor().allow_parking();

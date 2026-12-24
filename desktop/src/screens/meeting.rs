@@ -31,7 +31,12 @@ use super::{Navigate, Screen, meetings::row::avatar};
 use actions::{Ask, Work};
 use model::{Detail, Link};
 
-type ListChanged = dyn Fn(Option<i64>, &mut gpui::App);
+pub(crate) enum MeetingChange {
+    Deleted(i64),
+    Merged { target: i64, sources: Vec<i64> },
+}
+
+type ListChanged = dyn Fn(MeetingChange, &mut gpui::App);
 
 pub struct Meeting {
     id: i64,
@@ -89,7 +94,7 @@ impl Meeting {
         }
     }
 
-    fn reload(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn reload(&mut self, cx: &mut Context<Self>) {
         self.load_error = None;
         let data = self.data.clone();
         let id = self.id;

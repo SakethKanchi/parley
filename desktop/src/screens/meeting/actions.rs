@@ -13,7 +13,7 @@ use web_api::{AppState, ops};
 use crate::{AppData, theme, ui};
 
 use super::{
-    Meeting, Navigate, Screen,
+    Meeting, MeetingChange, Navigate, Screen,
     model::{Detail, message},
     secondary,
 };
@@ -39,7 +39,7 @@ impl Meeting {
         action: super::Id,
         window: &mut Window,
         cx: &mut App,
-        on_change: impl Fn(Option<i64>, &mut App) + 'static,
+        on_change: impl Fn(MeetingChange, &mut App) + 'static,
     ) -> WeakEntity<Self> {
         let handle = window.window_handle();
         let view = cx.new(|cx| {
@@ -172,6 +172,7 @@ impl Meeting {
         self.run(
             Work::Retry,
             ops::start_retry(self.data.state.clone(), self.id),
+            None,
             cx,
         );
     }
@@ -180,6 +181,7 @@ impl Meeting {
         &mut self,
         work: Work,
         operation: impl Future<Output = ops::Result<()>> + Send + 'static,
+        change: Option<MeetingChange>,
         cx: &mut Context<Self>,
     ) {
         if self.work.is_some() {
@@ -206,7 +208,9 @@ impl Meeting {
                         };
                         ui::notify(view.window, Notification::success(message), cx);
                         if let Some(changed) = &view.list_changed {
-                            changed((work == Work::Delete).then_some(view.id), cx);
+                            if let Some(change) = change {
+                                changed(change, cx);
+                            }
                         } else if work == Work::Delete {
                             cx.emit(Navigate(Screen::Meetings));
                         } else {
@@ -251,7 +255,7 @@ impl Meeting {
                             let _ = view.update(cx, |meeting, cx| {
                                 let state = meeting.data.state.clone();
                                 let id = meeting.id;
-                                meeting.run(Work::Delete, async move { ops::remove_dashboard_meeting(&state, id).await }, cx);
+                                meeting.run(Work::Delete, async move { ops::remove_dashboard_meeting(&state, id).await }, Some(MeetingChange::Deleted(id)), cx);
                             });
                             window.close_dialog(cx);
                         })))
@@ -259,13 +263,9 @@ impl Meeting {
     }
 
     fn confirm_merge(&self, window: &mut Window, cx: &mut Context<Self>) {
-        let links = self
-            .detail
-            .as_ref()
-            .expect("merge requires a meeting")
-            .links
-            .sources
-            .clone();
+        let detail = self.detail.as_ref().expect("merge requires a meeting");
+        let links = detail.links.sources.clone();
+        let title = format!("Merge into {}", detail.title);
         let selected = Rc::new(RefCell::new(BTreeSet::new()));
         let view = cx.weak_entity();
         let keep_alive = self.list_changed.as_ref().map(|_| cx.entity());
@@ -278,7 +278,7 @@ impl Meeting {
             let _ = &keep_alive;
             let cancel = ui::button("cancel-meeting-merge", ui::Variant::Default).label("Cancel")
                 .on_click(|_, window, cx| window.close_dialog(cx));
-            let dialog = dialog.title("Merge into this meeting").entrance(entrance);
+            let dialog = dialog.title(title.clone()).entrance(entrance);
             if links.is_empty() {
                 return dialog.child(secondary("There are no other finished meetings in this server to merge."))
                     .footer(div().flex().justify_end().child(cancel));
@@ -305,10 +305,20 @@ impl Meeting {
                 ui::button("confirm-meeting-merge", ui::Variant::Danger).label("Merge selected meetings")
                     .disabled(checked.is_empty()).debug_selector(|| "confirm-merge-meeting".into())
                     .on_click(move |_, window, cx| {
-                        let sources = selected.borrow().iter().copied().map(Ok).collect();
                         let _ = view.update(cx, |meeting, cx| {
+                            let sources = selected.borrow();
+                            let target = meeting.id;
                             let state = meeting.data.state.clone();
-                            meeting.run(Work::Merge, ops::start_merge(state, meeting.id, sources), cx);
+                            let change = meeting.list_changed.as_ref().map(|_| MeetingChange::Merged {
+                                target,
+                                sources: sources.iter().copied().collect(),
+                            });
+                            meeting.run(
+                                Work::Merge,
+                                ops::start_merge(state, target, sources.iter().copied().map(Ok).collect()),
+                                change,
+                                cx,
+                            );
                         });
                         window.close_dialog(cx);
                     })

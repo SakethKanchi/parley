@@ -5,6 +5,7 @@ use std::{
     fs::File,
     io::{self, Read},
     path::{Path, PathBuf},
+    sync::{Arc, Mutex},
     time::Duration,
 };
 
@@ -87,8 +88,22 @@ impl UiPreferences {
         if cx.has_global::<Self>() {
             return;
         }
+        let file = Arc::new(Mutex::new(PreferenceFile {
+            path: data_dir.join(FILE_NAME),
+            saved: initial,
+            quitting: false,
+        }));
         let (writer, reader) = watch::channel(initial);
-        tokio.spawn(save_changes(data_dir.join(FILE_NAME), reader));
+        tokio.spawn(save_changes(file.clone(), reader));
+        cx.on_app_quit(move |cx| {
+            let current = Self::get(cx);
+            let file = file.clone();
+            // The main quit handler can shut down Tokio before this handler runs.
+            cx.background_executor().spawn(async move {
+                file.lock().unwrap().write(current, true);
+            })
+        })
+        .detach();
         cx.set_global(Self {
             current: initial,
             writer,
@@ -110,7 +125,28 @@ impl UiPreferences {
     }
 }
 
-async fn save_changes(path: PathBuf, mut reader: watch::Receiver<Preferences>) {
+struct PreferenceFile {
+    path: PathBuf,
+    saved: Preferences,
+    quitting: bool,
+}
+
+impl PreferenceFile {
+    fn write(&mut self, prefs: Preferences, quitting: bool) {
+        if self.quitting {
+            return;
+        }
+        self.quitting = quitting;
+        if prefs != self.saved {
+            match prefs.save(&self.path) {
+                Ok(()) => self.saved = prefs,
+                Err(error) => eprintln!("Could not save desktop UI preferences: {error}"),
+            }
+        }
+    }
+}
+
+async fn save_changes(file: Arc<Mutex<PreferenceFile>>, mut reader: watch::Receiver<Preferences>) {
     while reader.changed().await.is_ok() {
         while {
             tokio::time::sleep(SAVE_DELAY).await;
@@ -119,9 +155,7 @@ async fn save_changes(path: PathBuf, mut reader: watch::Receiver<Preferences>) {
             reader.borrow_and_update();
         }
         let prefs = *reader.borrow_and_update();
-        let path = path.clone();
-        if let Ok(Err(error)) = tokio::task::spawn_blocking(move || prefs.save(&path)).await {
-            eprintln!("Could not save desktop UI preferences: {error}");
-        }
+        let file = file.clone();
+        let _ = tokio::task::spawn_blocking(move || file.lock().unwrap().write(prefs, false)).await;
     }
 }

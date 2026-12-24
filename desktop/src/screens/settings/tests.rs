@@ -70,6 +70,36 @@ async fn unchecking_a_skipped_channel_saves_the_rest(cx: &mut TestAppContext) {
     assert_eq!(saved.auto_join, Some(true));
 }
 
+#[gpui::test]
+async fn reloading_recording_channels_keeps_unsaved_edits(cx: &mut TestAppContext) {
+    let temp = TempDir::new();
+    let mut data = temp.app_data();
+    data.guild_id = Some("guild".into());
+    let store = data.state.store.clone();
+    let patch = json!({"autoJoin": true, "autoJoinExcludedChannels": ["11", "12"]});
+    store::config::set_guild_config(&store, "guild", patch.as_object().unwrap()).unwrap();
+    let (mut visual, settings) = open_settings(cx, data);
+    cx.condition(&settings, |view, _| view.config.is_some())
+        .await;
+    visual.update(|_, cx| settings.update(cx, |view, cx| view.show(Section::Recording, cx)));
+    for selector in [
+        "recording-auto-join",
+        "skip-11",
+        "refresh-recording-channels",
+        "save-recording",
+    ] {
+        visual.update(|window, cx| window.draw(cx).clear(cx));
+        let control = visual
+            .debug_bounds(selector)
+            .unwrap_or_else(|| panic!("{selector}"));
+        visual.simulate_click(control.center(), Default::default());
+    }
+    cx.condition(&settings, |view, _| view.busy.is_none()).await;
+    let saved = store::config::get_guild_config(&store, "guild").unwrap();
+    assert_eq!(saved.auto_join, Some(false));
+    assert_eq!(saved.auto_join_excluded_channels, ["12"]);
+}
+
 #[cfg(target_os = "linux")]
 #[gpui::test]
 async fn login_switch_uses_the_autostart_file_and_keeps_its_value_on_error(

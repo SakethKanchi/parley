@@ -28,8 +28,15 @@ use crate::{
     actions::{self, Id, NextControl, PreviousControl, Run},
     palette,
     screens::{
-        Navigate, Screen, action_items::ActionItems, analytics::Analytics, first_run::FirstRun,
-        live::Live, meeting::Meeting, meetings::Meetings, search::Search, settings::Settings,
+        Navigate, Screen,
+        action_items::ActionItems,
+        analytics::Analytics,
+        first_run::FirstRun,
+        live::Live,
+        meeting::{Meeting, MeetingChange},
+        meetings::Meetings,
+        search::Search,
+        settings::Settings,
     },
     theme, ui,
 };
@@ -189,7 +196,7 @@ pub struct AppShell {
     setup_gaps: Vec<setup_gaps::SetupGap>,
     route: Screen,
     routed: RoutedView,
-    meetings: Option<(Entity<Meetings>, Subscription)>,
+    meetings: Option<(Entity<Meetings>, [Subscription; 2])>,
     meeting_split: Split,
     _bounds: Subscription,
     _refresh: Task<()>,
@@ -296,7 +303,7 @@ impl AppShell {
     fn build_view(
         data: &AppData,
         route: Screen,
-        meetings: &mut Option<(Entity<Meetings>, Subscription)>,
+        meetings: &mut Option<(Entity<Meetings>, [Subscription; 2])>,
         cx: &mut Context<Self>,
     ) -> RoutedView {
         let data = data.clone();
@@ -306,7 +313,10 @@ impl AppShell {
                 let navigation = cx.subscribe(&view, |shell, _, event: &Navigate, cx| {
                     shell.navigate(event.0, cx);
                 });
-                (view, navigation)
+                let changed = cx.subscribe(&view, |shell, _, event: &MeetingChange, cx| {
+                    shell.meeting_changed(event, cx);
+                });
+                (view, [navigation, changed])
             });
             list.update(cx, |view, cx| view.set_open(route, cx));
             if route == Screen::Meetings {
@@ -328,6 +338,24 @@ impl AppShell {
             Screen::Analytics => RoutedView::new(cx.new(|cx| Analytics::new(data, route, cx)), cx),
             Screen::Settings => RoutedView::new(cx.new(|cx| Settings::new(data, route, cx)), cx),
             Screen::FirstRun => RoutedView::new(cx.new(|cx| FirstRun::new(data, route, cx)), cx),
+        }
+    }
+
+    fn meeting_changed(&mut self, change: &MeetingChange, cx: &mut Context<Self>) {
+        let Screen::Meeting(open) = self.route else {
+            return;
+        };
+        match change {
+            MeetingChange::Deleted(id) if *id == open => self.navigate(Screen::Meetings, cx),
+            MeetingChange::Merged { sources, .. } if sources.contains(&open) => {
+                self.navigate(Screen::Meetings, cx);
+            }
+            MeetingChange::Merged { target, .. } if *target == open => {
+                if let Some(meeting) = self.meeting() {
+                    meeting.update(cx, Meeting::reload);
+                }
+            }
+            _ => {}
         }
     }
 
@@ -381,7 +409,7 @@ impl AppShell {
                 }
             }
             Id::Back => {}
-            _ if self.uses_meeting_list(id, window) => {
+            _ if self.uses_meeting_list(id, window, cx) => {
                 if let Some((meetings, _)) = &self.meetings {
                     meetings.update(cx, |view, cx| view.run_action(id, window, cx));
                 }
@@ -407,23 +435,25 @@ impl AppShell {
         }
     }
 
-    fn uses_meeting_list(&self, id: Id, window: &Window) -> bool {
+    fn uses_meeting_list(&self, id: Id, window: &Window, cx: &App) -> bool {
         self.route == Screen::Meetings
             || (matches!(self.route, Screen::Meeting(_))
                 && split::meetings_visible(window.viewport_size().width)
-                && matches!(
-                    id,
-                    Id::Next | Id::Previous | Id::Open | Id::OpenMeeting | Id::DeleteMeeting
-                ))
+                && match id {
+                    Id::Next | Id::Previous | Id::Open | Id::OpenMeeting => true,
+                    Id::Export | Id::Merge | Id::DeleteMeeting => {
+                        self.list_selection_focused(window, cx)
+                    }
+                    _ => false,
+                })
     }
 
     fn list_selection_focused(&self, window: &Window, cx: &App) -> bool {
         match self.route {
-            Screen::Meetings | Screen::Meeting(_) if self.uses_meeting_list(Id::Open, window) => {
-                self.meetings
-                    .as_ref()
-                    .is_some_and(|(view, _)| view.read(cx).selection_focus.is_focused(window))
-            }
+            Screen::Meetings | Screen::Meeting(_) => self
+                .meetings
+                .as_ref()
+                .is_some_and(|(view, _)| view.read(cx).selection_focus.is_focused(window)),
             Screen::ActionItems => self
                 .routed
                 .view
@@ -444,7 +474,7 @@ impl AppShell {
         match id {
             Id::Navigate(_) | Id::FocusSearch | Id::Palette | Id::Shortcuts => true,
             Id::Back => matches!(self.route, Screen::Meeting(_)),
-            _ if self.uses_meeting_list(id, window) => self
+            _ if self.uses_meeting_list(id, window, cx) => self
                 .meetings
                 .as_ref()
                 .is_some_and(|(view, _)| view.read(cx).action_available(id)),
@@ -708,7 +738,8 @@ impl Render for AppShell {
             .on_action(cx.listener(|_, _: &NextControl, window, cx| window.focus_next(cx)))
             .on_action(cx.listener(|_, _: &PreviousControl, window, cx| window.focus_prev(cx)))
             .on_action(cx.listener(|shell, action: &Run, window, cx| {
-                if matches!(action.0, Id::Open | Id::DeleteMeeting | Id::DeleteItem)
+                if (matches!(action.0, Id::Open | Id::DeleteItem)
+                    || (action.0 == Id::DeleteMeeting && shell.route == Screen::Meetings))
                     && !shell.list_selection_focused(window, cx)
                 {
                     cx.propagate();

@@ -10,7 +10,10 @@ use web_api::ops::{self, DayGroup};
 
 use crate::{AppData, actions::Id, meeting_rows::MeetingHistory, shell::split, theme, ui};
 
-use super::{Navigate, Screen, meeting::Meeting};
+use super::{
+    Navigate, Screen,
+    meeting::{Meeting, MeetingChange},
+};
 
 pub struct Meetings {
     data: AppData,
@@ -211,7 +214,10 @@ impl Meetings {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self
+        if matches!(action, Id::Open | Id::OpenMeeting) {
+            self.selected = Some(id);
+            cx.emit(Navigate(Screen::Meeting(id)));
+        } else if self
             .row_work
             .as_ref()
             .and_then(WeakEntity::upgrade)
@@ -222,9 +228,6 @@ impl Meetings {
                 Notification::warning("Finish the current action first."),
                 cx,
             );
-        } else if matches!(action, Id::Open | Id::OpenMeeting) {
-            self.selected = Some(id);
-            cx.emit(Navigate(Screen::Meeting(id)));
         } else {
             let list = cx.weak_entity();
             self.row_work = Some(Meeting::open_row_action(
@@ -233,16 +236,14 @@ impl Meetings {
                 action,
                 window,
                 cx,
-                move |deleted, cx| {
+                move |change, cx| {
                     let _ = list.update(cx, |list, cx| {
                         list.load = None;
-                        if let Some(id) = deleted {
+                        if let MeetingChange::Deleted(id) = change {
                             list.remove_row(id);
-                            if list.open == Some(id) {
-                                cx.emit(Navigate(Screen::Meetings));
-                            }
                             cx.notify();
                         }
+                        cx.emit(change);
                         list.refresh(cx);
                     });
                 },
@@ -361,6 +362,7 @@ impl Meetings {
 }
 
 impl EventEmitter<Navigate> for Meetings {}
+impl EventEmitter<MeetingChange> for Meetings {}
 
 impl Render for Meetings {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {

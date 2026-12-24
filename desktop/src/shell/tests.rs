@@ -78,9 +78,12 @@ async fn responsive_workspace_keeps_selection_and_restores_the_active_tab(cx: &m
     assert!(visual.debug_bounds("meeting-transcript-content").is_some());
     visual.update(|window, cx| shell.read(cx).focus.clone().focus(window, cx));
     redraw(&mut visual);
-    visual.simulate_keystrokes("backspace");
+    visual.simulate_keystrokes("enter");
     redraw(&mut visual);
-    assert!(!visual.update(|window, cx| window.has_active_dialog(cx)));
+    assert_eq!(
+        shell.read_with(&visual, |shell, _| shell.route),
+        Screen::Meeting(newest)
+    );
     visual.simulate_keystrokes("k backspace");
     for _ in 0..30 {
         redraw(&mut visual);
@@ -129,6 +132,70 @@ async fn responsive_workspace_keeps_selection_and_restores_the_active_tab(cx: &m
     assert!(visual.debug_bounds("meetings-view").is_some());
     assert!(visual.debug_bounds("no-meeting-open").is_some());
     assert!(visual.debug_bounds("meeting-transcript-content").is_none());
+}
+
+#[gpui::test]
+async fn split_exports_from_the_same_target_in_the_palette_and_shortcut(cx: &mut TestAppContext) {
+    let store = Arc::new(Store::open(":memory:").unwrap());
+    save_meeting(&store, "guild", "Selected meeting", "2026-12-16");
+    let open = save_meeting(&store, "guild", "Open meeting", "2026-12-17");
+    let (window, shell) = open_workspace(store, Screen::Meeting(open), cx).await;
+    let mut visual = VisualTestContext::from_window(window.into(), cx);
+    visual.simulate_resize(gpui::size(px(1440.), px(900.)));
+    redraw(&mut visual);
+    visual.simulate_keystrokes("down");
+    redraw(&mut visual);
+
+    let dir = shell.read_with(&visual, |shell, _| shell.data.state.data_dir.clone());
+    std::fs::create_dir_all(&dir).unwrap();
+    for (list_has_focus, title, date) in [
+        (true, "Selected meeting", "2026-12-16"),
+        (false, "Open meeting", "2026-12-17"),
+    ] {
+        if !list_has_focus {
+            visual.update(|window, cx| shell.read(cx).focus.clone().focus(window, cx));
+            redraw(&mut visual);
+        }
+        for palette in [false, true] {
+            if palette {
+                visual.simulate_keystrokes("secondary-k");
+                redraw(&mut visual);
+                visual.simulate_input("Export meeting");
+                redraw(&mut visual);
+                visual.simulate_keystrokes("enter");
+            } else {
+                visual.simulate_keystrokes("secondary-e");
+            }
+            redraw(&mut visual);
+            assert!(cx.did_prompt_for_new_path());
+            let path = dir.join(format!("{list_has_focus}-{palette}.md"));
+            cx.simulate_new_path_selection(|_| Some(path.clone()));
+            let markdown = TOKIO
+                .spawn(async move {
+                    tokio::time::timeout(Duration::from_secs(2), async {
+                        loop {
+                            if let Ok(contents) = std::fs::read_to_string(&path)
+                                && !contents.is_empty()
+                            {
+                                std::fs::remove_file(path).unwrap();
+                                break contents;
+                            }
+                            tokio::time::sleep(Duration::from_millis(10)).await;
+                        }
+                    })
+                    .await
+                    .unwrap()
+                })
+                .await
+                .unwrap();
+            assert_eq!(
+                markdown.lines().next(),
+                Some(format!("# {title} — {date}").as_str()),
+                "list focus: {list_has_focus}; palette: {palette}"
+            );
+        }
+    }
+    std::fs::remove_dir(dir).unwrap();
 }
 
 #[gpui::test]
@@ -393,7 +460,7 @@ async fn enter_activates_the_tab_focused_control_instead_of_the_selected_row(
 }
 
 #[gpui::test]
-async fn delete_keys_ignore_a_selection_when_another_row_is_hovered(cx: &mut TestAppContext) {
+async fn moving_the_pointer_does_not_take_keyboard_focus_from_the_list(cx: &mut TestAppContext) {
     let store = Arc::new(Store::open(":memory:").unwrap());
     let selected = save_meeting(&store, "guild", "Selected meeting", "2026-12-17");
     store
@@ -408,15 +475,11 @@ async fn delete_keys_ignore_a_selection_when_another_row_is_hovered(cx: &mut Tes
     let hovered = visual.debug_bounds("Hovered meeting").unwrap().center();
     visual.simulate_mouse_move(hovered, None, Default::default());
     redraw(&mut visual);
-    visual.simulate_keystrokes("backspace delete");
-    for _ in 0..10 {
-        redraw(&mut visual);
-    }
-    assert!(!visual.update(|window, cx| window.has_active_dialog(cx)));
-    assert!(store.get_meeting(selected).unwrap().is_some());
+    visual.simulate_keystrokes("enter");
+    redraw(&mut visual);
     assert_eq!(
         shell.read_with(&visual, |shell, _| shell.route),
-        Screen::Meetings
+        Screen::Meeting(selected)
     );
 }
 

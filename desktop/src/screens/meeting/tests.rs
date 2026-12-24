@@ -200,6 +200,59 @@ fn click(cx: &mut VisualTestContext, selector: &'static str) {
 }
 
 #[gpui::test]
+async fn escape_blurs_the_ask_field_before_leaving_the_meeting(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    cx.update(|cx| {
+        theme::install_components(cx);
+        crate::bind_keys(cx);
+    });
+    let demo = Demo::seed();
+    let store = Arc::new(Store::open(demo.0.join("meetings.db")).unwrap());
+    let guild = store.get_meeting(1).unwrap().unwrap().guild_id.unwrap();
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    let mut data = AppData::detached(store, demo.0.clone(), runtime.handle().clone()).unwrap();
+    data.guild_id = Some(guild.into());
+    let window = cx
+        .update(|cx| {
+            cx.open_window(Default::default(), move |window, cx| {
+                let shell = cx.new(|cx| crate::AppShell::new(data, Screen::Meeting(1), window, cx));
+                cx.new(|cx| gpui_component::Root::new(shell, window, cx))
+            })
+        })
+        .await
+        .unwrap();
+    let shell = window.root(cx).unwrap().read_with(cx, |root, _| {
+        root.view().clone().downcast::<crate::AppShell>().unwrap()
+    });
+    let meeting = shell.read_with(cx, |shell, _| shell.meeting().unwrap());
+    cx.condition(&meeting, |view, _| view.detail.is_some())
+        .await;
+    let mut visual = VisualTestContext::from_window(window.into(), cx);
+    visual.update(|window, cx| window.draw(cx).clear(cx));
+    let input = meeting.read_with(&visual, |view, _| view.input.as_ref().unwrap().0.clone());
+    visual.update(|window, cx| input.update(cx, |input, cx| input.focus(window, cx)));
+    visual.update(|window, cx| window.draw(cx).clear(cx));
+    visual.simulate_input("Keep this draft");
+    visual.simulate_keystrokes("escape");
+    assert_eq!(
+        shell.read_with(&visual, |shell, _| shell.meeting()),
+        Some(meeting)
+    );
+    assert_eq!(
+        input.read_with(&visual, |input, _| input.value()).as_str(),
+        "Keep this draft"
+    );
+    assert!(
+        !visual.update(
+            |window, cx| gpui::Focusable::focus_handle(input.read(cx), cx).is_focused(window)
+        )
+    );
+    visual.update(|window, cx| window.draw(cx).clear(cx));
+    visual.simulate_keystrokes("escape");
+    assert!(shell.read_with(&visual, |shell, _| shell.meeting().is_none()));
+}
+
+#[gpui::test]
 async fn seeded_meeting_actions_persist_and_topic_jumps(cx: &mut TestAppContext) {
     // SQLite work runs on real Tokio threads. Let the scheduler wait for their wakeups.
     cx.executor().allow_parking();

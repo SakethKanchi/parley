@@ -118,7 +118,7 @@ impl ActionItems {
             .into_any_element()
         } else {
             let view = cx.weak_entity();
-            let actions = [
+            let mut actions = [
                 Id::ToggleItem,
                 Id::EditItem,
                 Id::ReassignItem,
@@ -132,12 +132,22 @@ impl ActionItems {
                     crate::actions::entry(id).label
                 },
                 ..ui::RowAction::new(id)
-            });
+            })
+            .to_vec();
+            if item.meeting_id.is_some() {
+                actions.insert(
+                    0,
+                    ui::RowAction {
+                        disabled: busy,
+                        ..ui::RowAction::new(Id::OpenMeeting)
+                    },
+                );
+            }
             ui::row_actions(
                 line,
-                id,
+                (id, item.task.clone().into()),
                 self.selected == Some(id),
-                actions.to_vec(),
+                actions,
                 &self.selection_focus,
                 ui::StripPlacement::Item { wide },
                 move |action, window, cx| {

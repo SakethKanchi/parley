@@ -177,7 +177,7 @@ async fn action_controls_persist_edits_and_merge(cx: &mut gpui::TestAppContext) 
     assert_eq!(reassigned.assignees.len(), 1);
     assert_eq!(reassigned.assignees[0].user_id.as_deref(), Some("nova"));
 
-    visual.simulate_keystrokes("backspace");
+    visual.simulate_keystrokes("up backspace");
     redraw(&mut visual);
     assert!(visual.update(|window, cx| window.has_active_dialog(cx)));
     assert!(get(2).deleted_at.is_none());

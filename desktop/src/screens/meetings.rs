@@ -5,7 +5,7 @@ use gpui::{
     Role, SharedString, Task, WeakEntity, Window, div, list, prelude::*, px,
 };
 
-use gpui_component::scroll::ScrollableElement;
+use gpui_component::{notification::Notification, scroll::ScrollableElement};
 use web_api::ops::{self, DayGroup};
 
 use crate::{AppData, actions::Id, meeting_rows::MeetingHistory, theme, ui};
@@ -20,7 +20,7 @@ pub struct Meetings {
     list: ListState,
     load: Option<Task<()>>,
     row_work: Option<WeakEntity<Meeting>>,
-    selection_focus: FocusHandle,
+    pub(crate) selection_focus: FocusHandle,
     loaded: bool,
     failed: bool,
     selected: Option<i64>,
@@ -77,6 +77,7 @@ impl Meetings {
                 if let Ok(history) = result
                     && history != view.history
                 {
+                    let position = view.selection_position();
                     view.history = history;
                     if view.channel.as_ref().is_some_and(|selected| {
                         !view
@@ -88,6 +89,7 @@ impl Meetings {
                         view.channel = None;
                     }
                     view.rebuild_entries(true);
+                    view.restore_selection(position);
                 }
                 cx.notify();
             });
@@ -118,6 +120,23 @@ impl Meetings {
         if preserve_scroll && top.item_ix < self.entries.len() {
             self.list.scroll_to(top);
         }
+    }
+
+    fn row_ids(&self) -> impl Iterator<Item = i64> {
+        self.entries.iter().filter_map(|entry| match *entry {
+            Entry::Row { index, .. } => Some(self.history.rows[index].id),
+            Entry::Heading(..) => None,
+        })
+    }
+
+    fn selection_position(&self) -> Option<usize> {
+        let selected = self.selected?;
+        self.row_ids().position(|id| id == selected)
+    }
+
+    fn restore_selection(&mut self, position: Option<usize>) {
+        let selected = ui::keep_selection(self.row_ids(), self.selected, position);
+        self.selected = selected;
     }
 
     fn selected_row(&self) -> Option<&crate::meeting_rows::MeetingRow> {
@@ -176,14 +195,21 @@ impl Meetings {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if matches!(action, Id::Open | Id::OpenMeeting) {
-            cx.emit(Navigate(Screen::Meeting(id)));
-        } else if self
+        if self
             .row_work
             .as_ref()
             .and_then(WeakEntity::upgrade)
-            .is_none()
+            .is_some()
         {
+            ui::notify(
+                Some(window.window_handle()),
+                Notification::warning("Finish the current action first."),
+                cx,
+            );
+        } else if matches!(action, Id::Open | Id::OpenMeeting) {
+            self.selected = Some(id);
+            cx.emit(Navigate(Screen::Meeting(id)));
+        } else {
             let list = cx.weak_entity();
             self.row_work = Some(Meeting::open_row_action(
                 self.data.clone(),
@@ -207,6 +233,7 @@ impl Meetings {
 
     fn remove_row(&mut self, id: i64) {
         let mut top = self.list.logical_scroll_top();
+        let position = self.selection_position();
         if let Some((position, first, last)) =
             self.entries
                 .iter()
@@ -228,10 +255,8 @@ impl Meetings {
             top.item_ix = top.item_ix.saturating_sub(removed_above);
         }
         self.history.rows.retain(|row| row.id != id);
-        if self.selected == Some(id) {
-            self.selected = None;
-        }
         self.rebuild_entries(false);
+        self.restore_selection(position);
         if !self.entries.is_empty() {
             top.item_ix = top.item_ix.min(self.entries.len() - 1);
             self.list.scroll_to(top);
@@ -254,8 +279,10 @@ impl Meetings {
             .child(div().truncate().child(label))
             .on_click(cx.listener(move |view, _, _, cx| {
                 if view.channel != id {
+                    let position = view.selection_position();
                     view.channel = id.clone();
                     view.rebuild_entries(false);
+                    view.restore_selection(position);
                     cx.notify();
                 }
             }))
@@ -284,9 +311,8 @@ impl Meetings {
                     window.viewport_size().width >= px(theme::WIDE),
                 )
                 .debug_selector(|| record.title.to_string())
-                .on_click(cx.listener(move |view, _, _, cx| {
-                    view.selected = Some(id);
-                    cx.emit(Navigate(Screen::Meeting(id)));
+                .on_click(cx.listener(move |view, _, window, cx| {
+                    view.perform_row_action(id, Id::OpenMeeting, window, cx);
                 }));
                 let mut actions = vec![
                     ui::RowAction::new(Id::OpenMeeting),
@@ -299,7 +325,7 @@ impl Meetings {
                 let view = cx.weak_entity();
                 ui::row_actions(
                     row,
-                    id,
+                    (id, record.title.clone()),
                     self.selected == Some(id),
                     actions,
                     &self.selection_focus,

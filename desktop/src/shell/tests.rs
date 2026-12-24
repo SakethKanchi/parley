@@ -195,18 +195,69 @@ async fn first_run_does_not_accept_workspace_navigation(cx: &mut TestAppContext)
 }
 
 #[gpui::test]
+async fn enter_activates_the_tab_focused_control_instead_of_the_selected_row(
+    cx: &mut TestAppContext,
+) {
+    let store = Arc::new(Store::open(":memory:").unwrap());
+    save_meeting(&store, "guild", "Selected meeting", "2026-12-17");
+    let (window, shell) = open_workspace(store, Screen::Meetings, cx).await;
+    let mut visual = VisualTestContext::from_window(window.into(), cx);
+    redraw(&mut visual);
+    visual.simulate_keystrokes("down");
+    visual.update(|window, cx| shell.read(cx).focus.clone().focus(window, cx));
+    redraw(&mut visual);
+    visual.simulate_keystrokes("tab tab tab enter");
+    visual.simulate_event(gpui::KeyUpEvent {
+        keystroke: gpui::Keystroke::parse("enter").unwrap(),
+    });
+    assert_eq!(
+        shell.read_with(&visual, |shell, _| shell.route),
+        Screen::Live
+    );
+}
+
+#[gpui::test]
+async fn delete_keys_ignore_a_selection_when_another_row_is_hovered(cx: &mut TestAppContext) {
+    let store = Arc::new(Store::open(":memory:").unwrap());
+    let selected = save_meeting(&store, "guild", "Selected meeting", "2026-12-17");
+    store
+        .set_meeting_status(selected, "done", Some("2026-12-17T12:30:00Z"))
+        .unwrap();
+    save_meeting(&store, "guild", "Hovered meeting", "2026-12-16");
+    let (window, shell) = open_workspace(store.clone(), Screen::Meetings, cx).await;
+    let mut visual = VisualTestContext::from_window(window.into(), cx);
+    redraw(&mut visual);
+    visual.simulate_keystrokes("down");
+    redraw(&mut visual);
+    let hovered = visual.debug_bounds("Hovered meeting").unwrap().center();
+    visual.simulate_mouse_move(hovered, None, Default::default());
+    redraw(&mut visual);
+    visual.simulate_keystrokes("backspace delete");
+    for _ in 0..10 {
+        redraw(&mut visual);
+    }
+    assert!(!visual.update(|window, cx| window.has_active_dialog(cx)));
+    assert!(store.get_meeting(selected).unwrap().is_some());
+    assert_eq!(
+        shell.read_with(&visual, |shell, _| shell.route),
+        Screen::Meetings
+    );
+}
+
+#[gpui::test]
 async fn deleting_a_meeting_from_the_list_keeps_the_list_open(cx: &mut TestAppContext) {
     let store = Arc::new(Store::open(":memory:").unwrap());
     let id = save_meeting(&store, "guild", "Delete from list", "2026-12-17");
     store
         .set_meeting_status(id, "done", Some("2026-12-17T12:30:00Z"))
         .unwrap();
-    save_meeting(&store, "guild", "Keep this meeting", "2026-12-16");
+    save_meeting(&store, "guild", "Earlier in the list", "2026-12-18");
+    let replacement = save_meeting(&store, "guild", "Keep this meeting", "2026-12-16");
     let (window, shell) = open_workspace(store.clone(), Screen::Meetings, cx).await;
     let mut visual = VisualTestContext::from_window(window.into(), cx);
     redraw(&mut visual);
 
-    visual.simulate_keystrokes("down backspace");
+    visual.simulate_keystrokes("down down backspace");
     assert_eq!(
         shell.read_with(&visual, |shell, _| shell.route),
         Screen::Meetings
@@ -251,6 +302,11 @@ async fn deleting_a_meeting_from_the_list_keeps_the_list_open(cx: &mut TestAppCo
     assert_eq!(
         shell.read_with(&visual, |shell, _| shell.route),
         Screen::Meetings
+    );
+    visual.simulate_keystrokes("down enter");
+    assert_eq!(
+        shell.read_with(&visual, |shell, _| shell.route),
+        Screen::Meeting(replacement)
     );
 }
 

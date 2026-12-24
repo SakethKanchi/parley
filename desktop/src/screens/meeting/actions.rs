@@ -157,7 +157,7 @@ impl Meeting {
                                     .path(super::app_actions::entry(super::Id::DeleteMeeting).icon),
                             )
                             .label("Delete")
-                            .tooltip(super::app_actions::entry(super::Id::DeleteMeeting).tip())
+                            .tooltip(super::app_actions::entry(super::Id::DeleteMeeting).label)
                             .disabled(busy)
                             .loading(self.work == Some(Work::Delete))
                             .debug_selector(|| "open-delete-meeting".into())

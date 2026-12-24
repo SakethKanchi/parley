@@ -218,7 +218,7 @@ fn result_row(
         .border_color(rgb(theme::RULE))
         .child(ui::row_actions(
             row,
-            line_id,
+            (line_id, line.text.clone()),
             selected == Some(line_id),
             [Id::OpenMeeting, Id::CopyLine]
                 .map(ui::RowAction::new)

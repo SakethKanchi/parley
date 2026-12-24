@@ -24,7 +24,7 @@ pub struct Search {
     state: State,
     pending: Option<Task<()>>,
     selected: Option<i64>,
-    selection_focus: FocusHandle,
+    pub(crate) selection_focus: FocusHandle,
     reveal: ui::RevealRow,
 }
 

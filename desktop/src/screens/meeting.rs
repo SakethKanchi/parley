@@ -7,7 +7,7 @@ mod tests;
 use std::{collections::HashSet, time::Duration};
 
 use gpui::{
-    AnyElement, AnyWindowHandle, Context, Div, EventEmitter, FocusHandle, IntoElement,
+    AnyElement, AnyWindowHandle, Context, Div, EventEmitter, FocusHandle, Focusable, IntoElement,
     ListAlignment, ListOffset, ListState, Render, Role, SharedString, Subscription, Task, Window,
     div, list, prelude::*, px, rgb,
 };
@@ -136,6 +136,12 @@ impl Meeting {
         self.transcript = true;
         self.line_focus.focus(window, cx);
         cx.notify();
+    }
+
+    pub(crate) fn ask_has_focus(&self, window: &Window, cx: &gpui::App) -> bool {
+        self.input
+            .as_ref()
+            .is_some_and(|(input, _)| input.read(cx).focus_handle(cx).is_focused(window))
     }
 
     fn input(&mut self, window: &mut Window, cx: &mut Context<Self>) {

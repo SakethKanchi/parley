@@ -63,6 +63,24 @@ pub(crate) fn move_selection(
     }
 }
 
+pub(crate) fn keep_selection(
+    ids: impl Iterator<Item = i64>,
+    selected: Option<i64>,
+    position: Option<usize>,
+) -> Option<i64> {
+    let position = position?;
+    let mut replacement = None;
+    for (index, id) in ids.enumerate() {
+        if Some(id) == selected {
+            return selected;
+        }
+        if index <= position {
+            replacement = Some(id);
+        }
+    }
+    replacement
+}
+
 const ROW_ACTIONS: &str = "row-actions";
 
 #[derive(Clone, Copy)]
@@ -154,6 +172,7 @@ struct RowStrip {
     placement: StripPlacement,
     handler: RowHandler,
     row_id: i64,
+    row_title: SharedString,
 }
 
 impl RenderOnce for RowStrip {
@@ -191,6 +210,7 @@ impl RenderOnce for RowStrip {
                     _ => action.label,
                 };
                 icon_button(action.label, entry.icon, action.label, variant)
+                    .accessibility_label(format!("{}: {}", action.label, self.row_title))
                     .tooltip(
                         entry
                             .keys
@@ -210,7 +230,7 @@ impl RenderOnce for RowStrip {
 
 pub(crate) fn row_actions(
     row: Stateful<Div>,
-    row_id: i64,
+    (row_id, row_title): (i64, SharedString),
     selected: bool,
     actions: Vec<RowAction>,
     selection_focus: &FocusHandle,
@@ -219,9 +239,17 @@ pub(crate) fn row_actions(
 ) -> impl IntoElement {
     let handler: RowHandler = Rc::new(handler);
     let actions = Rc::new(actions);
+    let list_focus = selection_focus.clone();
     let row = row
         .relative()
         .group(ROW_ACTIONS)
+        .when(!selected, |row| {
+            row.on_mouse_move(move |_, window, cx| {
+                if list_focus.is_focused(window) {
+                    window.blur(cx);
+                }
+            })
+        })
         .when(selected, |row| {
             row.bg(rgb(t::HOVER)).border_color(rgb(t::AMBER))
         })
@@ -232,6 +260,7 @@ pub(crate) fn row_actions(
             placement,
             handler: handler.clone(),
             row_id,
+            row_title,
         });
     row_menu::RowMenu {
         id: ("row-menu", row_id as u64).into(),

@@ -133,6 +133,8 @@ async fn open(
     });
     let entity = entity.unwrap();
     cx.condition(&entity, |view, _| view.detail.is_some()).await;
+    // The setup banner loads on its own and moves the page, so let it land before measuring clicks.
+    cx.run_until_parked();
     (VisualTestContext::from_window(window.into(), cx), entity)
 }
 

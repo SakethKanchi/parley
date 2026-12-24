@@ -371,7 +371,14 @@ impl AppShell {
             Id::Shortcuts => actions::show_shortcuts(window, cx),
             Id::Back if self.guild_menu_open => self.dismiss_guild_menu(cx),
             Id::Back if matches!(self.route, Screen::Meeting(_)) => {
-                self.navigate_to(Screen::Meetings, window, cx)
+                if self
+                    .meeting()
+                    .is_some_and(|view| view.read(cx).ask_has_focus(window, cx))
+                {
+                    self.focus.focus(window, cx);
+                } else {
+                    self.navigate_to(Screen::Meetings, window, cx);
+                }
             }
             Id::Back => {}
             _ if self.uses_meeting_list(id, window) => {
@@ -408,6 +415,29 @@ impl AppShell {
                     id,
                     Id::Next | Id::Previous | Id::Open | Id::OpenMeeting | Id::DeleteMeeting
                 ))
+    }
+
+    fn list_selection_focused(&self, window: &Window, cx: &App) -> bool {
+        match self.route {
+            Screen::Meetings | Screen::Meeting(_) if self.uses_meeting_list(Id::Open, window) => {
+                self.meetings
+                    .as_ref()
+                    .is_some_and(|(view, _)| view.read(cx).selection_focus.is_focused(window))
+            }
+            Screen::ActionItems => self
+                .routed
+                .view
+                .clone()
+                .downcast::<ActionItems>()
+                .is_ok_and(|view| view.read(cx).selection_focus.is_focused(window)),
+            Screen::Search => self
+                .routed
+                .view
+                .clone()
+                .downcast::<Search>()
+                .is_ok_and(|view| view.read(cx).selection_focus.is_focused(window)),
+            _ => false,
+        }
     }
 
     fn action_available(&self, id: Id, window: &Window, cx: &App) -> bool {
@@ -677,11 +707,15 @@ impl Render for AppShell {
             .text_color(rgb(theme::active().paper))
             .on_action(cx.listener(|_, _: &NextControl, window, cx| window.focus_next(cx)))
             .on_action(cx.listener(|_, _: &PreviousControl, window, cx| window.focus_prev(cx)))
-            .on_action(
-                cx.listener(|shell, action: &Run, window, cx| {
-                    shell.run_action(action.0, window, cx)
-                }),
-            )
+            .on_action(cx.listener(|shell, action: &Run, window, cx| {
+                if matches!(action.0, Id::Open | Id::DeleteMeeting | Id::DeleteItem)
+                    && !shell.list_selection_focused(window, cx)
+                {
+                    cx.propagate();
+                } else {
+                    shell.run_action(action.0, window, cx);
+                }
+            }))
             .when(self.route != Screen::FirstRun, |shell| {
                 shell.child(sidebar::render(self, window, cx))
             })

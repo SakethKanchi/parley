@@ -75,15 +75,16 @@ impl Theme {
     const LIGHT: Self = {
         let surface = 0xfcf8ef;
         let ink = 0x221e19;
-        let hover = mix(surface, ink, 7);
+        let tint = 0x5e3a13;
+        let hover = mix(surface, tint, 7);
         let amber = 0x8a5200;
         Self {
             ground: 0xf6f1e7,
             rail: 0xeee7d9,
             surface,
             hover,
-            selected: mix(surface, ink, 9),
-            rule: mix(hover, ink, 11),
+            selected: mix(surface, tint, 9),
+            rule: mix(hover, tint, 11),
             control_edge: 0x786c5d,
             paper: ink,
             secondary: 0x514638,

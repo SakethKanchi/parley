@@ -63,20 +63,44 @@ pub(crate) fn move_selection(
     }
 }
 
+pub(crate) fn keep_selection(
+    ids: impl Iterator<Item = i64>,
+    selected: Option<i64>,
+    position: Option<usize>,
+) -> Option<i64> {
+    let position = position?;
+    let mut replacement = None;
+    for (index, id) in ids.enumerate() {
+        if Some(id) == selected {
+            return selected;
+        }
+        if index <= position {
+            replacement = Some(id);
+        }
+    }
+    replacement
+}
+
 const ROW_ACTIONS: &str = "row-actions";
 
 #[derive(Clone, Copy)]
 pub(crate) enum StripPlacement {
     Inline,
-    Meeting { wide: bool, split: bool },
+    Meeting { wide: bool, split: bool, open: bool },
     Item { wide: bool },
 }
 
 impl StripPlacement {
-    fn place(self, strip: Stateful<Div>) -> Stateful<Div> {
+    fn highlighted(self, selected: bool) -> bool {
+        selected || matches!(self, Self::Meeting { open: true, .. })
+    }
+
+    fn place(self, strip: Stateful<Div>, fill: u32) -> Stateful<Div> {
         let (wide, inset, cover) = match self {
             Self::Inline => return strip,
-            Self::Meeting { wide, split: true } => (
+            Self::Meeting {
+                wide, split: true, ..
+            } => (
                 wide,
                 t::SPACE_4,
                 t::COMPACT_MEETING_ACTION_COUNT_WIDTH
@@ -84,7 +108,9 @@ impl StripPlacement {
                     + t::COMPACT_MEETING_TIME_WIDTH
                     + 2. * t::SPACE_2,
             ),
-            Self::Meeting { wide, split: false } => (
+            Self::Meeting {
+                wide, split: false, ..
+            } => (
                 wide,
                 t::SPACE_4,
                 t::MEETING_ACTION_COUNT_WIDTH
@@ -102,7 +128,7 @@ impl StripPlacement {
             .justify_end()
             .when(wide, |strip| strip.my_auto().top_0().bottom_0())
             .when(!wide, |strip| strip.bottom(px(t::SPACE_1)))
-            .bg(rgb(t::active().hover))
+            .bg(rgb(fill))
             .rounded(px(t::MARK))
             .on_click(|_, _, cx| cx.stop_propagation())
     }
@@ -162,6 +188,8 @@ struct RowStrip {
     placement: StripPlacement,
     handler: RowHandler,
     row_id: i64,
+    row_title: SharedString,
+    fill: u32,
 }
 
 impl RenderOnce for RowStrip {
@@ -181,7 +209,7 @@ impl RenderOnce for RowStrip {
             .flex_shrink_0()
             .items_center()
             .opacity(if visible { 1. } else { 0. })
-            .group_hover(ROW_ACTIONS, |style| style.opacity(1.))
+            .group_hover(ROW_ACTIONS, |style| style.opacity(1.).bg(rgb(self.fill)))
             .children(self.actions.iter().copied().map(|action| {
                 let entry = actions::entry(action.id);
                 let handler = self.handler.clone();
@@ -199,6 +227,7 @@ impl RenderOnce for RowStrip {
                     _ => action.label,
                 };
                 icon_button(action.label, entry.icon, action.label, variant)
+                    .accessibility_label(format!("{}: {}", action.label, self.row_title))
                     .tooltip(
                         entry
                             .keys
@@ -212,13 +241,18 @@ impl RenderOnce for RowStrip {
                         handler(action.id, window, cx);
                     })
             }));
-        self.placement.place(strip)
+        let fill = if self.placement.highlighted(self.selected) {
+            self.fill
+        } else {
+            t::active().surface
+        };
+        self.placement.place(strip, fill)
     }
 }
 
 pub(crate) fn row_actions(
     row: Stateful<Div>,
-    row_id: i64,
+    (row_id, row_title): (i64, SharedString),
     selected: bool,
     actions: Vec<RowAction>,
     selection_focus: &FocusHandle,
@@ -227,11 +261,27 @@ pub(crate) fn row_actions(
 ) -> impl IntoElement {
     let handler: RowHandler = Rc::new(handler);
     let actions = Rc::new(actions);
+    let list_focus = selection_focus.clone();
+    let highlighted = placement.highlighted(selected);
+    let fill = if highlighted {
+        t::active().selected
+    } else {
+        t::active().hover
+    };
     let row = row
         .relative()
         .group(ROW_ACTIONS)
-        .when(selected, |row| {
-            row.bg(rgb(t::active().selected))
+        .hover(|style| style.bg(rgb(fill)))
+        .when(!selected, |row| {
+            row.on_mouse_move(move |_, window, cx| {
+                if list_focus.is_focused(window) {
+                    window.blur(cx);
+                }
+            })
+        })
+        .when(highlighted, |row| {
+            row.bg(rgb(fill))
+                .border_t_1()
                 .border_color(rgb(t::active().amber))
         })
         .child(RowStrip {
@@ -241,6 +291,8 @@ pub(crate) fn row_actions(
             placement,
             handler: handler.clone(),
             row_id,
+            row_title,
+            fill,
         });
     row_menu::RowMenu {
         id: ("row-menu", row_id as u64).into(),
@@ -324,6 +376,13 @@ pub(crate) fn icon_button(
 
 /// Focusable rows, tabs and navigation entries have their own layout and semantic role.
 pub(crate) fn control(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Stateful<Div> {
+    row_control(id, label).hover(|style| style.bg(rgb(t::active().hover)))
+}
+
+pub(crate) fn row_control(
+    id: impl Into<ElementId>,
+    label: impl Into<SharedString>,
+) -> Stateful<Div> {
     t::BODY
         .style(div().id(id))
         .focusable()
@@ -335,7 +394,6 @@ pub(crate) fn control(id: impl Into<ElementId>, label: impl Into<SharedString>) 
         .border_color(gpui::transparent_black())
         .font_weight(FontWeight::MEDIUM)
         .focus_visible(|style| style.border_color(rgb(t::active().amber)))
-        .hover(|style| style.bg(rgb(t::active().hover)))
 }
 
 pub(crate) fn toolbar(title: impl IntoElement, actions: impl IntoElement) -> Div {

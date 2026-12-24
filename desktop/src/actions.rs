@@ -172,7 +172,7 @@ fn context(entry: &Entry, key: &str) -> &'static str {
         (Meeting, "backspace" | "delete") => {
             "ParleyMeetings && !Input && !PopupMenu && !Command && !ParleyMenu"
         }
-        (Meeting, _) => "ParleyDetail && !PopupMenu && !Command && !ParleyMenu",
+        (Meeting, _) => "(ParleyDetail || ParleyMeetings) && !PopupMenu && !Command && !ParleyMenu",
         (Plain, "secondary-f") => {
             "(Parley || Parley > Input) && !PopupMenu && !Command && !ParleyMenu"
         }

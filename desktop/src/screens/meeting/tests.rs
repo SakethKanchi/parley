@@ -202,7 +202,10 @@ fn click(cx: &mut VisualTestContext, selector: &'static str) {
     cx.simulate_click(bounds.center(), Default::default());
 }
 
-fn click_in_notes(cx: &mut VisualTestContext, selector: &'static str) {
+fn reveal_in_notes(
+    cx: &mut VisualTestContext,
+    selector: &'static str,
+) -> gpui::Point<gpui::Pixels> {
     cx.update(|window, cx| window.draw(cx).clear(cx));
     let notes = cx.debug_bounds("meeting-notes-content").unwrap();
     let target = cx.debug_bounds(selector).unwrap();
@@ -214,8 +217,14 @@ fn click_in_notes(cx: &mut VisualTestContext, selector: &'static str) {
         });
         cx.update(|window, cx| window.draw(cx).clear(cx));
     }
-    assert!(notes.contains(&cx.debug_bounds(selector).unwrap().center()));
-    click(cx, selector);
+    let target = cx.debug_bounds(selector).unwrap().center();
+    assert!(notes.contains(&target));
+    target
+}
+
+fn click_in_notes(cx: &mut VisualTestContext, selector: &'static str) {
+    let target = reveal_in_notes(cx, selector);
+    cx.simulate_click(target, Default::default());
 }
 
 #[gpui::test]
@@ -232,12 +241,90 @@ async fn topic_links_jump_inside_the_visible_transcript_pane(cx: &mut TestAppCon
     let data = AppData::detached(store, demo.0.clone(), tokio.handle().clone()).unwrap();
     let (mut window, meeting) = open(cx, data, 1).await;
     window.simulate_resize(size(px(1440.), px(900.)));
-    click_in_notes(&mut window, "topic-transcript-jump");
+    let link = reveal_in_notes(&mut window, "topic-transcript-jump");
+    window.simulate_mouse_down(link, gpui::MouseButton::Left, Default::default());
+    window.simulate_mouse_up(
+        point(px(1.), px(1.)),
+        gpui::MouseButton::Left,
+        Default::default(),
+    );
+    assert!(meeting.read_with(&window, |view, _| view.target_line.is_none()));
+    window.simulate_keystrokes("enter");
+    window.simulate_event(gpui::KeyUpEvent {
+        keystroke: gpui::Keystroke::parse("enter").unwrap(),
+    });
     window.update(|window, cx| window.draw(cx).clear(cx));
     assert!(window.debug_bounds("meeting-notes-content").is_some());
     assert!(window.debug_bounds("meeting-transcript-content").is_some());
     assert!(window.debug_bounds("jumped-transcript-line").is_some());
     assert!(!meeting.read_with(&window, |view, _| view.transcript));
+}
+
+#[gpui::test]
+async fn escape_blurs_the_ask_field_before_leaving_the_meeting(cx: &mut TestAppContext) {
+    check_ask_escape(cx, 1000.).await;
+}
+
+#[gpui::test]
+async fn escape_keeps_the_ask_draft_before_closing_split_detail(cx: &mut TestAppContext) {
+    check_ask_escape(cx, 1440.).await;
+}
+
+async fn check_ask_escape(cx: &mut TestAppContext, width: f32) {
+    cx.executor().allow_parking();
+    cx.update(|cx| {
+        theme::install_components(cx);
+        crate::bind_keys(cx);
+    });
+    let demo = Demo::seed();
+    let store = Arc::new(Store::open(demo.0.join("meetings.db")).unwrap());
+    let guild = store.get_meeting(1).unwrap().unwrap().guild_id.unwrap();
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    let mut data = AppData::detached(store, demo.0.clone(), runtime.handle().clone()).unwrap();
+    data.guild_id = Some(guild.into());
+    let window = cx
+        .update(|cx| {
+            cx.open_window(Default::default(), move |window, cx| {
+                let shell = cx.new(|cx| crate::AppShell::new(data, Screen::Meeting(1), window, cx));
+                cx.new(|cx| gpui_component::Root::new(shell, window, cx))
+            })
+        })
+        .await
+        .unwrap();
+    let shell = window.root(cx).unwrap().read_with(cx, |root, _| {
+        root.view().clone().downcast::<crate::AppShell>().unwrap()
+    });
+    let meeting = shell.read_with(cx, |shell, _| shell.meeting().unwrap());
+    cx.condition(&meeting, |view, _| view.detail.is_some())
+        .await;
+    let mut visual = VisualTestContext::from_window(window.into(), cx);
+    visual.simulate_resize(size(px(width), px(900.)));
+    visual.update(|window, cx| window.draw(cx).clear(cx));
+    assert_eq!(
+        visual.debug_bounds("meetings-view").is_some(),
+        width == 1440.
+    );
+    let input = meeting.read_with(&visual, |view, _| view.input.as_ref().unwrap().0.clone());
+    visual.update(|window, cx| input.update(cx, |input, cx| input.focus(window, cx)));
+    visual.update(|window, cx| window.draw(cx).clear(cx));
+    visual.simulate_input("Keep this draft");
+    visual.simulate_keystrokes("escape");
+    assert_eq!(
+        shell.read_with(&visual, |shell, _| shell.meeting()),
+        Some(meeting)
+    );
+    assert_eq!(
+        input.read_with(&visual, |input, _| input.value()).as_str(),
+        "Keep this draft"
+    );
+    assert!(
+        !visual.update(
+            |window, cx| gpui::Focusable::focus_handle(input.read(cx), cx).is_focused(window)
+        )
+    );
+    visual.update(|window, cx| window.draw(cx).clear(cx));
+    visual.simulate_keystrokes("escape");
+    assert!(shell.read_with(&visual, |shell, _| shell.meeting().is_none()));
 }
 
 #[gpui::test]

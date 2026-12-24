@@ -36,7 +36,7 @@ pub struct ActionItems {
     error: Option<SharedString>,
     mode: Mode,
     selected: Option<i64>,
-    selection_focus: FocusHandle,
+    pub(crate) selection_focus: FocusHandle,
     reveal: ui::RevealRow,
 }
 
@@ -92,12 +92,34 @@ impl ActionItems {
         })
     }
 
+    fn selection_position(&self) -> Option<usize> {
+        let selected = self.selected?;
+        self.visible_items().position(|row| row.id == selected)
+    }
+
+    fn restore_selection(&mut self, position: Option<usize>) {
+        let selected = ui::keep_selection(
+            self.visible_items().map(|row| row.id),
+            self.selected,
+            position,
+        );
+        if selected != self.selected
+            && let Some(id) = selected
+        {
+            self.reveal.select(id);
+        }
+        self.selected = selected;
+    }
+
     pub(crate) fn action_available(&self, id: Id) -> bool {
         if self.pending || !matches!(self.mode, Mode::Browse) {
             return false;
         }
         match id {
             Id::Next | Id::Previous => self.visible_items().next().is_some(),
+            Id::OpenMeeting => self
+                .visible_items()
+                .any(|row| Some(row.id) == self.selected && row.meeting_id.is_some()),
             Id::Open | Id::ToggleItem | Id::EditItem | Id::ReassignItem | Id::DeleteItem => self
                 .visible_items()
                 .any(|row| Some(row.id) == self.selected),
@@ -123,11 +145,21 @@ impl ActionItems {
             }
         } else if let Some(item) = self.selected {
             if id == Id::DeleteItem {
+                let Some(task) = self
+                    .items
+                    .rows
+                    .iter()
+                    .find(|row| row.id == item)
+                    .map(|row| row.task.clone())
+                else {
+                    return;
+                };
                 let view = cx.weak_entity();
                 window.open_dialog(cx, move |dialog, _, _| {
                     let view = view.clone();
                     dialog
                         .title("Delete this action item?")
+                        .child(ui::meta(task.clone()))
                         .shadow_none()
                         .close_button(false)
                         .footer(ui::confirm_footer(
@@ -167,6 +199,11 @@ impl ActionItems {
                 cx,
             ),
             Id::Open | Id::EditItem => self.edit(id, window, cx),
+            Id::OpenMeeting => {
+                if let Some(id) = row.meeting_id {
+                    cx.emit(Navigate(Screen::Meeting(id)));
+                }
+            }
             Id::ReassignItem => self.assign(id, cx),
             Id::DeleteItem => self.mutate(Mutation::Delete(id), None, cx),
             _ => {}
@@ -187,6 +224,7 @@ impl ActionItems {
                 view.loading = false;
                 match result {
                     Ok(items) => {
+                        let position = view.selection_position();
                         let exists = |id| items.rows.iter().any(|row| row.id == id);
                         match &mut view.mode {
                             Mode::Edit { id, .. } | Mode::Assign { id, .. } if !exists(*id) => {
@@ -196,6 +234,7 @@ impl ActionItems {
                             _ => {}
                         }
                         view.items = items;
+                        view.restore_selection(position);
                         view.update_filters();
                     }
                     Err(_) => view.load_failed = true,
@@ -212,18 +251,22 @@ impl ActionItems {
     }
 
     fn set_show_completed(&mut self, show: bool, cx: &mut Context<Self>) {
+        let position = self.selection_position();
         self.show_completed = show;
+        self.restore_selection(position);
         self.update_filters();
         cx.notify();
     }
 
     fn select_filter(&mut self, index: usize, cx: &mut Context<Self>) {
+        let position = self.selection_position();
         let filter = &self.chips[index];
         self.person = filter.key.as_ref().map(|_| Filter {
             key: filter.key.clone(),
             name: filter.name.clone(),
             count: filter.count,
         });
+        self.restore_selection(position);
         cx.notify();
     }
 
@@ -364,6 +407,7 @@ impl ActionItems {
                 view.pending = false;
                 match result {
                     Ok(change) => {
+                        let position = view.selection_position();
                         match change {
                             Change::Patch(todo) => view.items.upsert(todo),
                             Change::Delete(id) => {
@@ -381,6 +425,7 @@ impl ActionItems {
                             }
                         }
                         view.mode = Mode::Browse;
+                        view.restore_selection(position);
                         if let Some(message) = notice {
                             ui::notify(view.window, Notification::success(message), cx);
                         }

@@ -43,16 +43,6 @@ pub(super) fn render(
         .items_center()
         .gap(px(theme::SPACE_2))
         .min_w_0()
-        .when(open, |title| {
-            title.child(
-                icon(
-                    "icons/check.svg",
-                    theme::ACTION_ICON_SIZE,
-                    theme::active().amber,
-                )
-                .flex_shrink_0(),
-            )
-        })
         .child(
             theme::LEAD
                 .style(div())
@@ -155,10 +145,14 @@ pub(super) fn render(
                 .child(row.time.clone()),
         );
 
-    ui::control(("meeting-row", row.id as u64), row.title.clone())
+    let label = if open {
+        format!("{} (open)", row.title).into()
+    } else {
+        row.title.clone()
+    };
+    ui::row_control(("meeting-row", row.id as u64), label)
         .aria_description(format!(
-            "{}{}, {attendee_label}, actions open / total: {}, duration: {}, started: {}{}",
-            if open { "Open meeting. " } else { "" },
+            "{}, {attendee_label}, actions open / total: {}, duration: {}, started: {}{}",
             row.channel.as_deref().unwrap_or("No channel"),
             row.actions,
             row.duration,
@@ -174,11 +168,7 @@ pub(super) fn render(
         .gap(px(theme::SPACE_2))
         .px(px(theme::SPACE_4))
         .py(px(theme::SPACE_3))
-        .bg(rgb(if open {
-            theme::active().selected
-        } else {
-            theme::active().surface
-        }))
+        .bg(rgb(theme::active().surface))
         .border_color(rgb(theme::active().rule))
         .when(!first, |row| row.border_t_0())
         .when(first, |row| {

@@ -171,7 +171,7 @@ fn result_row(
     let line_id = line.id;
     let text = line.text.clone();
     let view = cx.weak_entity();
-    let row = ui::control(("search-result", line_id as u64), label)
+    let row = ui::row_control(("search-result", line_id as u64), label)
         .debug_selector(|| "search-result".to_owned())
         .role(Role::Link)
         .aria_description(line.text.clone())
@@ -218,7 +218,7 @@ fn result_row(
         .border_color(rgb(theme::active().rule))
         .child(ui::row_actions(
             row,
-            line_id,
+            (line_id, line.text.clone()),
             selected == Some(line_id),
             [Id::OpenMeeting, Id::CopyLine]
                 .map(ui::RowAction::new)

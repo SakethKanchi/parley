@@ -103,15 +103,15 @@ async fn member_sees_server_figures_and_participation() {
     assert!(res.text.contains(">2</dd>") && res.text.contains("1 open · 50% done"));
 
     let table = res.text.split_once("<table").unwrap().1;
-    for (name, meetings, duration, tasks) in [
-        ("Alice", "2", "2m", "1 / 2"),
-        ("Blair", "1", "1m", "1 / 1"),
-        ("Casey", "1", "0m", "0 / 0"),
+    for (name, meetings, talk, tasks) in [
+        ("Alice", "2", "2m · 67%", "1 / 2"),
+        ("Blair", "1", "1m · 33%", "1 / 1"),
+        ("Casey", "1", "0m · 0%", "0 / 0"),
     ] {
         assert!(
             table.split("<tr").any(|row| row.contains(name)
                 && row.contains(&format!(">{meetings}</td>"))
-                && row.contains(&format!(">{duration}</td>"))
+                && row.contains(&format!(">{talk}</span>"))
                 && row.contains(&format!(">{tasks}</td>"))),
             "{name}"
         );
@@ -131,14 +131,13 @@ async fn participation_includes_an_assignee_who_never_attended_or_spoke() {
     let res = Client::changed_admin(&state).get("/analytics").await;
     assert_eq!(res.status, 200);
     assert!(res.text.contains(">0m</dd>"));
-    assert!(res.text.contains("No speaker data yet"));
     let table = res.text.split_once("<table").unwrap().1;
     let row = table
         .split("<tr")
         .find(|row| row.contains("Only assignee"))
         .unwrap();
     assert!(row.contains(">0</td>"));
-    assert!(row.contains(">0m</td>"));
+    assert!(row.contains(">0m · 0%</span>"));
     assert!(row.contains(">0 / 1</td>"));
 }
 
@@ -201,7 +200,7 @@ async fn timeline_spans_thirty_local_days_across_dst() {
 }
 
 #[tokio::test]
-async fn talk_time_ranks_the_top_eight_speakers() {
+async fn people_rank_by_talk_time() {
     let state = dashboard().await;
     let id = meeting(&state, "g1", "voice", "Standup");
     let speakers: Vec<_> = (1..=9)
@@ -211,11 +210,9 @@ async fn talk_time_ranks_the_top_eight_speakers() {
 
     let res = Client::changed_admin(&state).get("/analytics").await;
     assert_eq!(res.status, 200);
-    let (_, talk) = res.text.split_once(">Talk time by person</h2>").unwrap();
-    let (talk, _) = talk.split_once("</ol>").unwrap();
-    assert_rank(talk, (2..=9).rev());
-    assert!(!talk.contains("Speaker 1"));
-    assert!(talk.contains("91 words"));
+    let (_, people) = res.text.split_once(">People</h2>").unwrap();
+    assert_rank(people, (1..=9).rev());
+    assert!(people.contains(">91</td>"));
 }
 
 #[tokio::test]
@@ -229,7 +226,7 @@ async fn timeline_explains_when_every_meeting_is_older_than_thirty_days() {
 }
 
 #[tokio::test]
-async fn analytics_distinguishes_no_server_no_meetings_and_no_speakers() {
+async fn analytics_distinguishes_no_server_no_meetings_and_no_people() {
     let empty = state().await;
     let res = Client::changed_admin(&empty).get("/analytics").await;
     assert_eq!(res.status, 200);
@@ -247,7 +244,6 @@ async fn analytics_distinguishes_no_server_no_meetings_and_no_speakers() {
     let res = client.get("/analytics").await;
     assert_eq!(res.status, 200);
     assert!(!res.text.contains("No meetings yet"));
-    assert!(res.text.contains("No speaker data yet"));
     assert!(res.text.contains("No participation data yet"));
 }
 

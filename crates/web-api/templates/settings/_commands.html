@@ -10,7 +10,6 @@
     <input type="hidden" name="guild" value="{{ config.guild_id }}">
     <input type="hidden" name="action" value="draft">
     {% let unconfigured = view.unconfigured_notes_provider(config) %}
-    {% if let Some(provider) = unconfigured %}{{ controls::provider_warning(provider) }}{% endif %}
     <label class="field-label" for="command-request">Describe a command</label>
     <p id="command-request-hint" class="text-muted">Say what it does, what it reads, and who sees the answer.</p>
     <textarea class="input mt-2 min-h-24" id="command-request" name="request" maxlength="1000" required aria-describedby="command-request-hint" placeholder="/blockers lists everyone's blockers from the last standup, only visible to me">{{ view.feedback.draft_request }}</textarea>
@@ -18,6 +17,7 @@
       <button type="submit" class="btn{% if view.feedback.draft.is_none() && unconfigured.is_none() %} btn-primary{% endif %}"{% if unconfigured.is_some() %} disabled{% endif %}>{% if view.feedback.draft.is_some() %}Build again{% else %}Build with AI{% endif %}</button>
       {{ controls::pending("Building the command…") }}
     </div>
+    {% if let Some(provider) = unconfigured %}{{ controls::provider_warning(provider) }}{% endif %}
   </form>
   {% else %}
   <p class="border-b border-border py-3 text-secondary">This server has the most custom commands Discord allows Parley to add ({{ setup::commands::MAX_CUSTOM_COMMANDS }}). Delete one to add another.</p>

@@ -21,10 +21,15 @@
 
 {#- An empty state panel; the caller supplies the body text and any action. -#}
 {%- macro empty(title) -%}
-<div class="panel mt-6 space-y-1 px-6 py-8 text-center">
+<div class="panel mt-6 space-y-1 px-6 py-8 text-center first:mt-0">
   <h2 class="section-title">{{ title }}</h2>
   {{ caller() }}
 </div>
+{%- endmacro -%}
+
+{#- The page name in the top bar; a page with its own heading puts a breadcrumb there instead. -#}
+{%- macro toolbar_title(title, id = "page-title") -%}
+<h1 id="{{ id }}" class="toolbar-title truncate">{{ title }}</h1>
 {%- endmacro -%}
 
 {#- A set/not-set status dot: filled when set, outlined when not. Not interactive, so never amber. -#}

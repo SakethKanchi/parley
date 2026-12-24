@@ -1,6 +1,7 @@
 <figure id="meeting-timeline" class="panel mt-3 px-4 pt-1 pb-3 tabular-nums" aria-labelledby="meeting-timeline-caption">
   <figcaption id="meeting-timeline-caption" class="sr-only">Meetings started on each of the last 30 days in your time zone.</figcaption>
-  <div aria-hidden="true">
+  <div aria-hidden="true" class="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3">
+    <div class="mt-8 flex h-36 flex-col justify-between text-right text-xs leading-none text-muted"><span>{{ analytics.busiest_day }}</span><span>0</span></div>
     <div class="grid grid-cols-[repeat(30,minmax(0,1fr))] pt-8">
       {% for day in analytics.bars %}
       {% let label %}{{ day.label }} · {{ day.count }} meeting{% if day.count != 1 %}s{% endif %}{% endlet %}
@@ -14,7 +15,7 @@
       </div>
       {% endfor %}
     </div>
-    <div aria-hidden="true" class="mt-2 grid grid-cols-[repeat(30,minmax(0,1fr))] text-xs whitespace-nowrap text-muted">
+    <div class="col-start-2 mt-2 grid grid-cols-[repeat(30,minmax(0,1fr))] text-xs whitespace-nowrap text-muted">
       {% for day in analytics.bars %}
       {% if !day.tick.is_empty() %}
       <span style="grid-column:{{ loop.index }}" class="{% if loop.first %}justify-self-start{% else if loop.last %}justify-self-end{% else %}justify-self-center{% endif %}">{{ day.tick }}</span>

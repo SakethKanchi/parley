@@ -1,9 +1,8 @@
 {% import "ui.html" as ui %}
 {% macro heading(id, title, description) %}
-{#- The active tab already shows the title, so the heading is for screen readers only. -#}
 <header class="border-b border-border pb-4">
-  <h2 id="{{ id }}-title" class="sr-only">{{ title }}</h2>
-  <p class="text-secondary">{{ description }}</p>
+  <h2 id="{{ id }}-title" class="section-title">{{ title }}</h2>
+  <p class="mt-0.5 text-secondary">{{ description }}</p>
 </header>
 {% endmacro %}
 {% macro warning(message) %}
@@ -34,7 +33,7 @@ method="post" action="/settings/{{ route }}" id="{{ id }}"
 hx-post="/settings/{{ route }}" hx-target="#{{ section }}" hx-swap="outerHTML" hx-disable="#{{ id }} button[type=submit]"
 {% endmacro %}
 {% macro row() %}
-<div class="grid gap-x-6 gap-y-2 border-b border-border py-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,20rem)] lg:items-start">
+<div class="grid gap-x-6 gap-y-2 border-b border-border py-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,15rem)] lg:items-start xl:grid-cols-[minmax(0,1fr)_minmax(0,20rem)]">
   {{ caller() }}
 </div>
 {% endmacro %}

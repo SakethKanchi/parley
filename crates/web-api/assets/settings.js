@@ -202,13 +202,6 @@ function syncForms(root) {
   }
 }
 
-const tabs = document.querySelector('[data-settings-tabs]');
-const currentTab = tabs?.querySelector('[aria-current="page"]');
-if (currentTab) document.fonts.ready.then(() => {
-  if (tabs.scrollWidth <= tabs.clientWidth) return;
-  const overflow = currentTab.getBoundingClientRect().right - tabs.getBoundingClientRect().right;
-  if (overflow > 0) tabs.scrollLeft += Math.ceil(overflow);
-});
 syncForms(document);
 document.addEventListener('htmx:after:swap', () => syncForms(document));
 document.addEventListener('ollama-models-changed', () => {

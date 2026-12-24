@@ -5,11 +5,18 @@
 <span aria-hidden="true" title="{{ name }}" class="{{ class }} relative inline-flex shrink-0 items-center justify-center rounded-full font-semibold text-avatar-text ring-2 ring-(--avatar-ring)" style="background:{{ crate::pages::person_color(name) }}">{{ crate::pages::initials(name) }}</span>
 {%- endmacro -%}
 
-{#- Overlapping avatars, earlier people on top; `names` is any iterator of &str-like values. -#}
+{#- A row of avatars, side by side so every initial stays readable; `names` is any iterator of &str-like values. -#}
 {%- macro avatars(names) -%}
-<span class="flex items-center -space-x-1">
-  {%- for name in names -%}
-  <span class="relative inline-flex" style="z-index:{{ 50 - loop.index0 }}">{{ avatar(name) }}</span>
+<span class="flex items-center gap-1">
+  {%- for name in names -%}{{ avatar(name) }}{%- endfor -%}
+</span>
+{%- endmacro -%}
+
+{#- Who spoke how much, as one bar; `share` is a list of (name, percent). The names are printed elsewhere. -#}
+{%- macro talk_share(share) -%}
+<span aria-hidden="true" class="flex h-1.5 w-27 gap-px overflow-hidden rounded-mark bg-rail">
+  {%- for (name, percent) in share.iter() -%}
+  <span title="{{ name }}" style="width:{{ percent }}%;background:{{ crate::pages::person_color(name) }}"></span>
   {%- endfor -%}
 </span>
 {%- endmacro -%}

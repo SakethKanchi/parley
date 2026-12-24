@@ -2,20 +2,20 @@
 {% import "people.html" as people %}
 {% let stems = document.stems %}
 {% if !stems.lanes.is_empty() %}
-<section aria-labelledby="stems-heading" class="panel mt-6 px-4 pt-3 pb-3.5">
+<section aria-labelledby="stems-heading" class="@container panel mt-6 px-4 pt-3 pb-3.5">
   <h2 id="stems-heading" class="sr-only">Talk time</h2>
-  <div aria-hidden="true" class="grid gap-x-5 sm:grid-cols-[minmax(8rem,14rem)_minmax(0,1fr)]">
-    <span class="column-head self-end pb-1.5 max-sm:hidden">Speaker</span>
+  <div aria-hidden="true" class="grid gap-x-5 @xl:grid-cols-[minmax(8rem,14rem)_minmax(0,1fr)]">
+    <span class="column-head self-end pb-1.5 @max-xl:hidden">Speaker</span>
     <div class="relative h-7 border-b border-border text-xs text-muted">
       {% for tick in stems.ticks %}
       <span class="absolute bottom-0 h-1.5 w-px bg-control" style="left:{{ tick.left }}%"></span>
-      <span class="absolute bottom-2 whitespace-nowrap {% if loop.index0 % 2 == 1 %}max-sm:hidden {% endif %}{% if loop.first %}translate-x-0{% else if loop.last && tick.left > 94.0 %}-translate-x-full{% else %}-translate-x-1/2{% endif %}" style="left:{{ tick.left }}%">{{ tick.label }}</span>
+      <span class="absolute bottom-2 whitespace-nowrap {% if loop.index0 % 2 == 1 %}@max-3xl:hidden {% endif %}{% if loop.first %}translate-x-0{% else if loop.last && tick.left > 94.0 %}-translate-x-full{% else %}-translate-x-1/2{% endif %}" style="left:{{ tick.left }}%">{{ tick.label }}</span>
       {% endfor %}
     </div>
   </div>
   <ul class="mt-1">
     {% for lane in stems.lanes %}
-    <li class="grid items-center gap-x-5 gap-y-1 py-1 sm:grid-cols-[minmax(8rem,14rem)_minmax(0,1fr)]">
+    <li class="grid items-center gap-x-5 gap-y-1 py-1 @xl:grid-cols-[minmax(8rem,14rem)_minmax(0,1fr)]">
       <div class="flex min-w-0 items-center gap-2">
         {{ people::avatar(lane.name, "size-5 text-[9px]") }}
         <span class="speaker truncate">{{ lane.name }}</span>
@@ -31,5 +31,9 @@
     </li>
     {% endfor %}
   </ul>
+  {% let silent = self.silent_attendees() %}
+  {% if !silent.is_empty() %}
+  <p class="mt-2 border-t border-border pt-2.5 text-meta text-muted">Also present: {{ silent.join(", ") }}</p>
+  {% endif %}
 </section>
 {% endif %}

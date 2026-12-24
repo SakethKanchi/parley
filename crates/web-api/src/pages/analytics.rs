@@ -38,8 +38,9 @@ struct Analytics {
     tasks_done_percent: i64,
     bars: [Day; 30],
     recent_meetings: i64,
+    /// Meetings on the busiest day in `bars`; the chart's top label.
+    busiest_day: i64,
     people: Vec<Participant>,
-    talk_leaders: usize,
 }
 
 struct Day {
@@ -104,7 +105,7 @@ fn load_analytics(db: &Store, guild: &str, clock: &Clock) -> store::Result<Analy
         format!("{:.1}", dated_meetings as f64 / active_days as f64)
     };
     let total_ms = metric(&stats.total_talk_ms);
-    let (people, talk_leaders) = participation(db, guild, leaderboard, total_ms)?;
+    let people = participation(db, guild, leaderboard, total_ms)?;
     let bars = recent_days(clock, &counts);
 
     Ok(Analytics {
@@ -117,9 +118,9 @@ fn load_analytics(db: &Store, guild: &str, clock: &Clock) -> store::Result<Analy
         tasks_open: stats.todos.open,
         tasks_done_percent: percent(stats.todos.done, stats.todos.total),
         recent_meetings: bars.iter().map(|day| day.count).sum(),
+        busiest_day: busiest_day(&bars),
         bars,
         people,
-        talk_leaders,
     })
 }
 
@@ -179,11 +180,16 @@ fn recent_days(clock: &Clock, counts: &HashMap<NaiveDate, i64>) -> [Day; 30] {
             height: 0.0,
         }
     });
-    let max = bars.iter().map(|day| day.count).max().unwrap_or(0).max(1);
+    let max = busiest_day(&bars);
     for day in &mut bars {
         day.height = (100.0 * day.count as f64 / max as f64).max(2.0);
     }
     bars
+}
+
+/// At least 1, so an empty chart still has a scale.
+fn busiest_day(bars: &[Day]) -> i64 {
+    bars.iter().map(|day| day.count).max().unwrap_or(0).max(1)
 }
 
 #[derive(Eq, Hash, PartialEq)]
@@ -206,7 +212,7 @@ fn participation(
     guild: &str,
     leaderboard: Vec<TalkTime>,
     total_ms: i64,
-) -> store::Result<(Vec<Participant>, usize)> {
+) -> store::Result<Vec<Participant>> {
     db.with_connection(|db| {
         let mut attendance = HashMap::new();
         let mut query = db.prepare(
@@ -260,7 +266,6 @@ fn participation(
             });
         }
         people.sort_by(|a, b| b.ms.cmp(&a.ms).then_with(|| a.name.cmp(&b.name)));
-        let talk_leaders = people.len().min(8);
         let silent_start = people.len();
         let silent = |name, meetings, tasks_done, tasks_total| Participant {
             name,
@@ -281,6 +286,6 @@ fn participation(
                 .map(|(name, done, total)| silent(name, 0, done, total)),
         );
         people[silent_start..].sort_by(|a, b| a.name.cmp(&b.name));
-        Ok((people, talk_leaders))
+        Ok(people)
     })
 }

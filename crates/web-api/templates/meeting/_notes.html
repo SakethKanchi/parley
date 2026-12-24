@@ -1,9 +1,10 @@
 {% import "icons.html" as icons %}
 {% import "ui.html" as ui %}
-<div class="max-w-[70ch] min-w-0 space-y-8 text-lead wrap-break-word">
+<div class="max-w-[76ch] min-w-0 space-y-8 text-lead wrap-break-word">
   {% if document.is_empty() %}
   {% call ui::empty("Notes") %}
   <p class="text-secondary">{% if pending %}Notes appear when processing finishes.{% else %}No notes are available for this meeting.{% endif %}</p>
+  {% if !detail.utterances.is_empty() %}<a href="/meetings/{{ id }}/transcript" class="btn mt-4">Read the transcript</a>{% endif %}
   {% endcall %}
   {% endif %}
   {% if !document.summary.is_empty() %}

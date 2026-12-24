@@ -15,24 +15,22 @@
       {% let selected = row.selected %}
       {% let downloaded = row.downloaded() %}
       {% let key = "{}-{}"|format(group, loop.index) %}
-      <li id="local-model-{{ key }}" class="grid gap-x-6 gap-y-2 border-b border-border py-3 lg:grid-cols-[minmax(0,1fr)_minmax(0,20rem)]">
+      <li id="local-model-{{ key }}" class="grid gap-x-6 gap-y-2 border-b border-border py-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center">
         <div>
           <p class="font-medium" id="model-title-{{ key }}">{{ row.info.label }}{% if selected %} <span class="text-accent">· Selected</span>{% endif %}</p>
           <p class="text-meta text-muted">{% if let Some(codes) = row.language_codes() %}{% for code in codes %}{% if !loop.first %}, {% endif %}{{ crate::pages::settings::downloads::language_name(code) }}{% endfor %}{% else %}Many languages{% endif %} · {{ row.info.size_mb }} MB</p>
           <p class="text-secondary">{{ row.info.notes }}</p>
         </div>
-        <div>
-          {% if !downloads.idle || selected %}
-          <div class="text-secondary">
+        <div class="flex max-w-80 flex-wrap items-center gap-x-3 gap-y-2 sm:justify-end">
+          {% if (!downloads.idle && downloads.unavailable.is_none()) || selected || row.downloading() || row.failed() %}
+          <div class="min-w-0 text-secondary sm:text-right">
             {% if row.downloading() %}
               {{ controls::progress(row.progress(), "Download progress") }}
             {% else if row.failed() %}
               <p role="status">Failed: {{ row.error() }}</p>
             {% else if downloaded %}
               <p role="status">Downloaded <span class="sr-only"> {{ row.info.label }}</span></p>
-            {% else if downloads.unavailable.is_some() %}
-              <p>Status unavailable</p>
-            {% else if !downloads.idle %}
+            {% else if !downloads.idle && downloads.unavailable.is_none() %}
               <p>Not downloaded</p>
             {% endif %}
             {% if selected && !downloaded && !row.downloading() %}<p>Downloads on first use if needed.</p>{% endif %}
@@ -40,7 +38,7 @@
           {% endif %}
           {% if !row.downloading() %}
           {% let form_id = "model-actions-{}"|format(key) %}
-          <form {{ controls::form(form_id, "transcription/downloads", "local-models") }} hx-sync="#local-models:drop" hx-config="timeout:0" class="group mt-2 flex flex-wrap items-center gap-2" aria-labelledby="model-title-{{ key }}">
+          <form {{ controls::form(form_id, "transcription/downloads", "local-models") }} hx-sync="#local-models:drop" hx-config="timeout:0" class="group flex flex-wrap items-center gap-2" aria-labelledby="model-title-{{ key }}">
             <input type="hidden" name="guild" value="{{ downloads.guild }}">
             <input type="hidden" name="model" value="{{ row.info.id }}">
             {% if !downloaded %}

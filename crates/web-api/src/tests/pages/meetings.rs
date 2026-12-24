@@ -154,6 +154,31 @@ async fn meetings_group_by_day_and_sort_by_start_time_in_the_viewers_zone() {
 }
 
 #[tokio::test]
+async fn rows_show_each_speakers_share_of_the_talk_time() {
+    let state = dashboard().await;
+    let id = history_row(&state, "c1", "planning", DATE, "Standup");
+    let client = Client::changed_admin(&state);
+    assert!(!client.get("/").await.text.contains("width:75%"));
+    state
+        .store
+        .save_summary(
+            id,
+            &json!({"title": "Standup"}),
+            &json!([
+                {"displayName": "Alice", "ms": 1_000},
+                {"displayName": "Bob", "ms": 3_000}
+            ]),
+            None,
+            None,
+            None,
+        )
+        .unwrap();
+    let page = client.get("/").await.text;
+    let bob = page.find(r#"title="Bob" style="width:75%"#).unwrap();
+    assert!(bob < page.find(r#"title="Alice" style="width:25%"#).unwrap());
+}
+
+#[tokio::test]
 async fn legacy_sqlite_meetings_keep_their_date_and_duration() {
     let now = chrono::DateTime::parse_from_rfc3339("2026-01-02T12:00:00Z").unwrap();
     let state = dashboard()

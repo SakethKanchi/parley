@@ -91,7 +91,10 @@ async fn responsive_workspace_keeps_selection_and_restores_the_active_tab(cx: &m
     );
     assert!(visual.debug_bounds("meetings-view").is_some());
     assert!(visual.debug_bounds("no-meeting-open").is_none());
-    assert!(visual.debug_bounds("meeting-notes-content").is_some());
+    wait_for(&mut visual, |visual| {
+        visual.debug_bounds("meeting-notes-content").is_some()
+    })
+    .await;
     assert!(visual.debug_bounds("meeting-transcript-content").is_some());
     visual.update(|window, cx| shell.read(cx).focus.clone().focus(window, cx));
     redraw(&mut visual);
@@ -102,13 +105,10 @@ async fn responsive_workspace_keeps_selection_and_restores_the_active_tab(cx: &m
         Screen::Meeting(newest)
     );
     visual.simulate_keystrokes("k backspace");
-    for _ in 0..30 {
-        redraw(&mut visual);
-        if visual.debug_bounds("confirm-delete-meeting").is_some() {
-            break;
-        }
-        cx.executor().advance_clock(Duration::from_millis(20));
-    }
+    wait_for(&mut visual, |visual| {
+        visual.debug_bounds("confirm-delete-meeting").is_some()
+    })
+    .await;
     assert!(visual.debug_bounds("confirm-delete-meeting").is_some());
     visual.simulate_keystrokes("escape");
     redraw(&mut visual);
@@ -118,6 +118,10 @@ async fn responsive_workspace_keeps_selection_and_restores_the_active_tab(cx: &m
         shell.read_with(&visual, |shell, _| shell.route),
         Screen::Meeting(older)
     );
+    wait_for(&mut visual, |visual| {
+        visual.debug_bounds("meeting-notes-content").is_some()
+    })
+    .await;
 
     resize(&mut visual, 1000.);
     assert!(visual.debug_bounds("meetings-view").is_none());
@@ -183,8 +187,7 @@ async fn split_exports_from_the_same_target_in_the_palette_and_shortcut(cx: &mut
             } else {
                 visual.simulate_keystrokes("secondary-e");
             }
-            redraw(&mut visual);
-            assert!(cx.did_prompt_for_new_path());
+            wait_for(&mut visual, |visual| visual.did_prompt_for_new_path()).await;
             let path = dir.join(format!("{list_has_focus}-{palette}.md"));
             cx.simulate_new_path_selection(|_| Some(path.clone()));
             let markdown = TOKIO

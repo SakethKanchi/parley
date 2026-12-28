@@ -35,22 +35,23 @@ Parley 2.x was a Node bot with a React dashboard. Parley 3.0 is a Rust binary th
 | Memory at idle | 94 MB | 17 MB | 5.5× less |
 | Memory after 4,000 dashboard requests | 164 MB | 63 MB | 2.6× less |
 | Start to first API response | 421 ms | 199 ms | 2.1× faster |
-| Meetings page shows content, first visit | 102 ms | 20 ms | 5× faster |
-| Same, on a throttled phone profile | 2.8 s | 0.72 s | 3.9× faster |
-| JavaScript sent to the browser | 290 KB | 43 KB | 85% less |
+| Meetings page shows content, first visit | 184 ms | 18 ms | 10× faster |
+| Same, on a throttled phone profile | 2.9 s | 1.0 s | 2.9× faster |
+| Downloaded on the first visit | 407 KB | 261 KB | 36% less |
+| JavaScript sent to the browser | 297 KB | 44 KB | 85% less |
 
-Connected to Discord, idle memory went from 116 MB to 22 MB. Over a 30-minute recording with repeated rejoins, the Rust bot peaked at 43 MB.
+Connected to Discord, idle memory went from 116 MB to 31 MB. Over a 30-minute recording with repeated rejoins, the Rust bot peaked at 43 MB.
 
 <details>
 <summary>How these numbers were measured</summary>
 
-- Measured on 2026-12-15 on one laptop (Intel i7-13700HX, 16 GB RAM, Linux) with Podman.
+- Measured on one laptop (Intel i7-13700HX, 16 GB RAM, Linux): the image, memory and startup rows on 2026-12-15 with Podman, the page rows on 2026-12-24 without containers.
 - Images: 2.x is the last Node commit on `master` (`ba13db8`) on `node:24-bookworm-slim`; 3.0 is `0ab0aa8` on `debian:bookworm-slim`. Each was built from its own Dockerfile.
 - Each container started with the same seeded demo database and no Discord connection. Memory is the resident set size (RSS) of the main process: idle after 30 seconds (median of 3 runs), and after 4,000 requests to the meetings API from 32 concurrent clients.
 - Startup is the median of 7 runs, from `podman run` to the first `/api/auth/me` response, so it includes container start.
-- Page timing is the median of 5 cold-cache loads in headless Chromium, until the first meeting title is in the page. The phone profile adds 150 ms latency, 1.6 Mbps download and a 4× CPU slowdown.
+- Page rows compare `ba13db8` with `a61a00e`, each on its own demo server with the same database. Page timing is the median of 5 cold-cache loads in headless Chromium, until the first meeting's text is in the page. The phone profile adds 150 ms latency, 1.6 Mbps download and a 4× CPU slowdown.
 - The Discord-connected and recording figures come from the voice end-to-end suite (`npm run e2e:voice -- --runtime rust`) on the release binary.
-- API responses take under 1 ms at the median on both runtimes, so the gain there is memory, not response time. The first visit downloads 486 KB against 394 KB because 3.0 serves its own Inter font; the browser caches it after that.
+- API responses take under 1 ms at the median on both runtimes, so the gain there is memory, not response time. 3.0 serves its own Barlow fonts, which are part of the 261 KB; 2.x loads its fonts from Google. The browser caches them after the first visit.
 
 </details>
 

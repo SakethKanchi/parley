@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       node_ref:
-        description: Node build ref (blank selects the latest Node commit on origin/rust-rewrite's first-parent history)
+        description: Node build ref (blank selects v2.1.0, the last Node release)
         type: string
         required: false
   pull_request:
@@ -27,10 +27,7 @@ jobs:
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
         with:
-          # The default currently matches the merge-base with master (c565df0).
-          # Follow origin/rust-rewrite's first-parent history so the default
-          # still finds Node after master switches to Rust. Pass v2.1.0 as
-          # node_ref once the tag exists.
+          # The drill builds Node from the v2.1.0 tag by default.
           fetch-depth: 0
           persist-credentials: false
 

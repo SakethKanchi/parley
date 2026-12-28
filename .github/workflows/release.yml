@@ -178,16 +178,17 @@ jobs:
 
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          path: assets
+          # Not `assets`: the checkout already has that directory.
+          path: dist
           merge-multiple: true
 
       - name: Publish the release assets
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          (cd assets && sha256sum -- * > SHA256SUMS)
+          (cd dist && sha256sum -- * > SHA256SUMS)
           args=(--verify-tag --generate-notes)
           if [[ "$GITHUB_REF_NAME" == v3.0.0 ]]; then
             args+=(--notes 'If you skipped `v2.1.0`, run `scripts/update.sh --rebuild` once after updating so the Rust rebuild steps run.')
           fi
-          gh release create "$GITHUB_REF_NAME" assets/* "${args[@]}"
+          gh release create "$GITHUB_REF_NAME" dist/* "${args[@]}"

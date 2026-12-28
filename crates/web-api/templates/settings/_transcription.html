@@ -1,0 +1,73 @@
+{% import "settings/_controls.html" as controls %}
+<section id="transcription" aria-labelledby="transcription-title">
+  {{ controls::heading("transcription", "Transcription", "Choose how Parley turns spoken audio into text.") }}
+  {{ controls::feedback(view, "transcription") }}
+  {% let stage = view.stage("transcription") %}
+  {% if let Some(provider) = stage %}
+    {{ controls::staged_key(config, "transcription", provider, "sttProvider") }}
+  {% endif %}
+  {% let mode = config.stt_provider.as_deref().unwrap_or("sidecar") %}
+  <form {{ controls::form("transcription-settings", "transcription", "transcription") }} class="group" data-stt-form>
+    <input type="hidden" name="guild" value="{{ config.guild_id }}">
+    {% call controls::row() %}
+      {{ controls::label("stt-provider", "Mode", "Transcribe locally or send audio to an OpenAI-compatible endpoint.") }}
+      <select class="input" id="stt-provider" name="sttProvider" aria-describedby="stt-provider-hint">
+        {% for item in view.sys.stt_providers %}
+        {% if item.provider == "sidecar" %}
+        <option value="sidecar"{% if mode == "sidecar" %} selected{% endif %}>Local transcription service</option>
+        {% else %}
+        {% let unconfigured = "OpenAI (cloud, not configured)" %}
+        <option value="{{ item.provider }}" data-label="{{ item.label }}" data-unavailable-label="{{ unconfigured }}"{% if mode == item.provider %} selected{% endif %}>{% if item.ok %}{{ item.label }}{% else %}{{ unconfigured }}{% endif %}</option>
+        {% endif %}
+        {% endfor %}
+      </select>
+    {% endcall %}
+    {% call controls::row() %}
+      {{ controls::label("spoken-language", "Spoken language", "Hint the primary language spoken in voice channels.") }}
+      {{ controls::language("spoken-language", "language", config.language.as_deref().unwrap_or("auto"), "auto", "Auto-detect") }}
+    {% endcall %}
+    {% for item in view.sys.stt_providers %}
+      {% if item.provider == "openai" %}
+      <div data-stt-model="openai"{% if mode != "openai" %} hidden{% endif %}>
+        {% call controls::row() %}
+          {{ controls::label("stt-model", "Cloud model", "Model used with the shared OpenAI API key.") }}
+          <select class="input" id="stt-model" name="sttModel" aria-describedby="stt-model-hint"{% if mode != "openai" %} disabled{% endif %}>
+            {% for model in item.models %}
+            <option value="{{ model }}"{% if config.stt_model.as_deref() == Some(*model) %} selected{% endif %}>{{ model }}</option>
+            {% endfor %}
+          </select>
+        {% endcall %}
+      </div>
+      {% endif %}
+    {% endfor %}
+    {{ controls::save("Save transcription", stage.is_none()) }}
+  </form>
+  {% if view.show_sidecar(config) %}
+    {% let status = view.sidecar_state() %}
+    <div id="settings-sidecar-status" class="mt-4 flex flex-wrap items-start justify-between gap-3 border-t border-border py-3" hx-get="/settings/transcription" hx-trigger="sidecar-model-action from:document{% if status == "Starting…" %}, load delay:1500ms{% endif %}" hx-select="#settings-sidecar-status" hx-swap="outerHTML">
+      <div>
+        <p class="font-medium">Local transcription service</p>
+        <p class="mt-0.5 text-secondary tabular-nums" role="status">{{ status }}{% if view.sidecar_external() %} · external{% endif %}{% if status == "Running" %}{% if !view.sidecar_device().is_empty() %} · {{ view.sidecar_device() }}{% endif %}{% if !view.sidecar_model().is_empty() %} · {{ view.sidecar_model() }}{% endif %}{% if view.sidecar_batch() > 0 %} · batch {{ view.sidecar_batch() }}{% endif %}{% endif %}</p>
+        {% if !view.sidecar_managed() %}
+          <p class="mt-1 text-muted">Managed outside this dashboard{% let origin = view.sidecar_origin() %}{% if !origin.is_empty() %} at {{ origin }}{% endif %}.</p>
+        {% else if view.sidecar_idle() %}
+          <p class="mt-1 text-muted">Starts for model downloads and transcription, then stops when idle.</p>
+        {% endif %}
+        {% if status == "Running" && view.sidecar_device() == "CPU" %}<p class="mt-1 text-muted">Running on CPU. Longer meetings can take more time to transcribe.</p>{% endif %}
+        {% if view.sidecar_has_error() %}{{ controls::warning("Check the local transcription service logs for details.") }}{% endif %}
+      </div>
+      {% if view.sidecar_managed() %}
+      <form {{ controls::form("sidecar-actions", "sidecar", "transcription") }} class="group flex flex-wrap items-center gap-2">
+        {% if status != "Running" && status != "Starting…" %}<button class="btn" type="submit" name="action" value="start">Start</button>{% endif %}
+        {% if status == "Running" %}<button class="btn" type="submit" name="action" value="restart">Restart</button>{% endif %}
+        {% if status == "Running" || status == "Starting…" %}<button class="btn" type="submit" name="action" value="stop">Stop</button>{% endif %}
+        {{ controls::pending("Working…") }}
+      </form>
+      {% endif %}
+    </div>
+  {% endif %}
+  {% if let Some(downloads) = view.local_models.as_ref() %}
+    {% let feedback = crate::pages::settings::Feedback::default() %}
+    {% include "settings/_local_models.html" %}
+  {% endif %}
+</section>

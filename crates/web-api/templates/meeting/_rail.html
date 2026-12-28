@@ -1,0 +1,21 @@
+<aside aria-label="Meeting details" class="min-w-0 space-y-6 border-t border-border pt-6 xl:sticky xl:top-20 xl:border-t-0 xl:border-l xl:pt-0 xl:pl-8">
+  <section id="action-items" class="scroll-mt-16 target:outline-1 target:outline-offset-4 target:outline-accent">
+    <div class="mb-3 flex flex-wrap items-baseline gap-x-2 gap-y-1">
+      <h2 class="section-title">Action items</h2>
+      {% if !related.todos.is_empty() %}<span class="text-xs text-muted">{{ related.done_count() }} of {{ related.todos.len() }} done</span>{% endif %}
+      {% if shell.user.is_admin && !related.todos.is_empty() %}<a href="/action-items" class="ml-auto text-xs font-medium text-muted hover:text-accent">Edit in Action items</a>{% endif %}
+    </div>
+    <ul class="divide-y divide-border">
+      {% for todo in related.todos %}
+      {% call items::row(todo, shell.user.is_admin, "{}#action-items"|format(path)) %}{% endcall %}
+      {% else %}
+      <li class="text-secondary">No action items.</li>
+      {% endfor %}
+    </ul>
+  </section>
+  {% if !detail.utterances.is_empty() %}
+  {% include "meeting/_ask.html" %}
+  {% else if feedback.ask.error.is_some() %}
+  <div id="ask">{{ feedback.ask|safe }}</div>
+  {% endif %}
+</aside>

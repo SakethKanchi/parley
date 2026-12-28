@@ -1,0 +1,57 @@
+{% import "ui.html" as ui %}
+{% macro swap(url) -%}
+hx-get="{{ url }}" hx-target="#meeting-tools" hx-select="#meeting-tools" hx-swap="outerHTML swapEmpty:false" hx-sync="#meeting-tools:replace"
+{%- endmacro %}
+
+{% if view.manage == self::Manage::Merge %}
+{% let cancel = "{}#merge-meeting"|format(path) %}
+<section aria-labelledby="manage-heading" class="panel mt-6 px-5 py-5">
+  <h2 id="manage-heading" tabindex="-1"{% if focus_manage %} autofocus{% endif %} class="section-title">Merge into this meeting</h2>
+  {% if related.sources.is_empty() %}
+  <p class="mt-2 text-secondary">There are no other finished meetings in this server to merge.</p>
+  {% if let Some(error) = feedback.error %}
+  <div id="merge-feedback" class="mt-3">{{ ui::alert(error.message()) }}</div>
+  {% endif %}
+  <a id="cancel-merge" href="{{ cancel }}" {{ swap(cancel) }} class="btn mt-3">Cancel</a>
+  {% else %}
+  <p class="mt-2 text-secondary">Transcripts and attendees move here from the selected meetings. Parley deletes their notes and untouched action items and regenerates the notes for this meeting. This cannot be undone.</p>
+  <form class="group mt-3 max-w-xl" method="post" action="/meetings/{{ id }}/merge" hx-post="/meetings/{{ id }}/merge" hx-target="#merge-feedback" hx-disable="find fieldset, find button">
+    <input type="hidden" name="tab" value="{{ tab }}">
+    <fieldset class="max-h-60 overflow-y-auto">
+      <legend class="sr-only">Meetings to merge</legend>
+      {% for source in related.sources %}
+      <label class="flex min-h-8 cursor-pointer items-center gap-3 border-b border-border px-1 hover:bg-hover">
+        <input type="checkbox" name="source" value="{{ source.id }}" class="size-4 shrink-0">
+        <span class="min-w-0 flex-1 wrap-break-word">{{ self::neighbor_title(source, shell.clock) }}</span>
+        {% if source.title.is_some() %}
+        <span class="shrink-0 text-xs text-muted tabular-nums">{{ shell.clock.date_time(source.started) }}</span>
+        {% endif %}
+      </label>
+      {% endfor %}
+    </fieldset>
+    <div id="merge-feedback" class="mt-3 empty:hidden">{% if let Some(error) = feedback.error %}{{ ui::alert(error.message()) }}{% endif %}</div>
+    <div class="mt-3 flex flex-wrap items-center gap-2">
+      <button type="submit" class="btn btn-danger">Merge selected meetings</button>
+      <a id="cancel-merge" href="{{ cancel }}" {{ swap(cancel) }} class="btn">Cancel</a>
+      <span role="status" class="hidden text-muted group-[.htmx-request]:inline">Merging…</span>
+    </div>
+  </form>
+  {% endif %}
+</section>
+{% else if view.manage == self::Manage::Delete %}
+{% let cancel = "{}#delete-meeting"|format(path) %}
+<section aria-labelledby="manage-heading" class="panel mt-6 border-live/50 px-5 py-5">
+  <h2 id="manage-heading" tabindex="-1"{% if focus_manage %} autofocus{% endif %} class="section-title">Delete this meeting?</h2>
+  <p class="mt-2 text-secondary">Delete the meeting, transcript, notes, action items and saved audio. This cannot be undone.</p>
+  <form class="group mt-3 max-w-xl" method="post" action="/meetings/{{ id }}/delete" hx-post="/meetings/{{ id }}/delete" hx-target="#delete-feedback" hx-disable="find button">
+    <input type="hidden" name="tab" value="{{ tab }}">
+    <input type="hidden" name="confirm" value="yes">
+    <div id="delete-feedback" class="mb-3 empty:hidden">{% if let Some(error) = feedback.error %}{{ ui::alert(error.message()) }}{% endif %}</div>
+    <div class="flex flex-wrap items-center gap-2">
+      <button type="submit" class="btn btn-danger">Delete meeting</button>
+      <a id="cancel-delete" href="{{ cancel }}" {{ swap(cancel) }} class="btn">Cancel</a>
+      <span role="status" class="hidden text-muted group-[.htmx-request]:inline">Deleting…</span>
+    </div>
+  </form>
+</section>
+{% endif %}

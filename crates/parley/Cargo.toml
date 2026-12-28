@@ -1,0 +1,28 @@
+[package]
+name = "parley"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[features]
+whisper = ["discord-bot/whisper", "pipeline/whisper", "stt-client/whisper"]
+
+[dependencies]
+anyhow = "1"
+async-trait = "0.1"
+discord-bot = { path = "../discord-bot" }
+pipeline = { path = "../pipeline" }
+regex = "1"
+serde_json = "1"
+serenity = { version = "=0.12.5", default-features = false, features = ["cache", "model"] }
+setup = { path = "../setup" }
+store = { path = "../store" }
+stt-client = { path = "../stt-client" }
+summarizers = { path = "../summarizers" }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "signal", "time"] }
+tracing-subscriber = "0.3"
+web-api = { path = "../web-api" }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["io-util", "net"] }

@@ -1,0 +1,6 @@
+{
+  "cookie": "parley_session={{nodeSession}}",
+  "password": "{{adminPassword}}",
+  "providerKey": "{{providerKey}}",
+  "discordToken": "{{discordToken}}"
+}

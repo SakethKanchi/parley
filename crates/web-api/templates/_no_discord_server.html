@@ -1,0 +1,9 @@
+{%- import "ui.html" as ui -%}
+{% call ui::empty("No Discord server yet") %}
+  {%- if shell.user.is_admin %}
+  <p class="text-secondary">Invite the bot to a Discord server to start recording meetings.</p>
+  <a href="/setup?step=3" class="btn btn-primary mt-4">Invite the bot</a>
+  {%- else %}
+  <p class="text-secondary">Ask a Parley admin to invite the bot to your Discord server.</p>
+  {%- endif %}
+{% endcall %}

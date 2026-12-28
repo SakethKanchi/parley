@@ -1,0 +1,31 @@
+{% extends "bare.html" %}
+{%- import "icons.html" as icons -%}
+{%- import "ui.html" as ui -%}
+{% block title %}Sign in{% endblock %}
+{% block content %}
+<div class="w-full max-w-sm">
+  <div class="panel px-7 pt-7 pb-8">
+  {{ icons::wordmark() }}
+  <h1 class="mt-5 page-title">Sign in</h1>
+  <p class="mt-1.5 text-secondary">Meeting notes for your Discord server.</p>
+  <form method="post" action="/login" class="mt-7 flex flex-col gap-4">
+    <input type="hidden" name="next" value="{{ next }}">
+    <div>
+      <label for="username" class="field-label">Username</label>
+      <input id="username" name="username" class="input" autocomplete="username" required{% if username.is_empty() %} autofocus{% endif %}{% if error.is_some() %} aria-invalid="true" aria-describedby="form-error"{% endif %} value="{{ username }}">
+    </div>
+    <div>
+      <label for="password" class="field-label">Password</label>
+      <input id="password" name="password" type="password" class="input" autocomplete="current-password" required{% if !username.is_empty() %} autofocus{% endif %}{% if error.is_some() %} aria-invalid="true" aria-describedby="form-error"{% endif %}>
+    </div>
+    <button class="btn btn-primary mt-1 h-9 w-full">Sign in</button>
+    {%- if let Some(error) = error %}
+    {{ ui::alert(error, false, "form-error") }}
+    {%- endif %}
+  </form>
+  </div>
+  {%- if first_run %}
+  <p class="mt-5 px-1 text-secondary">First time here? Sign in as admin with the default password from the README. You will choose a new password next.</p>
+  {%- endif %}
+</div>
+{% endblock %}

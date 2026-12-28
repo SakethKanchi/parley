@@ -1,0 +1,6 @@
+# NVIDIA GPU runtime libs, loaded by server.py's _preload_cuda_libs(). Install
+# this lock on top of requirements.txt only on machines with an NVIDIA GPU.
+# Regenerate requirements-gpu.txt with the command in its header.
+-c requirements.txt
+nvidia-cublas-cu12; sys_platform != "darwin"
+nvidia-cudnn-cu12; sys_platform != "darwin"

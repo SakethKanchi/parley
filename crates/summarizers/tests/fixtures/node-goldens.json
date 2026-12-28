@@ -1,0 +1,290 @@
+{
+  "prompt": "You are a meeting-notes assistant. Read the speaker-labeled transcript and return ONLY a JSON object (no prose, no markdown fences) with this exact shape:\n{\n  \"title\": \"3-8 word title naming the meeting's main subject\",\n  \"tldr\": \"2-4 sentence overview\",\n  \"topics\": [{\"title\": \"string\", \"points\": [\"string\"]}],\n  \"decisions\": [\"string\"],\n  \"openQuestions\": [\"string\"],\n  \"actionItems\": [{\"assignee\": \"speaker display name or null\", \"task\": \"string\"}]\n}\nRules:\n- The title names what the meeting was about (e.g. \"Onboarding launch plan and QA owners\"), never the date, channel, or the words \"meeting\" or \"sync\".\n- Assign each action item to the speaker responsible using their display name; use null only if truly unassigned.\n- Use the speaker names exactly as they appear in the transcript.\n- Coverage scales with the meeting: every distinct subject discussed is its own topic. Do not collapse a long meeting into 2–3 topics. A later or shorter thread is still a topic.\n- Points name people, tools, numbers, and decisions; \"discussed X\" is not a point.\n- Density belongs in topics, decisions, openQuestions, and actionItems — not the tldr (2–4 sentences).\n- If the transcript is short or unclear, still return the JSON with best-effort empty arrays.",
+  "languages": [
+    {
+      "code": null,
+      "expected": "\n\nWrite the entire summary in the same language as the transcript."
+    },
+    {
+      "code": "",
+      "expected": "\n\nWrite the entire summary in the same language as the transcript."
+    },
+    {
+      "code": "auto",
+      "expected": "\n\nWrite the entire summary in the same language as the transcript."
+    },
+    {
+      "code": "match",
+      "expected": ""
+    },
+    {
+      "code": "zz",
+      "expected": ""
+    },
+    {
+      "code": "de",
+      "expected": "\n\nWrite the entire summary in German."
+    },
+    {
+      "code": "en",
+      "expected": "\n\nWrite the entire summary in English."
+    },
+    {
+      "code": "es",
+      "expected": "\n\nWrite the entire summary in Spanish."
+    },
+    {
+      "code": "fr",
+      "expected": "\n\nWrite the entire summary in French."
+    },
+    {
+      "code": "it",
+      "expected": "\n\nWrite the entire summary in Italian."
+    },
+    {
+      "code": "pt",
+      "expected": "\n\nWrite the entire summary in Portuguese."
+    },
+    {
+      "code": "nl",
+      "expected": "\n\nWrite the entire summary in Dutch."
+    },
+    {
+      "code": "ru",
+      "expected": "\n\nWrite the entire summary in Russian."
+    },
+    {
+      "code": "ja",
+      "expected": "\n\nWrite the entire summary in Japanese."
+    },
+    {
+      "code": "zh",
+      "expected": "\n\nWrite the entire summary in Chinese."
+    }
+  ],
+  "asks": [
+    {
+      "question": "Who owns it?",
+      "transcript": "Alice: I will.",
+      "meta": {
+        "channelName": "launch",
+        "date": "2026-12-07",
+        "attendees": [
+          "Alice",
+          "Bob"
+        ]
+      },
+      "expected": "Answer the question using ONLY the meeting transcript below. If the transcript does not contain the answer, say so plainly. Be concise.\n\nMeeting: launch on 2026-12-07\nAttendees: Alice, Bob\n\nTranscript:\nAlice: I will.\n\nQuestion: Who owns it?"
+    },
+    {
+      "question": "q",
+      "transcript": "t",
+      "meta": {},
+      "expected": "Answer the question using ONLY the meeting transcript below. If the transcript does not contain the answer, say so plainly. Be concise.\n\nMeeting:  \nAttendees: \n\nTranscript:\nt\n\nQuestion: q"
+    }
+  ],
+  "errors": [
+    {
+      "status": null,
+      "message": "  provider detail  ",
+      "expected": "provider detail"
+    },
+    {
+      "status": null,
+      "message": "   ",
+      "expected": "Unknown error from gemini."
+    },
+    {
+      "status": null,
+      "message": "",
+      "expected": "Error"
+    },
+    {
+      "status": 400,
+      "message": "  provider detail  ",
+      "expected": "gemini rejected the request (400): provider detail."
+    },
+    {
+      "status": 400,
+      "message": "   ",
+      "expected": "gemini rejected the request (400)."
+    },
+    {
+      "status": 400,
+      "message": "",
+      "expected": "gemini rejected the request (400): Error."
+    },
+    {
+      "status": 401,
+      "message": "  provider detail  ",
+      "expected": "Authentication failed (401). The gemini API key is invalid or lacks access — check the key in .env. Provider said: provider detail"
+    },
+    {
+      "status": 401,
+      "message": "   ",
+      "expected": "Authentication failed (401). The gemini API key is invalid or lacks access — check the key in .env."
+    },
+    {
+      "status": 401,
+      "message": "",
+      "expected": "Authentication failed (401). The gemini API key is invalid or lacks access — check the key in .env. Provider said: Error"
+    },
+    {
+      "status": 403,
+      "message": "  provider detail  ",
+      "expected": "Authentication failed (403). The gemini API key is invalid or lacks access — check the key in .env. Provider said: provider detail"
+    },
+    {
+      "status": 403,
+      "message": "   ",
+      "expected": "Authentication failed (403). The gemini API key is invalid or lacks access — check the key in .env."
+    },
+    {
+      "status": 403,
+      "message": "",
+      "expected": "Authentication failed (403). The gemini API key is invalid or lacks access — check the key in .env. Provider said: Error"
+    },
+    {
+      "status": 429,
+      "message": "  provider detail  ",
+      "expected": "Quota or rate limit hit (429) on gemini. You may be out of API credits, or requests are going too fast — check your provider's billing/quota."
+    },
+    {
+      "status": 429,
+      "message": "   ",
+      "expected": "Quota or rate limit hit (429) on gemini. You may be out of API credits, or requests are going too fast — check your provider's billing/quota."
+    },
+    {
+      "status": 429,
+      "message": "",
+      "expected": "Quota or rate limit hit (429) on gemini. You may be out of API credits, or requests are going too fast — check your provider's billing/quota."
+    },
+    {
+      "status": 500,
+      "message": "  provider detail  ",
+      "expected": "gemini is temporarily overloaded (500). This is usually short-lived; it was retried but still failed — try again later."
+    },
+    {
+      "status": 500,
+      "message": "   ",
+      "expected": "gemini is temporarily overloaded (500). This is usually short-lived; it was retried but still failed — try again later."
+    },
+    {
+      "status": 500,
+      "message": "",
+      "expected": "gemini is temporarily overloaded (500). This is usually short-lived; it was retried but still failed — try again later."
+    },
+    {
+      "status": 502,
+      "message": "  provider detail  ",
+      "expected": "gemini is temporarily overloaded (502). This is usually short-lived; it was retried but still failed — try again later."
+    },
+    {
+      "status": 502,
+      "message": "   ",
+      "expected": "gemini is temporarily overloaded (502). This is usually short-lived; it was retried but still failed — try again later."
+    },
+    {
+      "status": 502,
+      "message": "",
+      "expected": "gemini is temporarily overloaded (502). This is usually short-lived; it was retried but still failed — try again later."
+    },
+    {
+      "status": 503,
+      "message": "  provider detail  ",
+      "expected": "gemini is temporarily overloaded (503). This is usually short-lived; it was retried but still failed — try again later."
+    },
+    {
+      "status": 503,
+      "message": "   ",
+      "expected": "gemini is temporarily overloaded (503). This is usually short-lived; it was retried but still failed — try again later."
+    },
+    {
+      "status": 503,
+      "message": "",
+      "expected": "gemini is temporarily overloaded (503). This is usually short-lived; it was retried but still failed — try again later."
+    },
+    {
+      "status": 504,
+      "message": "  provider detail  ",
+      "expected": "gemini is temporarily overloaded (504). This is usually short-lived; it was retried but still failed — try again later."
+    },
+    {
+      "status": 504,
+      "message": "   ",
+      "expected": "gemini is temporarily overloaded (504). This is usually short-lived; it was retried but still failed — try again later."
+    },
+    {
+      "status": 504,
+      "message": "",
+      "expected": "gemini is temporarily overloaded (504). This is usually short-lived; it was retried but still failed — try again later."
+    },
+    {
+      "status": 418,
+      "message": "  provider detail  ",
+      "expected": "provider detail"
+    },
+    {
+      "status": 418,
+      "message": "   ",
+      "expected": "Unknown error from gemini."
+    },
+    {
+      "status": 418,
+      "message": "",
+      "expected": "Error"
+    },
+    {
+      "status": null,
+      "message": "  default provider detail  ",
+      "expected": "default provider detail",
+      "defaultProvider": true
+    }
+  ],
+  "notes": [
+    {
+      "raw": "Here:\n```json\n{\"tldr\":\"hi\",\"actionItems\":[{\"assignee\":\"Alice\",\"task\":\"ship\"}]}\n```",
+      "json": "{\"title\":\"\",\"tldr\":\"hi\",\"topics\":[],\"decisions\":[],\"openQuestions\":[],\"actionItems\":[{\"assignee\":\"Alice\",\"task\":\"ship\"}]}"
+    },
+    {
+      "raw": "```JSON\n{\"title\":\"  Launch plan  \",\"unknown\":true,\"decisions\":[\"ship\"]}\n```",
+      "json": "{\"title\":\"Launch plan\",\"tldr\":\"\",\"topics\":[],\"decisions\":[\"ship\"],\"openQuestions\":[],\"actionItems\":[]}"
+    },
+    {
+      "raw": "{\"title\":\" Unfenced \",\"tldr\":\"ready\",\"openQuestions\":[\"Who?\"]}",
+      "json": "{\"title\":\"Unfenced\",\"tldr\":\"ready\",\"topics\":[],\"decisions\":[],\"openQuestions\":[\"Who?\"],\"actionItems\":[]}"
+    },
+    {
+      "raw": "\nBefore: {\"tldr\":\"with braces\"} after.\n",
+      "json": "{\"title\":\"\",\"tldr\":\"with braces\",\"topics\":[],\"decisions\":[],\"openQuestions\":[],\"actionItems\":[]}"
+    },
+    {
+      "raw": "﻿```json\nBefore: {\"tldr\":\"inside fence\"} after.\n```",
+      "json": "{\"title\":\"\",\"tldr\":\"inside fence\",\"topics\":[],\"decisions\":[],\"openQuestions\":[],\"actionItems\":[]}"
+    },
+    {
+      "raw": "﻿ plain prose ﻿",
+      "json": "{\"title\":\"\",\"tldr\":\"plain prose\",\"topics\":[],\"decisions\":[],\"openQuestions\":[],\"actionItems\":[]}"
+    },
+    {
+      "raw": "{\"title\":42,\"tldr\":[\"wrong\"],\"topics\":[\"string\",{\"z\":true,\"a\":1},null],\"decisions\":{},\"actionItems\":[{\"task\":\"ship\",\"assignee\":null},false]}",
+      "json": "{\"title\":\"\",\"tldr\":\"\",\"topics\":[\"string\",{\"z\":true,\"a\":1},null],\"decisions\":[],\"openQuestions\":[],\"actionItems\":[{\"task\":\"ship\",\"assignee\":null},false]}"
+    },
+    {
+      "raw": "x {\"tldr\":\"one\"} {\"tldr\":\"two\"} y",
+      "json": "{\"title\":\"\",\"tldr\":\"x {\\\"tldr\\\":\\\"one\\\"} {\\\"tldr\\\":\\\"two\\\"} y\",\"topics\":[],\"decisions\":[],\"openQuestions\":[],\"actionItems\":[]}"
+    },
+    {
+      "raw": "{\"tldr\":\"outer\"} ```invalid```",
+      "json": "{\"title\":\"\",\"tldr\":\"{\\\"tldr\\\":\\\"outer\\\"} ```invalid```\",\"topics\":[],\"decisions\":[],\"openQuestions\":[],\"actionItems\":[]}"
+    },
+    {
+      "raw": "null",
+      "json": "{\"title\":\"\",\"tldr\":\"null\",\"topics\":[],\"decisions\":[],\"openQuestions\":[],\"actionItems\":[]}"
+    },
+    {
+      "raw": "",
+      "json": "{\"title\":\"\",\"tldr\":\"\",\"topics\":[],\"decisions\":[],\"openQuestions\":[],\"actionItems\":[]}"
+    }
+  ]
+}

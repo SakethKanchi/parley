@@ -1,35 +1,22 @@
 {
-  "name": "parley",
-  "version": "2.0.0",
-  "description": "Self-hosted Discord bot: records meetings, transcribes per-speaker, posts AI meeting notes.",
+  "name": "parley-tooling",
+  "private": true,
+  "description": "Test harnesses and dev scripts for Parley. The bot itself is the Rust parley binary.",
   "type": "module",
-  "main": "src/index.js",
   "scripts": {
-    "start": "node --env-file=.env src/index.js",
-    "test": "node --env-file-if-exists=.env --test",
+    "test": "node --test test/*.test.js",
     "sidecar": "stt_sidecar/.venv/bin/python stt_sidecar/server.py",
-    "make:art": "node scripts/make-brand-art.mjs",
-    "web": "node --env-file-if-exists=.env scripts/web-standalone.mjs",
-    "web:stt": "node --env-file-if-exists=.env scripts/web-standalone-stt.mjs",
-    "web:dev": "npm --prefix web run dev",
-    "web:build": "npm --prefix web install && npm --prefix web run build"
+    "e2e:voice": "node e2e/voice/run.mjs",
+    "e2e:voice:invite": "node e2e/voice/invite.mjs",
+    "update": "bash scripts/update.sh"
   },
   "license": "ISC",
   "engines": {
     "node": ">=22.5.0"
   },
-  "dependencies": {
-    "@discordjs/opus": "^0.10.0",
-    "@discordjs/voice": "^0.19.2",
-    "@google/generative-ai": "^0.24.1",
-    "discord.js": "^14.22.1",
-    "dotenv": "^17.2.3",
-    "express": "^5.2.1",
-    "libsodium-wrappers": "^0.7.15",
-    "opusscript": "^0.0.8",
-    "prism-media": "^1.3.5"
-  },
   "devDependencies": {
-    "sharp": "^0.34.5"
+    "@discordjs/voice": "^0.19.2",
+    "discord.js": "^14.22.1",
+    "libsodium-wrappers": "^0.7.15"
   }
 }

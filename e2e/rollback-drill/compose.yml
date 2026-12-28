@@ -1,0 +1,26 @@
+services:
+  bot:
+    image: ${PARLEY_DRILL_IMAGE:?set by the rollback drill}
+    environment:
+      WEB_UI_HOST: 0.0.0.0
+      STT_URL: http://stt:8000
+      OPENAI_BASE_URL: http://stt:8000/v1
+      OPENAI_API_KEY: rollback-drill-synthetic
+    ports:
+      - '127.0.0.1::3000'
+    volumes:
+      - parley-data:/data
+
+  stt:
+    image: node:24-bookworm-slim
+    command: ['node', '/stt.mjs']
+    volumes:
+      - ./stt.mjs:/stt.mjs:ro
+    healthcheck:
+      test: ['CMD', 'node', '-e', "fetch('http://127.0.0.1:8000/health').then(r => { if (!r.ok) process.exitCode = 1 })"]
+      interval: 1s
+      timeout: 2s
+      retries: 10
+
+volumes:
+  parley-data:

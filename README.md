@@ -1,483 +1,344 @@
 <p align="center">
-  <img src="./assets/banner.png" width="820" alt="Parley — self-hosted Discord meeting notes" />
+  <img src="./assets/banner.png" width="820" alt="Parley: self-hosted Discord meeting notes" />
 </p>
 
 <p align="center">
-  <b>Parley</b> records your Discord voice meetings, transcribes them per-speaker on your own machine,
-  and posts structured AI meeting notes straight into a thread.
+  <b>Parley</b> records Discord voice meetings, transcribes each speaker on your own machine,
+  and posts structured AI notes to a thread. It runs as one small Rust binary.
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/node-%3E%3D22.5-339933?logo=node.js&logoColor=white" alt="Node >= 22.5" />
-  <img src="https://img.shields.io/badge/python-3.10%2B-3776AB?logo=python&logoColor=white" alt="Python 3.10+" />
+  <img src="https://img.shields.io/badge/rust-1.89%2B-000000?logo=rust&logoColor=white" alt="Rust 1.89+" />
+  <img src="https://img.shields.io/badge/python-3.11%2B-3776AB?logo=python&logoColor=white" alt="Python 3.11+" />
   <img src="https://img.shields.io/badge/license-ISC-5865F2" alt="License: ISC" />
-  <img src="https://img.shields.io/badge/PRs-welcome-23A559" alt="PRs welcome" />
-  <img src="https://img.shields.io/badge/self--hosted-100%25-0A0B0F" alt="Self-hosted" />
 </p>
 
 <p align="center">
-  <a href="https://sakethkanchi.github.io/parley-landing/"><b>🌐 Website</b></a> ·
-  <a href="#-demo"><b>🎬 Demo</b></a> ·
-  <a href="#-the-web-dashboard"><b>🖥️ Dashboard</b></a> ·
-  <a href="#-quick-start-docker"><b>🐳 Quick start</b></a> ·
-  <a href="#-installation"><b>🚀 Install</b></a> ·
-  <a href="#-commands"><b>💬 Commands</b></a> ·
-  <a href="#-privacy--consent"><b>🔒 Privacy</b></a>
-</p>
-
----
-
-## 🎬 Demo
-
-<p align="center">
-  <a href="https://streamable.com/joqv9e">
-    <img src="./assets/parley-demo-poster.png" width="820" alt="Watch the Parley demo — a live meeting becomes structured notes" />
-  </a>
+  <a href="https://sakethkanchi.github.io/parley-landing/"><b>Website</b></a> ·
+  <a href="https://streamable.com/joqv9e"><b>20s demo</b></a> ·
+  <a href="#quick-start-docker"><b>Quick start</b></a> ·
+  <a href="#commands"><b>Commands</b></a>
 </p>
 
 <p align="center">
-  <a href="https://streamable.com/joqv9e"><b>▶ Watch the 20s demo</b></a>
+  <img src="./assets/screenshots/dashboard-dark.webp" width="820" alt="Parley dashboard showing a meeting's notes: summary, topics with timestamp links, decisions, action items, and talk time per speaker" />
 </p>
 
-<p align="center">
-  <i>A live voice meeting becomes a per-speaker transcript, then structured notes — TL;DR, decisions, action items, talk-time — posted to a thread. All transcribed locally.</i>
-</p>
+## Parley 3.0: rewritten in Rust
 
----
+Parley 2.x was a Node bot with a React dashboard. Parley 3.0 is a Rust binary that serves its own dashboard as server-rendered pages. It reads the same database, so upgrading keeps every meeting and setting.
 
-## 🖥️ The web dashboard
+| | 2.x (Node) | 3.0 (Rust) | Change |
+|---|---:|---:|---:|
+| Docker image | 314 MB | 129 MB | 2.4× smaller |
+| Runtime to ship | Node 24 (127 MB) + app (36 MB) | one binary (41 MB) | 4× smaller |
+| Memory at idle | 94 MB | 17 MB | 5.5× less |
+| Memory after 4,000 dashboard requests | 164 MB | 63 MB | 2.6× less |
+| Start to first API response | 421 ms | 199 ms | 2.1× faster |
+| Meetings page shows content, first visit | 184 ms | 18 ms | 10× faster |
+| Same, on a throttled phone profile | 2.9 s | 1.0 s | 2.9× faster |
+| Downloaded on the first visit | 407 KB | 261 KB | 36% less |
+| JavaScript sent to the browser | 297 KB | 44 KB | 85% less |
 
-Notes land in Discord, but the **self-hosted web admin** is where you live with them: browse every meeting, read full notes, work the action-item list, watch talk-time analytics, search transcripts, and configure the bot from the browser. Dark by default, light when you want it.
+Connected to Discord, idle memory went from 116 MB to 31 MB. Over a 30-minute recording with repeated rejoins, the Rust bot peaked at 43 MB.
 
-<p align="center">
-  <img src="./assets/screenshots/dashboard-dark.webp" width="820" alt="Parley dashboard — meeting counts, activity chart, top speakers, recent meetings" />
-</p>
+<details>
+<summary>How these numbers were measured</summary>
+
+- Measured on one laptop (Intel i7-13700HX, 16 GB RAM, Linux): the image, memory and startup rows on 2026-12-15 with Podman, the page rows on 2026-12-24 without containers.
+- Images: 2.x is the last Node commit on `master` (`ba13db8`) on `node:24-bookworm-slim`; 3.0 is `0ab0aa8` on `debian:bookworm-slim`. Each was built from its own Dockerfile.
+- Each container started with the same seeded demo database and no Discord connection. Memory is the resident set size (RSS) of the main process: idle after 30 seconds (median of 3 runs), and after 4,000 requests to the meetings API from 32 concurrent clients.
+- Startup is the median of 7 runs, from `podman run` to the first `/api/auth/me` response, so it includes container start.
+- Page rows compare `ba13db8` with `a61a00e`, each on its own demo server with the same database. Page timing is the median of 5 cold-cache loads in headless Chromium, until the first meeting's text is in the page. The phone profile adds 150 ms latency, 1.6 Mbps download and a 4× CPU slowdown.
+- The Discord-connected and recording figures come from the voice end-to-end suite (`npm run e2e:voice -- --runtime rust`) on the release binary.
+- API responses take under 1 ms at the median on both runtimes, so the gain there is memory, not response time. 3.0 serves its own Barlow fonts, which are part of the 261 KB; 2.x loads its fonts from Google. The browser caches them after the first visit.
+
+</details>
+
+Local transcription also got faster in 3.0. The faster-whisper sidecar reads Parley's WAV files directly, skips word alignment, and detects each speaker's language once instead of on every clip. On short meeting clips with the `small` model, that cut the time per clip from 2.0 s to 0.85 s on CPU and from 168 ms to 120 ms on GPU, with the same transcript text.
+
+## Features
+
+- **Exact speaker attribution.** Discord sends one audio stream per user, so every line is tagged with the right person. No diarization guesswork.
+- **Structured notes.** TL;DR, topics, decisions, open questions, and action items per person, plus talk-time stats.
+- **Local or cloud transcription.** A local sidecar runs offline with faster-whisper, Moonshine, or NVIDIA Parakeet, and Whisper uses your NVIDIA GPU when present. Or use an OpenAI-compatible transcription API.
+- **Any summarizer.** Gemini (default), OpenAI-compatible APIs, OpenCode Zen, OpenRouter, or fully offline Ollama, with an optional fallback provider.
+- **Web dashboard.** Browse meetings and transcripts, ask questions about a meeting, edit action items, search, see analytics, and configure everything in the browser. Pages work on a phone and without JavaScript.
+- **Hands-off.** Joins when 2+ people talk, leaves when the room empties, records several channels at once, and retries failed meetings with one click.
 
 <table>
   <tr>
-    <td width="50%"><img src="./assets/screenshots/meetings-dark.webp" alt="Meetings browser — a card per meeting with a TL;DR and talk-time split" /></td>
-    <td width="50%"><img src="./assets/screenshots/reading-dark.webp" alt="A single meeting — TL;DR, topics, decisions, open questions, action items" /></td>
+    <td><img src="./assets/screenshots/meetings.webp" alt="Meetings list grouped by day with channel filters, attendees, action item counts and durations" /></td>
+    <td><img src="./assets/screenshots/search.webp" alt="Transcript search with highlighted matches grouped by meeting" /></td>
   </tr>
   <tr>
-    <td align="center"><b>Meetings</b> — every recording, with a TL;DR and talk-time split per card</td>
-    <td align="center"><b>Notes</b> — topics, decisions, open questions, and action items per meeting</td>
-  </tr>
-  <tr>
-    <td width="50%"><img src="./assets/screenshots/analytics-dark.webp" alt="Analytics — meetings per day, talk-time and words-spoken leaderboards" /></td>
-    <td width="50%"><img src="./assets/screenshots/search-dark.webp" alt="Full-text search — matched phrase highlighted, linking to each meeting" /></td>
-  </tr>
-  <tr>
-    <td align="center"><b>Analytics</b> — meetings per day, talk-time and word leaderboards</td>
-    <td align="center"><b>Search</b> — full-text across every transcript, jump to the moment</td>
-  </tr>
-  <tr>
-    <td width="50%"><img src="./assets/screenshots/actions-dark.webp" alt="Action items — open tasks across meetings, filterable by person" /></td>
-    <td width="50%"><img src="./assets/screenshots/dashboard-light.webp" alt="The dashboard in light mode" /></td>
-  </tr>
-  <tr>
-    <td align="center"><b>Action items</b> — a live to-do list from every meeting, filterable by person</td>
-    <td align="center"><b>Light mode</b> — an equally polished alternative</td>
+    <td><img src="./assets/screenshots/action-items.webp" alt="Action items filtered by person, with links to the meeting each one came from" /></td>
+    <td><img src="./assets/screenshots/analytics.webp" alt="Analytics with meeting counts, meetings per day and talk time by person" /></td>
   </tr>
 </table>
 
-> Screenshots use a demo server with fictional data. The dashboard ships with the bot — `npm run web:build` once, then `npm start` (see [Running](#-running)). With Docker it's already running.
+## Desktop app (Linux, Windows and macOS)
 
----
+The desktop app runs the whole install in one program: the bot, recording, built-in Whisper transcription, notes, and the screens to read them. There is no server, login, or Python to set up. Download it from the [GitHub releases](https://github.com/SakethKanchi/parley/releases) page.
 
-A fully self-hosted alternative to Otter/Fathom/Fireflies, built for Discord. Audio is transcribed locally — only the final transcript text ever leaves your machine (to the summarizer you choose, or nowhere at all if you run a local model). No SaaS account, no per-seat pricing, no cloud recording.
+### Linux
 
-## Table of contents
+- **AppImage:** `parley-desktop-x86_64.AppImage`. Make it executable and open it.
+- **Tarball:** `parley-desktop-x86_64-unknown-linux-gnu.tar.gz`. Extract it and run `./parley-desktop`.
 
-- [Demo](#-demo)
-- [The web dashboard](#-the-web-dashboard)
-- [Features](#-features)
-- [How it works](#-how-it-works)
-- [Quick start (Docker)](#-quick-start-docker)
-- [Where to host it](#-where-to-host-it)
-- [Prerequisites](#-prerequisites)
-- [Installation](#-installation)
-- [Running](#-running)
-- [Commands](#-commands)
-- [Configuration](#-configuration)
-- [Supported summarizers](#-supported-summarizers)
-- [Privacy & consent](#-privacy--consent)
-- [Development](#-development)
-- [Contributing](#-contributing)
-- [License](#-license)
-
-## ✨ Features
-
-- **Per-speaker transcripts, no ML diarization.** Discord delivers a separate audio stream per user, so every utterance is attributed to the right person exactly — not guessed.
-- **Structured AI notes.** TL;DR, topic sections, decisions, open questions, and **action items grouped by the person responsible**, plus per-speaker talk-time stats.
-- **Full web dashboard.** A local control panel to browse meetings, read notes, work the action-item list, see talk-time analytics, search transcripts, and configure everything. Connect your Discord bot and edit settings right from the browser — no editing files.
-- **Live view.** Watch in-progress recordings from the dashboard — who's in the room, elapsed time, one-click stop — and see the meeting move to a **Processing** state while it's transcribed and summarized, until the notes land.
-- **Pluggable summarizer.** Google Gemini (default, free tier), any OpenAI-compatible endpoint, or fully-offline Ollama — switch per-server with `/setup`, no restart.
-- **Local or cloud speech-to-text.** Run a warm [faster-whisper](https://github.com/SYSTRAN/faster-whisper) sidecar (fully offline, free — **uses your NVIDIA GPU automatically** when available, with CPU fallback, and **batched inference** for 1.7–2.6x throughput), or point transcription at a cloud Whisper API like [OpenAI](https://platform.openai.com/docs/guides/speech-to-text). Switch per-server in Settings, no sidecar required.
-- **Self-host in one command.** `docker compose up -d` runs the bot, the whisper sidecar, and the dashboard together. No public IP or port forwarding needed.
-- **Searchable history.** `/history`, `/summary`, `/raw`, and full-text `/search` over every past meeting, backed by SQLite FTS5.
-- **Resilient.** A failed track doesn't sink the meeting (per-track error tolerance), the bot recovers from voice disconnects, and failed transcriptions or summaries are retryable with one click from the dashboard (or the CLI).
-- **Auto join/leave.** Joins when 2+ people are talking, leaves when the room empties. Shows `[REC]` in its nickname while recording.
-- **Concurrent meetings.** Records multiple channels/servers at once — no global single-recording limit.
-
-## ⚙️ How it works
-
-```
-┌─────────────────────────── Node bot (discord.js) ───────────────────────┐
-│  Gateway events ─→ MeetingManager (per guild+channel, concurrent)        │
-│      │                    │                                              │
-│  per-user PCM capture   pipeline orchestrator                            │
-│      │                    ├─→ STT client ──HTTP──┐                       │
-│  [REC] nickname           ├─→ summarizer adapter │  (gemini|ollama|...)  │
-│                           └─→ SQLite store        │                      │
-└────────────────────────────────────────────────────┼───────────────────┘
-                                                       │ localhost
-                          ┌────────────────────────────▼─────────────┐
-                          │  Python sidecar (FastAPI)                 │
-                          │  faster-whisper, model loaded once (warm) │
-                          └───────────────────────────────────────────┘
+```bash
+chmod +x parley-desktop-x86_64.AppImage && ./parley-desktop-x86_64.AppImage
+# or
+tar -xzf parley-desktop-x86_64-unknown-linux-gnu.tar.gz && ./parley-desktop
 ```
 
-1. The bot joins a voice channel (via `/join` or automatically when 2+ humans are present) and writes each speaker's audio to its own track.
-2. When the meeting ends, the bot leaves immediately and processes in the background (the dashboard shows a **Processing** card): the orchestrator transcribes the tracks concurrently through the local sidecar, merges utterances into one timestamp-ordered, speaker-labeled transcript, and stores it in SQLite.
-3. The transcript goes to your chosen summarizer, and the structured notes are posted to a Discord thread. Audio is deleted after a successful run; if posting to Discord fails (missing perms, deleted channel) the notes are still saved and readable in the dashboard, so nothing is lost. Per-stage timings (transcribe/summarize) are stored with each meeting.
+The first launch adds Parley to your app menu and walks you through connecting your Discord bot. Keep the file where it is afterwards: the menu entry points at it. Closing the window keeps Parley running in the tray, and **Settings → App** turns on start at login.
 
-## 🐳 Quick start (Docker)
+It needs glibc 2.35 or newer (Debian bookworm, Ubuntu 22.04, Fedora 36, or later), GPU drivers with Vulkan, and the X11 or Wayland libraries every desktop has (`libxkbcommon`, `libxkbcommon-x11`, `libxcb`, `libwayland-client`, `libwayland-egl`, `libvulkan`, `libEGL`).
 
-The fastest way to self-host. You need [Docker](https://docs.docker.com/get-docker/) (Compose v2) and a Discord bot token. Everything else — Node, Python, ffmpeg, the whisper model — is handled for you.
+If the AppImage says it cannot mount, your system has no working FUSE. Run it as `./parley-desktop-x86_64.AppImage --appimage-extract-and-run`, or use the tarball.
+
+### Windows
+
+Download `parley-desktop-x86_64-pc-windows-msvc.exe` (Windows 10 or 11, 64-bit) and open it. Nothing is installed.
+
+The exe is not signed yet, so the first time Windows SmartScreen says it protected your PC. Click **More info**, then **Run anyway**.
+
+The first launch walks you through connecting your Discord bot. Closing the window keeps Parley running in the notification area: click its icon to open it again, or right-click it and choose **Quit Parley**. **Settings → App** turns on start at login. Parley keeps its data, including downloaded Whisper models, in `%LOCALAPPDATA%\parley`, and your bot token and API keys in Windows Credential Manager. To add Parley to the Start menu, right-click the exe and choose **Pin to Start**.
+
+### macOS
+
+Download `Parley-aarch64-apple-darwin.dmg` (Apple Silicon, macOS 11 or newer), open it, and drag **Parley** to **Applications**.
+
+The app is not signed yet, so macOS blocks the first launch. Open Parley once, then go to **System Settings → Privacy & Security** and click **Open Anyway** next to the Parley message. After each update macOS asks once whether Parley may use the token saved in your Keychain; click **Always Allow**.
+
+The first launch walks you through connecting your Discord bot. Closing the window keeps Parley running in the menu bar: click its icon for **Open Parley** or **Quit Parley**, or press ⌘Q. **Settings → App** turns on start at login. Parley keeps its data, including downloaded Whisper models, in `~/Library/Application Support/parley`, and your bot token and API keys in the Keychain. Transcription uses the Mac's GPU.
+
+The builds are not signed yet. `SHA256SUMS` on the release page lists each file's checksum.
+
+## Quick start (Docker)
+
+You need Docker with Compose v2.20.2 or newer (or Podman with Compose) and a Discord bot token.
 
 ```bash
 git clone https://github.com/SakethKanchi/parley.git
 cd parley
-cp .env.example .env          # you can leave it empty and configure in the browser
+cp .env.example .env
 docker compose up -d --build
 ```
 
-Then open **<http://127.0.0.1:3000>** and follow the first-run wizard:
+Open <http://127.0.0.1:3000>, sign in as `admin` / `admin`, and set a new password. The first-run wizard then asks for your bot token and Application ID, connects, and registers the slash commands. Add a summarizer key under **Settings**, or pick Ollama to stay offline.
 
-1. Paste your **Discord bot token** and **Application (client) ID** (the dashboard links you to the right pages).
-2. Parley connects instantly and registers its slash commands — no restart, no editing files.
-3. Add your summarizer key (Gemini's free tier works great) on the Settings page, or pick **Ollama** for a fully offline setup.
+Meetings and settings live in the `parley-data` volume. See [Updating](#updating) to get new versions.
 
-That's it. The bot, the local whisper sidecar, and the dashboard all run as containers and restart with your machine. Your data (SQLite db + credentials) lives in a Docker volume and survives upgrades.
+Use one Discord bot token per install. Stop the old bot before starting Parley with the same token. Two bots on one token answer every command twice and can disrupt recordings.
 
-```mermaid
-flowchart LR
-  D[Discord voice] -->|per-speaker audio| BOT[bot + web UI<br/>container]
-  BOT -->|HTTP localhost net| STT[whisper sidecar<br/>container]
-  BOT --> V[(parley-data<br/>volume)]
-  STT --> M[(whisper-models<br/>volume)]
-  YOU[you] -->|127.0.0.1:3000| BOT
+**Cloud transcription only?** Skip the local speech-to-text container and its memory. Create `docker-compose.override.yml` with:
+
+```yaml
+services:
+  sidecar:
+    profiles: [local-stt]
 ```
 
-> **Updating:** `git pull && docker compose up -d --build`. Your volume keeps every meeting and your settings.
+If the sidecar is already running, remove it with `docker compose rm --stop --force sidecar`. Then pick a cloud `stt_provider` in **Settings** or `/setup`.
 
-## 🌍 Where to host it
+**Invite the bot** from the Developer Portal: **OAuth2 → URL Generator**, scopes `bot` and `applications.commands`, permissions Connect, Speak, Use Voice Activity, Send Messages, Create Public Threads, and Embed Links. No privileged intents are needed.
 
-Parley's bot connects **out** to Discord over a websocket, so it needs **no public IP, no open ports, and no port forwarding**. That makes it happy almost anywhere that stays on:
+## Run without Docker
 
-| Option | Good for | Notes |
-|--------|----------|-------|
-| **Mini PC / NUC / old laptop** | Most people | Cheapest long-term. Leave it on, `docker compose up -d`, done. |
-| **Raspberry Pi 4/5 (4 GB+)** | Low-power home use | Works great with the `tiny`–`small` whisper models; larger models are slow on a Pi. |
-| **Home server / NAS** (Synology, Unraid, Proxmox) | Already-on hardware | Run the Compose stack as a normal container app. |
-| **A small VPS** (Hetzner, Fly, DigitalOcean, etc.) | No always-on box at home | A 2 vCPU / 4 GB instance handles `small`/`medium` fine. Pick one near your Discord voice region. |
-
-**Sizing the transcription:** whisper runs on your **GPU automatically** when an NVIDIA card + CUDA libs are available (5–15x faster), and falls back to CPU otherwise — the dashboard shows a **GPU / CPU badge** on the sidecar so you can tell at a glance (and warns when it's on the slow CPU path). On CPU, `tiny`/`base` are realtime-ish anywhere; `small` is the sweet spot on a 4-core box; `medium`/`large-v3` want a beefier CPU or the GPU. Batched inference is on by default (tune with `STT_BATCH_SIZE`, `0` disables). In Docker, GPU is opt-in — uncomment the `deploy` block in `docker-compose.yml` (needs the NVIDIA Container Toolkit). You can change the model per-server in Settings without redeploying.
-
-**Two ways to point at the summarizer:**
-
-- **Cloud LLM (default):** only the final transcript *text* is sent to Gemini/OpenAI. Easiest, cheapest, great quality.
-- **Fully offline:** run [Ollama](https://ollama.com) (on the host or another box) and select it in Settings. Nothing ever leaves your network.
-
-> **Security:** the dashboard requires a **login**. On first run it seeds a default `admin` / `admin` account — sign in, and Parley **requires you to set a new password before the dashboard unlocks** (the rest of the API is gated until you do). Admins can add more users (username + optional email + password) and reset passwords; any user can change their own. Sensitive operations (API keys, Discord credentials, bot/sidecar control, deleting or merging meetings) are **admin-only**. Login is rate-limited against brute force, requests are same-origin-checked (CSRF), sessions are httpOnly cookies (marked `Secure` over https) that are revoked when a password changes, and passwords are scrypt-hashed (8-char minimum) in the same SQLite db. The server binds `127.0.0.1` by default (and, in Docker, only the host's localhost). To reach it from another machine, tunnel over SSH (`ssh -L 3000:127.0.0.1:3000 user@host`) or front it with a reverse proxy + TLS. Do **not** expose port 3000 to the internet directly.
-
-## 📦 Prerequisites
-
-- **Node.js >= 22.5** — uses the built-in `node:sqlite` module (no native database build).
-- **Python 3.10+** — for the speech-to-text sidecar.
-- A **Discord application + bot token** ([Discord Developer Portal](https://discord.com/developers/applications)).
-- An **API key for at least one summarizer** — Gemini is the default and has a free tier; or run Ollama locally for zero cloud dependency.
-- *(Optional)* an **NVIDIA GPU** — the sidecar detects it and transcribes 5–15x faster; CPU works fine without one.
-
-## 🚀 Installation
-
-> Prefer containers? Skip this and use the [Docker quick start](#-quick-start-docker) above — it bundles Node, Python, ffmpeg, and the sidecar, and you configure Discord from the browser. The steps below are for running Parley directly on the host (development, or if you don't want Docker).
-
-### 1. Clone and install Node dependencies
+The prebuilt release is one binary for x86-64 Linux, with the dashboard built in. On Debian bookworm, install `ca-certificates` and `libopus0`. Clone the matching release tag and download `parley-x86_64-unknown-linux-gnu.tar.gz` from its release page. [GitHub releases](https://github.com/SakethKanchi/parley/releases)
 
 ```bash
-git clone https://github.com/SakethKanchi/parley.git
+git clone --branch v3.0.0 https://github.com/SakethKanchi/parley.git
 cd parley
-npm install
-```
-
-### 2. Set up the Python STT sidecar
-
-```bash
-cd stt_sidecar
-python -m venv .venv
-.venv/bin/pip install -r requirements.txt
-cd ..
-```
-
-### 3. Configure environment variables
-
-```bash
+tar -xzf /path/to/parley-x86_64-unknown-linux-gnu.tar.gz
 cp .env.example .env
 ```
 
-Fill in `.env`:
-
-```env
-# Required
-DISCORD_TOKEN=your_discord_bot_token
-DISCORD_CLIENT_ID=your_discord_application_id
-
-# STT sidecar URL (default is fine when running locally)
-STT_URL=http://127.0.0.1:8000
-
-# Summarizer — set the key for whichever provider you use
-GEMINI_API_KEY=your_gemini_api_key      # gemini (default, free tier)
-OPENAI_API_KEY=your_openai_api_key      # openai-compatible providers
-OPENCODE_API_KEY=your_opencode_api_key  # opencode zen gateway
-OPENROUTER_API_KEY=your_openrouter_key  # openrouter gateway (many vendors, one key)
-OLLAMA_URL=http://127.0.0.1:11434       # ollama (offline, no key needed)
-
-# Optional: persistent data dir (defaults to /data if present, else cwd)
-DATA_DIR=
-```
-
-> **Keys live in `.env` only.** `/setup` never accepts an API key — Discord retains message content, so a key typed into chat is a leak.
->
-> **Or skip this file.** You can leave `.env` empty and set the Discord token, client ID, summarizer keys, and STT URL from the **web dashboard's first-run wizard** instead (see [Web dashboard](#web-dashboard-local)). Whatever you save there is written back to `.env` for you.
-
-### 4. Invite the bot
-
-In the Developer Portal → **OAuth2 → URL Generator**, select scopes `bot` and `applications.commands`. Under **Bot Permissions** select: Connect, Speak, Use Voice Activity, Send Messages, Create Public Threads, Embed Links. Open the generated URL to invite the bot.
-
-> **No privileged intents required.** The bot runs on the standard `Guilds` and `GuildVoiceStates` intents only — you do **not** need to enable Server Members or Message Content.
-
-## ▶️ Running
-
-The bot needs **two processes** running together, plus a one-time build of the dashboard UI.
-
-**Build the dashboard once** (the bot serves the built UI from `web/dist`):
+For local transcription, install Python 3.11+ and set up the faster-whisper sidecar from the repository root.
 
 ```bash
+cd stt_sidecar
+python3 -m venv .venv
+.venv/bin/pip install --require-hashes -r requirements.txt
+# NVIDIA GPU: add  -r requirements-gpu.txt  to the line above
+cd ..
+```
+
+Run `./parley` from the repository root so it can find the sidecar. Set the same working directory in your process manager. Set `WEB_UI=0` for headless operation. Parley starts the managed sidecar when it needs to transcribe and stops it after 10 idle minutes by default.
+
+To build from source, use Rust 1.89 or newer, a C toolchain, `pkg-config`, and Opus development headers (`libopus-dev` on Debian). On low-memory hosts, set `CARGO_BUILD_JOBS=2`.
+
+```bash
+cargo build --release --locked -p parley
+target/release/parley
+```
+
+## Updating
+
+For Docker or source installs on a branch tracking `origin/master`, run the updater.
+
+```bash
+scripts/update.sh
+```
+
+The dashboard checks GitHub for a new release once a day and shows "Update available" in the sidebar to admins. Change the schedule or turn it off in Settings → Updates.
+
+The updater fast-forwards a clean checkout. It recreates running containers and rebuilds stopped images. On the host it builds Parley when Cargo is installed, then refreshes the sidecar virtual environment if present. Stop the old process before starting `target/release/parley`.
+
+For a prebuilt install, stop Parley, fetch tags with `git fetch --tags`, and switch to the new release tag with `git switch --detach <release-tag>`. Extract that release's archive over the checkout, refresh the sidecar virtual environment if you use local transcription, and start `./parley` again. Keep the same data directory and `.env`.
+
+### Upgrading from 2.x (Node)
+
+Parley 3.0 reads the same SQLite database, audio, and `.env` as 2.x, so your meetings and settings carry over. Back up the `parley-data` volume or your `DATA_DIR` first.
+
+For Docker, run these from the same directory as before. Compose then reuses the same project and data volume.
+
+```bash
+git pull
+docker compose up -d --build --remove-orphans
+```
+
+For a host install, `npm start` no longer exists after `git pull`. Stop the Node bot, then build from source or extract the prebuilt release as described in [Run without Docker](#run-without-docker). Start `./parley` or `target/release/parley` from the repository root with the same `DATA_DIR` and `.env`. Only one bot may use a Discord token at a time.
+
+### Rollback
+
+`v2.1.0` is the last Node release. Keep the same `DATA_DIR` or `parley-data` volume for SQLite, settings, and audio. Save any tracked edits before the commands below because `git reset --hard` discards them.
+
+For Docker, Compose stops and replaces the Rust bot in the same service.
+
+```bash
+git reset --hard v2.1.0
+docker compose up -d --build --remove-orphans
+```
+
+For a host install, install Node 24 and stop the Rust process before starting Node.
+
+```bash
+git reset --hard v2.1.0
+npm ci
 npm run web:build
-```
-
-**Terminal 1 — STT sidecar** (first transcription downloads the whisper model, one-time):
-
-```bash
-npm run sidecar
-```
-
-> The sidecar runs inside its own Python virtualenv at `stt_sidecar/.venv`. The `npm run sidecar` script uses that interpreter automatically.
-
-**Terminal 2 — Discord bot + dashboard:**
-
-```bash
 npm start
 ```
 
-> `npm start` loads `.env` automatically via Node's `--env-file` flag (Node 20+). If your shell already has empty `DISCORD_TOKEN=` etc., the `.env` values win.
+`v2.1.0` has no updater. To return to Rust, run `git switch master && git pull`, then follow [Upgrading from 2.x](#upgrading-from-2x-node).
 
-The bot connects to Discord **and** the web dashboard comes up at **<http://127.0.0.1:3000>** (first login `admin` / `admin`; you'll be required to set a new password before the dashboard unlocks). Haven't set a Discord token yet? Open the dashboard and paste it into the first-run wizard — Parley connects and registers its slash commands live, no restart. Run headless (no dashboard) with `WEB_UI=0 npm start`.
+## Commands
 
-For production, keep both processes alive with a process manager:
-
-```bash
-pm2 start "npm run sidecar" --name meeting-sidecar
-pm2 start "npm start"       --name meeting-bot
-pm2 save
-```
-
-> For most self-hosters, the [Docker quick start](#-quick-start-docker) is simpler and more robust than pm2 — it builds the UI, supervises both processes, and restarts them with the host.
-
-## 💬 Commands
-
-| Command | Description |
-|---------|-------------|
-| `/join` | Join your current voice channel and start recording |
-| `/leave` | Stop recording, post notes, and leave |
-| `/status` | Check if the bot is recording, plus recent meetings |
-| `/summary [meeting]` | Post the notes for a meeting (default: most recent) |
-| `/history` | List recent meetings with status |
-| `/raw [meeting]` | Dump raw meeting data: metadata, attendees, utterances, summary |
-| `/search <keyword>` | Full-text search across all meeting transcripts |
+| Command | What it does |
+|---|---|
+| `/join` | Join your voice channel and start recording |
+| `/leave` | Stop recording and leave |
+| `/status` | Show bot status and the current recording |
+| `/summary [meeting]` | Show notes for a meeting (default: most recent) |
+| `/post [meeting]` | Post a meeting's notes publicly in this channel |
+| `/history` | List recent meetings |
+| `/search <keyword>` | Search past meetings |
+| `/raw [meeting]` | Dump raw meeting data |
 | `/setup` | Configure the bot for this server (admin only) |
 
-**Auto join/leave:** the bot joins automatically when more than one human is in a voice channel and leaves when one or zero remain. Toggle with `/setup autojoin`.
+`/setup` options: `provider`, `model`, `fallback_provider`, `fallback_model`, `stt_provider`, `stt_model`, `whisper_model`, `language`, `summary_language`, `notes_channel`, `thread`, `autojoin`. Model fields autocomplete from each provider's live catalog. The dashboard's Settings page covers the same options, and its Recording section also lets you pick voice channels that auto-join skips.
 
-## 🎛️ Configuration
+For meetings that mix languages, set `language` to the main spoken language instead of `auto`. Auto-detect can switch languages mid-meeting and garble the transcript.
 
-`/setup` (requires the **Manage Server** permission) writes per-guild config, applied without a restart.
+### Custom commands
 
-| Option | Description |
-|--------|-------------|
-| `provider` | Summarizer: `gemini` (default), `openai`, `ollama`, `opencode`, `openrouter` |
-| `model` | Model for the chosen provider — type to search the provider's live catalog (autocomplete) |
-| `stt_provider` | Speech-to-text backend: `sidecar` (local faster-whisper, default), `openai` |
-| `stt_model` | Cloud STT model when using `openai` (e.g. `whisper-1`) |
-| `whisper_model` | Local sidecar size: `tiny`, `base`, `small`, `medium`, `large-v3`, `large-v3-turbo` |
-| `notes_channel` | Text channel where notes are posted (defaults to the meeting's channel) |
-| `thread` | Post notes in a thread (default: on) |
-| `autojoin` | Auto-join when 2+ people are in voice |
-| `language` | Spoken language (German, English, …) or `auto`-detect |
-| `summary_language` | Language for the notes/summary (default English), or `Match transcription` |
+Admins add their own slash commands in Settings → Commands, per server. Describe the command in a sentence, for example "/blockers lists everyone's blockers from the last standup, only visible to me". The server's notes provider builds it, you review the preview, and **Add to Discord** makes it live.
 
-> **Mixed-language meetings:** if you speak one language with words from another mixed in (e.g. German with English terms), pick that base language explicitly (e.g. `German`) instead of `auto` — auto-detect can flip per audio chunk and garble the transcript. `summary_language` controls the notes language independently.
+Under **Advanced**, you can write a command by hand or let your own agent answer it:
 
-## 🧠 Supported summarizers
+- **AI prompt:** the server's notes provider follows a saved prompt. Commands built from a description are this kind.
+- **Webhook:** Parley sends a signed request to your URL, so your own agent or API writes the answer.
 
-- **gemini** *(default)* — Gemini 2.5 Flash, free tier available. Set `GEMINI_API_KEY`.
-- **openai** — any OpenAI-compatible endpoint. Set `OPENAI_API_KEY` (and `OPENAI_BASE_URL` for third-party gateways).
-- **opencode** — [OpenCode Zen Go](https://opencode.ai/zen/go/v1/models) gateway (OpenAI-compatible). Set `OPENCODE_API_KEY`. Defaults to `glm-5.3` if no model is set. Use the **bare** model id (no `opencode/` prefix) — e.g. `glm-5.3`, `minimax-m3`, `kimi-k3`, `qwen3.8-max`. Override the endpoint with `OPENCODE_BASE_URL` (default `https://opencode.ai/zen/go/v1`).
-- **openrouter** — [OpenRouter](https://openrouter.ai/models) gateway (OpenAI-compatible): one key for models from many vendors. Set `OPENROUTER_API_KEY`. Defaults to `openai/gpt-4o-mini` if no model is set. Model ids are **vendor-namespaced** — e.g. `openai/gpt-4o-mini`, `anthropic/claude-sonnet-4`, `google/gemini-2.5-flash`. Override the endpoint with `OPENROUTER_BASE_URL` (default `https://openrouter.ai/api/v1`).
-- **ollama** — fully offline, no key. Run Ollama locally and set `OLLAMA_URL`.
+A command can read nothing, one meeting's notes and transcript (the `meeting` option, else the most recent), or the server's open action items. It can take one optional text input, be limited to members with Manage Server, and reply privately. Replies never ping anyone. Parley never runs code from a command.
 
-All providers return the same structured-notes shape, so output is consistent regardless of which you pick.
+A webhook URL must use `https://`, or `http://` for the same machine. Set a signing secret of at least 16 characters in Settings → Commands first; it is saved as `COMMAND_WEBHOOK_SECRET` in `.env`. Parley sends `POST` with a JSON body:
 
-**Model lists are live.** Every provider is queried for the models it actually serves — Gemini's `ListModels`, the OpenAI-compatible `/models` endpoints (OpenAI, OpenCode Zen, OpenRouter), Ollama's installed tags — so `/setup model` autocompletes and the dashboard's model field searches the provider's whole catalog (400+ ids on OpenRouter) instead of a hardcoded shortlist. Catalogs are cached for 10 minutes; if a provider is unreachable or its key is missing, the picker falls back to a known-good shortlist and says so. Any id can still be typed by hand.
+```json
+{
+  "version": 1,
+  "command": "standup-digest",
+  "input": "text or null",
+  "guild": { "id": "123", "name": "Pixelforge" },
+  "channelId": "456",
+  "user": { "id": "789", "name": "Dana" },
+  "context": "none | meeting | action_items",
+  "meeting": { "id": 42, "title": "Standup", "channel": "standup", "startedAt": "…", "durationMs": 660000, "notes": {}, "transcript": [{ "speaker": "Dana", "startMs": 1000, "text": "…" }] },
+  "actionItems": [{ "id": 7, "task": "Ship the patch", "assignee": "Dana", "meetingId": 42 }]
+}
+```
 
-## 🎙️ Supported transcription
+`meeting` and `actionItems` are `null` unless the command reads them. Two headers prove the request came from Parley: `x-parley-timestamp` (Unix seconds) and `x-parley-signature`, which is `sha256=` plus the hex HMAC-SHA256 of `<timestamp>.<raw body>` keyed with the secret. Reject requests with a wrong signature or an old timestamp.
 
-Speech-to-text is pluggable per server. The default needs no API key; the cloud options need no Python sidecar.
+```python
+import hashlib, hmac, time
 
-- **sidecar** *(default)* — local [faster-whisper](https://github.com/SYSTRAN/faster-whisper) running in its own container. Fully offline and free. Transcription runs on your **NVIDIA GPU automatically** when available (falls back to CPU; override with `STT_DEVICE=cpu|cuda` and `STT_COMPUTE`), and uses **batched inference** for 1.7–2.6x throughput (`STT_BATCH_SIZE` tunes the batch, `0` disables). Pick a model size from `tiny` to `large-v3-turbo`.
-- **openai** — OpenAI or any OpenAI-compatible `/audio/transcriptions` endpoint. Supports `gpt-transcribe`, `whisper-1`, `gpt-4o-transcribe`, and `gpt-4o-mini-transcribe`. Set `OPENAI_API_KEY` (and `OPENAI_BASE_URL`). Lets you skip running the sidecar entirely.
+def from_parley(secret: bytes, timestamp: str, signature: str, body: bytes) -> bool:
+    expected = "sha256=" + hmac.new(secret, timestamp.encode() + b"." + body, hashlib.sha256).hexdigest()
+    return abs(time.time() - int(timestamp)) < 300 and hmac.compare_digest(expected, signature)
+```
 
-Every backend returns the same `{ text, words }` shape. Whisper provides timestamps; `gpt-transcribe`, `gpt-4o-transcribe`, and `gpt-4o-mini-transcribe` return text without timestamps, so Parley uses the recorded track duration for transcript end times and talk-time stats. Speaker attribution comes from each user's separate audio track. Switch in **Settings → Transcription** or with `/setup stt_provider:openai stt_model:gpt-transcribe`.
+Answer within 30 seconds with `{"content": "your reply"}` or plain text, using a 2xx status. Parley does not follow redirects and reads at most 64 KiB.
 
-> Want to try it before wiring up a meeting? `node scripts/try-stt.mjs --provider openai` transcribes a recorded `.pcm` track (or any `--file`) and prints the text + timing.
+## Configuration
 
-## 🔒 Privacy & consent
+Secrets go in `.env` only (or the dashboard, which writes to `.env`). `/setup` never accepts API keys, because Discord keeps message content.
 
-- The bot shows `[REC]` in its nickname whenever a recording is active, so every member can see it.
-- With the default local sidecar, audio is transcribed **on the machine running the bot** — no audio leaves your network, and with Ollama as the summarizer nothing does at all. If you choose a **cloud** transcription provider (OpenAI), meeting audio is sent to that provider for transcription; only the final transcript text is sent to your chosen summarizer.
-- Recording people's voices is subject to consent laws that vary by jurisdiction (some require all-party consent). **You are responsible for obtaining consent from all participants.**
+| Variable | Purpose |
+|---|---|
+| `DISCORD_TOKEN`, `DISCORD_CLIENT_ID` | Bot credentials |
+| `GEMINI_API_KEY`, `OPENAI_API_KEY`, `OPENCODE_API_KEY`, `OPENROUTER_API_KEY` | Summarizer keys; set the ones you use |
+| `OPENAI_BASE_URL`, `OPENCODE_BASE_URL`, `OPENROUTER_BASE_URL` | Override API endpoints |
+| `OLLAMA_URL` | Local Ollama server (no key) |
+| `STT_URL` | Sidecar address (default `http://127.0.0.1:8000`) |
+| `STT_DEVICE`, `STT_COMPUTE`, `STT_BATCH_SIZE` | Sidecar device, precision, and batch size (auto by default) |
+| `STT_IDLE_UNLOAD_SECONDS` | Free the loaded speech model after this many idle seconds; without Docker the bot stops the whole sidecar (default 600, `0` keeps it running) |
+| `DATA_DIR` | Where the SQLite db and audio live (default `/data` if present, else the working directory) |
+| `WEB_UI`, `WEB_UI_PORT`, `WEB_UI_HOST` | Dashboard on/off, port, and bind address |
+| `COMMAND_WEBHOOK_SECRET` | Signs requests to webhook custom commands (Settings → Commands sets it) |
+| `UPDATE_CHECK` | How often the dashboard checks GitHub for a new release: `daily` (default), `weekly`, `monthly`, or `off`. Settings → Updates changes it |
 
-## Web dashboard (local)
+**Local speech models:** **Settings → Transcription** lists every local model with its languages and size. Admins can download, remove, and switch models there; a model that is not downloaded yet still downloads on first use. The sidecar supports three engines:
 
-Parley ships a full local web dashboard for browsing meetings, reading AI
-notes, working the action-item list, searching transcripts, viewing talk-time
-analytics, **connecting your Discord bot**, and editing per-guild config. With
-Docker it's already running; otherwise build it once and start the bot with it
-enabled:
+- **faster-whisper:** many languages. `tiny` and `base` run anywhere, `small` suits a 4-core CPU, and `medium` or `large-v3` want a GPU. `distil-large-v3.5` is English only.
+- **Moonshine:** small, fast CPU models for one language each (English, German, Spanish, Japanese, Mandarin, Arabic, Vietnamese, or Tagalog).
+- **NVIDIA Parakeet TDT 0.6B v3:** accurate on CPU for 25 European languages.
 
-    npm run web:build
-    WEB_UI=1 npm start
+Settings warns when the chosen model does not cover the spoken language. `STT_DEVICE`, `STT_COMPUTE`, and `STT_BATCH_SIZE` apply to Whisper. Docker runs on CPU unless you set the sidecar's `GPU` build arg to `"true"` and enable the `deploy` block in `docker-compose.yml` (needs the NVIDIA Container Toolkit).
 
-Open <http://127.0.0.1:3000>.
+**Ollama models:** with Ollama as the notes provider, **Settings → Notes → Pull a model** downloads a model by name, such as `llama3.1`, to the server at `OLLAMA_URL`.
 
-**First-run wizard.** If no Discord credentials are set yet, the dashboard opens
-on an onboarding screen instead of crashing: paste your bot token + Application
-ID (and optionally the STT URL) and Parley connects and registers its slash
-commands live, no restart. You can edit the connection any time from
-**Settings → Connection**, which also shows the bot's live status and a
-Reconnect button. Anything you save is written to `.env` (under `DATA_DIR`, so it
-persists across container restarts).
+## Privacy and security
 
-The rest of the dashboard has a Dashboard overview, a **Live view** (in-progress recordings with elapsed time and a one-click stop, plus a Processing card while a stopped meeting is transcribed and summarized), a Meetings browser
-(grid/list), a per-meeting reading view with collapsible transcript and an
-"Ask this meeting" box, an Action items board filterable by person, an Analytics
-page (meetings-per-day, talk-time and word leaderboards), full-text Search, a
-Commands reference (every slash command, grouped), and Settings (summarizer
-provider/model picker, in-app API-key editing, transcription provider, languages,
-delivery).
+- The bot shows `[REC]` in its nickname while recording. You are responsible for getting consent from everyone recorded; the law varies by place.
+- With the local sidecar, audio never leaves your machine. Only transcript text goes to your summarizer, and with Ollama nothing leaves at all. A cloud transcription provider receives the audio.
+- Custom commands send the data they read to your notes provider (AI prompt) or to your webhook URL. Choose what each command reads in Settings → Commands.
+- The dashboard asks GitHub's API for Parley's latest release on the `UPDATE_CHECK` schedule. The request carries nothing about your server; set `UPDATE_CHECK=off` to stop it.
+- The dashboard binds to `127.0.0.1` and requires a login. Admin-only actions cover keys, credentials, and deleting meetings. Keys and the bot token are never sent to the browser. To reach it remotely, use an SSH tunnel or a reverse proxy with TLS; never expose port 3000 directly.
 
-**Transcription, from the browser.** Settings → Transcription lets you pick the
-speech-to-text backend per server (local sidecar or OpenAI), paste the
-cloud API key inline, and choose the model. The default local **sidecar** has a
-live status pill with **Start / Stop / Restart** buttons (plus a **GPU / CPU
-badge** showing the active compute backend, model, and batch size, and a warning
-when it's on the slow CPU path), so you can run whisper locally on demand.
-Switching a server to a cloud API automatically stops the sidecar to free CPU/RAM
-(and starts it again when you switch back) — or toggle it yourself any time. (In
-Docker the sidecar is its own container and is managed by Compose, so the
-dashboard shows that instead of a Start button.)
-
-**Recover failed meetings without the CLI.** If a meeting fails (the STT sidecar
-was down, or the summarizer hit a transient error), it shows up with a clear
-status and a one-click **Retry** in its reading view. Parley picks the right
-recovery automatically: re-summarize when the transcript survived, or
-re-transcribe from the saved audio when it didn't. Each meeting can also be
-**exported** (markdown or JSON — notes plus the full transcript) from its actions
-menu for backups or sharing. (The `scripts/*-meeting.mjs`
-helpers still exist for the terminal.)
-
-**Develop the UI without the bot.** `npm run web` serves the API + built UI
-against your existing `meetings.db` with no Discord token required, so you can
-work on the dashboard against real data:
-
-    npm run web:build      # build the UI once
-    npm run web            # API + UI on http://127.0.0.1:3000
-
-For hot-reload UI development, run `npm run web` (the API on :3000) in one
-terminal and `npm run web:dev` (Vite on :5173, proxies `/api` to :3000) in
-another.
-
-**Security:** the UI binds to 127.0.0.1 only and requires a login (default
-`admin` / `admin`; you must set a new password before the dashboard unlocks).
-Sessions are httpOnly cookies (`Secure` over https) that are revoked on password
-change, requests are same-origin-checked (CSRF), login attempts are rate-limited,
-passwords are scrypt-hashed (8-char minimum) in SQLite, and destructive/system
-operations require an admin account. Still, add TLS via a reverse proxy before
-exposing it beyond localhost. It never returns API keys or the Discord token to
-the browser — those stay in `.env` and only their "is it set?" status is shown.
-
-## 🛠️ Development
+## Development
 
 ```bash
-npm test                                                        # all Node unit tests (node --test)
-node --test test/<name>.test.js                                 # a single test file
-cd stt_sidecar && .venv/bin/python -m pytest test_server.py -q  # sidecar tests
-npm run make:art                                                # regenerate the README brand art (assets/)
-node scripts/seed-demo-db.mjs                                   # build a demo DB (fictional data) for screenshots
+npm ci                                    # tooling and voice harness dependencies
+cargo test --workspace --locked
+npm test                                  # tooling and voice harness tests
+(cd stt_sidecar && .venv/bin/pip install --require-hashes -r requirements.txt -r requirements-dev.txt && .venv/bin/python -m pytest test_server.py -q)
 ```
 
-> **README screenshots** live in `assets/screenshots/` and are captured against the demo DB, not real meetings: `node scripts/seed-demo-db.mjs` seeds `demo/meetings.db`, then `node scripts/web-demo.mjs` serves it (with `web/vite.demo.config.js` for the UI) so you can screenshot the dashboard with clean data.
+The sidecar's `requirements.txt` files are hash-locked. Edit `requirements.in`, `requirements-gpu.in`, or `requirements-dev.in`, then rerun the `uv pip compile` command in the lockfile's header.
 
-**Project layout:**
+`crates/parley` assembles the runtime. `discord-bot` and `voice-capture` handle Discord and recording. `pipeline`, `stt-client`, and `summarizers` process audio and generate notes. `store` manages SQLite and FTS5, `delivery` posts notes, and `web-api` serves the JSON API and the dashboard pages (Askama templates, htmx and Tailwind, embedded in the binary). `stt_sidecar/` holds the Python service, and Rust parity tests use frozen fixtures under each crate.
 
-```
-src/
-  index.js                   # entrypoint: starts web UI, lazy-starts the bot
-  bot.js                     # all Discord wiring (startBot)
-  bot-controller.js          # bot lifecycle: start/stop/restart/status
-  config/env.js              # env + DATA_DIR + persistent .env (single source of truth)
-  voice/                     # capture, meeting-manager, audio, decisions
-  pipeline/                  # transcribe, summarize, orchestrator
-  adapters/                  # stt-client + summarizer/{gemini,ollama,openai,fake}
-  store/                     # db (node:sqlite + FTS5), per-guild config, secrets/.env writer
-  delivery/                  # notes rendering + Discord posting
-  commands/                  # slash command definitions + /setup validation
-  web/                       # express api + server (serves web/dist)
-web/                         # React dashboard (Vite + Tailwind)
-stt_sidecar/                 # Python FastAPI faster-whisper sidecar (+ Dockerfile)
-Dockerfile                   # bot + web image (multi-stage)
-docker-compose.yml           # bot + sidecar + volumes, one-command deploy
-scripts/make-brand-art.mjs   # generates assets/{banner,logo,icon} from SVG
-test/                        # node --test suites
-docs/superpowers/            # design spec + implementation plan
+For a local dashboard demo, build Parley, then seed the sample meetings the screenshots use. Run the binary from `demo/` so it loads the demo settings. Without Discord credentials the dashboard opens first-run setup; enter placeholder credentials there to reach the sample meetings.
+
+```sh
+node scripts/seed-demo-db.mjs
+(cd demo && DATA_DIR="$PWD" WEB_UI_PORT=3100 ../target/release/parley)
 ```
 
-**Tech stack:** Node 22.5+ (ESM, `node:sqlite`, native `fetch`, `node --test`), [discord.js](https://discord.js.org) v14, `@discordjs/voice`, `prism-media`, `@google/generative-ai`; Python + FastAPI + [faster-whisper](https://github.com/SYSTRAN/faster-whisper) (CUDA when available).
+Contributions are welcome. Open an issue for bugs, and keep the Rust, Node, and sidecar checks green in pull requests.
 
-The marketing site lives in a separate repo, [`parley-landing`](https://github.com/SakethKanchi/parley-landing) (Astro + Tailwind + GSAP).
-
-## 🤝 Contributing
-
-Contributions are welcome.
-
-1. Fork the repo and create a feature branch.
-2. Keep modules small and single-purpose; follow the existing structure.
-3. Add tests for new logic — `npm test` and the sidecar `pytest` must pass.
-4. Open a pull request describing the change and the reasoning.
-
-For bugs and feature requests, please open an issue.
-
-## 📄 License
+## License
 
 [ISC](./LICENSE) © Saketh Kanchi

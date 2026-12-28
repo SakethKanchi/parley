@@ -1,0 +1,1022 @@
+[
+  {
+    "name": "normal",
+    "notes": {
+      "tldr": "We discussed the launch.",
+      "topics": [
+        {
+          "title": "Launch",
+          "points": [
+            "date set",
+            "owners assigned"
+          ]
+        }
+      ],
+      "decisions": [
+        "Launch on Friday"
+      ],
+      "openQuestions": [
+        "Who writes the post?"
+      ],
+      "actionItems": [
+        {
+          "assignee": "Alice",
+          "task": "finish API"
+        },
+        {
+          "assignee": "Bob",
+          "task": "check the schedule"
+        },
+        {
+          "assignee": "Alice",
+          "task": "write tests"
+        },
+        {
+          "assignee": null,
+          "task": "book venue"
+        }
+      ]
+    },
+    "talktime": [
+      {
+        "displayName": "Alice",
+        "ms": 60000,
+        "words": 120,
+        "pct": 75
+      },
+      {
+        "displayName": "Bob",
+        "ms": 20000,
+        "words": 40,
+        "pct": 25
+      }
+    ],
+    "meta": {
+      "channelName": "general",
+      "date": "2026-06-04T10:00:00.000Z"
+    },
+    "meeting": {
+      "channel_name": "general",
+      "started_at": "2026-06-04T10:00:00.000Z"
+    },
+    "markdown": "# 📝 Meeting Notes — general (2026-06-04T10:00:00.000Z)\n\n## TL;DR\nWe discussed the launch.\n\n## Topics\n**Launch**\n- date set\n- owners assigned\n\n## Decisions\n- Launch on Friday\n\n## Open Questions\n- Who writes the post?\n\n## Action Items\n**Alice**\n- [ ] finish API\n- [ ] write tests\n**Bob**\n- [ ] check the schedule\n**Unassigned**\n- [ ] book venue\n\n## Talk Time\n- Alice: 75% (120 words)\n- Bob: 25% (40 words)",
+    "threadName": "Notes — general 2026-06-04",
+    "chunks": [
+      {
+        "limit": 8,
+        "parts": [
+          "# 📝 Mee",
+          "ting Not",
+          "es — gen",
+          "eral (20",
+          "26-06-04",
+          "T10:00:0",
+          "0.000Z)\n",
+          "## TL;DR",
+          "We discu",
+          "ssed the",
+          " launch.",
+          "## Topic",
+          "s",
+          "**Launch",
+          "**",
+          "- date s",
+          "et",
+          "- owners",
+          " assigne",
+          "d\n",
+          "## Decis",
+          "ions",
+          "- Launch",
+          " on Frid",
+          "ay\n",
+          "## Open ",
+          "Question",
+          "s",
+          "- Who wr",
+          "ites the",
+          " post?\n",
+          "## Actio",
+          "n Items",
+          "**Alice*",
+          "*",
+          "- [ ] fi",
+          "nish API",
+          "- [ ] wr",
+          "ite test",
+          "s",
+          "**Bob**",
+          "- [ ] ch",
+          "eck the ",
+          "schedule",
+          "**Unassi",
+          "gned**",
+          "- [ ] bo",
+          "ok venue",
+          "## Talk ",
+          "Time",
+          "- Alice:",
+          " 75% (12",
+          "0 words)",
+          "- Bob: 2",
+          "5% (40 w",
+          "ords)"
+        ]
+      },
+      {
+        "limit": 16,
+        "parts": [
+          "# 📝 Meeting Not",
+          "es — general (20",
+          "26-06-04T10:00:0",
+          "0.000Z)\n",
+          "## TL;DR",
+          "We discussed the",
+          " launch.\n",
+          "## Topics",
+          "**Launch**",
+          "- date set",
+          "- owners assigne",
+          "d\n\n## Decisions",
+          "- Launch on Frid",
+          "ay\n",
+          "## Open Question",
+          "s",
+          "- Who writes the",
+          " post?\n",
+          "## Action Items",
+          "**Alice**",
+          "- [ ] finish API",
+          "- [ ] write test",
+          "s\n**Bob**",
+          "- [ ] check the ",
+          "schedule",
+          "**Unassigned**",
+          "- [ ] book venue",
+          "## Talk Time",
+          "- Alice: 75% (12",
+          "0 words)",
+          "- Bob: 25% (40 w",
+          "ords)"
+        ]
+      },
+      {
+        "limit": 64,
+        "parts": [
+          "# 📝 Meeting Notes — general (2026-06-04T10:00:00.000Z)\n",
+          "## TL;DR\nWe discussed the launch.\n\n## Topics\n**Launch**",
+          "- date set\n- owners assigned\n\n## Decisions\n- Launch on Friday\n",
+          "## Open Questions\n- Who writes the post?\n\n## Action Items",
+          "**Alice**\n- [ ] finish API\n- [ ] write tests\n**Bob**",
+          "- [ ] check the schedule\n**Unassigned**\n- [ ] book venue\n",
+          "## Talk Time\n- Alice: 75% (120 words)\n- Bob: 25% (40 words)"
+        ]
+      },
+      {
+        "limit": 1900,
+        "parts": [
+          "# 📝 Meeting Notes — general (2026-06-04T10:00:00.000Z)\n\n## TL;DR\nWe discussed the launch.\n\n## Topics\n**Launch**\n- date set\n- owners assigned\n\n## Decisions\n- Launch on Friday\n\n## Open Questions\n- Who writes the post?\n\n## Action Items\n**Alice**\n- [ ] finish API\n- [ ] write tests\n**Bob**\n- [ ] check the schedule\n**Unassigned**\n- [ ] book venue\n\n## Talk Time\n- Alice: 75% (120 words)\n- Bob: 25% (40 words)"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "empty",
+    "notes": {},
+    "talktime": [],
+    "meta": {
+      "channelName": "",
+      "date": ""
+    },
+    "meeting": {
+      "channel_name": "general",
+      "started_at": "2026-06-04T10:00:00.000Z"
+    },
+    "markdown": "# 📝 Meeting Notes — meeting ()\n\n## TL;DR\n_No summary._\n\n## Action Items\n_None._",
+    "threadName": "Notes — general 2026-06-04",
+    "chunks": [
+      {
+        "limit": 8,
+        "parts": [
+          "# 📝 Mee",
+          "ting Not",
+          "es — mee",
+          "ting ()\n",
+          "## TL;DR",
+          "_No summ",
+          "ary._\n",
+          "## Actio",
+          "n Items",
+          "_None._"
+        ]
+      },
+      {
+        "limit": 16,
+        "parts": [
+          "# 📝 Meeting Not",
+          "es — meeting ()\n",
+          "## TL;DR",
+          "_No summary._\n",
+          "## Action Items",
+          "_None._"
+        ]
+      },
+      {
+        "limit": 64,
+        "parts": [
+          "# 📝 Meeting Notes — meeting ()\n\n## TL;DR\n_No summary._\n",
+          "## Action Items\n_None._"
+        ]
+      },
+      {
+        "limit": 1900,
+        "parts": [
+          "# 📝 Meeting Notes — meeting ()\n\n## TL;DR\n_No summary._\n\n## Action Items\n_None._"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "titled",
+    "notes": {
+      "tldr": "We discussed the launch.",
+      "topics": [
+        {
+          "title": "Launch",
+          "points": [
+            "date set",
+            "owners assigned"
+          ]
+        }
+      ],
+      "decisions": [
+        "Launch on Friday"
+      ],
+      "openQuestions": [
+        "Who writes the post?"
+      ],
+      "actionItems": [
+        {
+          "assignee": "Alice",
+          "task": "finish API"
+        },
+        {
+          "assignee": "Bob",
+          "task": "check the schedule"
+        },
+        {
+          "assignee": "Alice",
+          "task": "write tests"
+        },
+        {
+          "assignee": null,
+          "task": "book venue"
+        }
+      ],
+      "title": "Launch plan"
+    },
+    "talktime": [
+      {
+        "displayName": "Alice",
+        "ms": 60000,
+        "words": 120,
+        "pct": 75
+      },
+      {
+        "displayName": "Bob",
+        "ms": 20000,
+        "words": 40,
+        "pct": 25
+      }
+    ],
+    "meta": {
+      "channelName": "general",
+      "date": "2026-06-04T10:00:00.000Z"
+    },
+    "meeting": {
+      "channel_name": "general",
+      "started_at": "2026-06-04T10:00:00.000Z"
+    },
+    "markdown": "# 📝 Launch plan\n_#general · 2026-06-04T10:00:00.000Z_\n\n## TL;DR\nWe discussed the launch.\n\n## Topics\n**Launch**\n- date set\n- owners assigned\n\n## Decisions\n- Launch on Friday\n\n## Open Questions\n- Who writes the post?\n\n## Action Items\n**Alice**\n- [ ] finish API\n- [ ] write tests\n**Bob**\n- [ ] check the schedule\n**Unassigned**\n- [ ] book venue\n\n## Talk Time\n- Alice: 75% (120 words)\n- Bob: 25% (40 words)",
+    "threadName": "Launch plan · 2026-06-04",
+    "chunks": [
+      {
+        "limit": 8,
+        "parts": [
+          "# 📝 Lau",
+          "nch plan",
+          "_#genera",
+          "l · 2026",
+          "-06-04T1",
+          "0:00:00.",
+          "000Z_\n",
+          "## TL;DR",
+          "We discu",
+          "ssed the",
+          " launch.",
+          "## Topic",
+          "s",
+          "**Launch",
+          "**",
+          "- date s",
+          "et",
+          "- owners",
+          " assigne",
+          "d\n",
+          "## Decis",
+          "ions",
+          "- Launch",
+          " on Frid",
+          "ay\n",
+          "## Open ",
+          "Question",
+          "s",
+          "- Who wr",
+          "ites the",
+          " post?\n",
+          "## Actio",
+          "n Items",
+          "**Alice*",
+          "*",
+          "- [ ] fi",
+          "nish API",
+          "- [ ] wr",
+          "ite test",
+          "s",
+          "**Bob**",
+          "- [ ] ch",
+          "eck the ",
+          "schedule",
+          "**Unassi",
+          "gned**",
+          "- [ ] bo",
+          "ok venue",
+          "## Talk ",
+          "Time",
+          "- Alice:",
+          " 75% (12",
+          "0 words)",
+          "- Bob: 2",
+          "5% (40 w",
+          "ords)"
+        ]
+      },
+      {
+        "limit": 16,
+        "parts": [
+          "# 📝 Launch plan",
+          "_#general · 2026",
+          "-06-04T10:00:00.",
+          "000Z_\n\n## TL;DR",
+          "We discussed the",
+          " launch.\n",
+          "## Topics",
+          "**Launch**",
+          "- date set",
+          "- owners assigne",
+          "d\n\n## Decisions",
+          "- Launch on Frid",
+          "ay\n",
+          "## Open Question",
+          "s",
+          "- Who writes the",
+          " post?\n",
+          "## Action Items",
+          "**Alice**",
+          "- [ ] finish API",
+          "- [ ] write test",
+          "s\n**Bob**",
+          "- [ ] check the ",
+          "schedule",
+          "**Unassigned**",
+          "- [ ] book venue",
+          "## Talk Time",
+          "- Alice: 75% (12",
+          "0 words)",
+          "- Bob: 25% (40 w",
+          "ords)"
+        ]
+      },
+      {
+        "limit": 64,
+        "parts": [
+          "# 📝 Launch plan\n_#general · 2026-06-04T10:00:00.000Z_\n\n## TL;DR",
+          "We discussed the launch.\n\n## Topics\n**Launch**\n- date set",
+          "- owners assigned\n\n## Decisions\n- Launch on Friday\n",
+          "## Open Questions\n- Who writes the post?\n\n## Action Items",
+          "**Alice**\n- [ ] finish API\n- [ ] write tests\n**Bob**",
+          "- [ ] check the schedule\n**Unassigned**\n- [ ] book venue\n",
+          "## Talk Time\n- Alice: 75% (120 words)\n- Bob: 25% (40 words)"
+        ]
+      },
+      {
+        "limit": 1900,
+        "parts": [
+          "# 📝 Launch plan\n_#general · 2026-06-04T10:00:00.000Z_\n\n## TL;DR\nWe discussed the launch.\n\n## Topics\n**Launch**\n- date set\n- owners assigned\n\n## Decisions\n- Launch on Friday\n\n## Open Questions\n- Who writes the post?\n\n## Action Items\n**Alice**\n- [ ] finish API\n- [ ] write tests\n**Bob**\n- [ ] check the schedule\n**Unassigned**\n- [ ] book venue\n\n## Talk Time\n- Alice: 75% (120 words)\n- Bob: 25% (40 words)"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "untitled",
+    "notes": {
+      "tldr": "We discussed the launch.",
+      "topics": [
+        {
+          "title": "Launch",
+          "points": [
+            "date set",
+            "owners assigned"
+          ]
+        }
+      ],
+      "decisions": [
+        "Launch on Friday"
+      ],
+      "openQuestions": [
+        "Who writes the post?"
+      ],
+      "actionItems": [
+        {
+          "assignee": "Alice",
+          "task": "finish API"
+        },
+        {
+          "assignee": "Bob",
+          "task": "check the schedule"
+        },
+        {
+          "assignee": "Alice",
+          "task": "write tests"
+        },
+        {
+          "assignee": null,
+          "task": "book venue"
+        }
+      ],
+      "title": ""
+    },
+    "talktime": [],
+    "meta": {
+      "channelName": "general",
+      "date": "2026-06-04T10:00:00.000Z"
+    },
+    "meeting": {
+      "channel_name": "general",
+      "started_at": "2026-06-04T10:00:00.000Z"
+    },
+    "markdown": "# 📝 Meeting Notes — general (2026-06-04T10:00:00.000Z)\n\n## TL;DR\nWe discussed the launch.\n\n## Topics\n**Launch**\n- date set\n- owners assigned\n\n## Decisions\n- Launch on Friday\n\n## Open Questions\n- Who writes the post?\n\n## Action Items\n**Alice**\n- [ ] finish API\n- [ ] write tests\n**Bob**\n- [ ] check the schedule\n**Unassigned**\n- [ ] book venue",
+    "threadName": "Notes — general 2026-06-04",
+    "chunks": [
+      {
+        "limit": 8,
+        "parts": [
+          "# 📝 Mee",
+          "ting Not",
+          "es — gen",
+          "eral (20",
+          "26-06-04",
+          "T10:00:0",
+          "0.000Z)\n",
+          "## TL;DR",
+          "We discu",
+          "ssed the",
+          " launch.",
+          "## Topic",
+          "s",
+          "**Launch",
+          "**",
+          "- date s",
+          "et",
+          "- owners",
+          " assigne",
+          "d\n",
+          "## Decis",
+          "ions",
+          "- Launch",
+          " on Frid",
+          "ay\n",
+          "## Open ",
+          "Question",
+          "s",
+          "- Who wr",
+          "ites the",
+          " post?\n",
+          "## Actio",
+          "n Items",
+          "**Alice*",
+          "*",
+          "- [ ] fi",
+          "nish API",
+          "- [ ] wr",
+          "ite test",
+          "s",
+          "**Bob**",
+          "- [ ] ch",
+          "eck the ",
+          "schedule",
+          "**Unassi",
+          "gned**",
+          "- [ ] bo",
+          "ok venue"
+        ]
+      },
+      {
+        "limit": 16,
+        "parts": [
+          "# 📝 Meeting Not",
+          "es — general (20",
+          "26-06-04T10:00:0",
+          "0.000Z)\n",
+          "## TL;DR",
+          "We discussed the",
+          " launch.\n",
+          "## Topics",
+          "**Launch**",
+          "- date set",
+          "- owners assigne",
+          "d\n\n## Decisions",
+          "- Launch on Frid",
+          "ay\n",
+          "## Open Question",
+          "s",
+          "- Who writes the",
+          " post?\n",
+          "## Action Items",
+          "**Alice**",
+          "- [ ] finish API",
+          "- [ ] write test",
+          "s\n**Bob**",
+          "- [ ] check the ",
+          "schedule",
+          "**Unassigned**",
+          "- [ ] book venue"
+        ]
+      },
+      {
+        "limit": 64,
+        "parts": [
+          "# 📝 Meeting Notes — general (2026-06-04T10:00:00.000Z)\n",
+          "## TL;DR\nWe discussed the launch.\n\n## Topics\n**Launch**",
+          "- date set\n- owners assigned\n\n## Decisions\n- Launch on Friday\n",
+          "## Open Questions\n- Who writes the post?\n\n## Action Items",
+          "**Alice**\n- [ ] finish API\n- [ ] write tests\n**Bob**",
+          "- [ ] check the schedule\n**Unassigned**\n- [ ] book venue"
+        ]
+      },
+      {
+        "limit": 1900,
+        "parts": [
+          "# 📝 Meeting Notes — general (2026-06-04T10:00:00.000Z)\n\n## TL;DR\nWe discussed the launch.\n\n## Topics\n**Launch**\n- date set\n- owners assigned\n\n## Decisions\n- Launch on Friday\n\n## Open Questions\n- Who writes the post?\n\n## Action Items\n**Alice**\n- [ ] finish API\n- [ ] write tests\n**Bob**\n- [ ] check the schedule\n**Unassigned**\n- [ ] book venue"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "odd shapes",
+    "notes": {
+      "title": {
+        "unexpected": true
+      },
+      "tldr": [
+        "hi",
+        null,
+        [
+          true,
+          null,
+          "bye"
+        ],
+        {}
+      ],
+      "topics": [
+        "plain topic",
+        9,
+        {
+          "title": null,
+          "points": "A🇯🇵é"
+        },
+        {
+          "points": [
+            null,
+            8,
+            {}
+          ]
+        }
+      ],
+      "decisions": [
+        null,
+        1,
+        true,
+        {}
+      ],
+      "openQuestions": "ok",
+      "actionItems": [
+        {
+          "assignee": 0,
+          "task": 3
+        },
+        {
+          "assignee": 1,
+          "task": null
+        },
+        {
+          "assignee": false,
+          "task": {}
+        },
+        {
+          "assignee": "1",
+          "task": "a different key"
+        },
+        {
+          "assignee": "Unassigned"
+        },
+        {
+          "assignee": "",
+          "task": [
+            "later",
+            null
+          ]
+        },
+        {
+          "assignee": 1,
+          "task": "same numeric key"
+        },
+        {
+          "assignee": {},
+          "task": "first object"
+        },
+        {
+          "assignee": {},
+          "task": "second object"
+        }
+      ]
+    },
+    "talktime": [
+      {
+        "displayName": null,
+        "pct": 1e-7,
+        "words": 1e+21
+      },
+      {
+        "displayName": [
+          "Ola",
+          null
+        ],
+        "pct": 0.000001,
+        "words": 1000000000000000100
+      },
+      {
+        "displayName": "Lin",
+        "pct": 42.5,
+        "words": 0
+      },
+      {
+        "pct": 1.2345678901234567,
+        "words": 9007199254740992
+      }
+    ],
+    "meta": {
+      "channelName": "general",
+      "date": "2026-06-04T10:00:00.000Z"
+    },
+    "meeting": {
+      "channel_name": "general",
+      "started_at": "2026-06-04T10:00:00.000Z"
+    },
+    "markdown": "# 📝 [object Object]\n_#general · 2026-06-04T10:00:00.000Z_\n\n## TL;DR\nhi,,true,,bye,[object Object]\n\n## Topics\n**undefined**\n**undefined**\n**null**\n- A\n- 🇯\n- 🇵\n- é\n**undefined**\n- null\n- 8\n- [object Object]\n\n## Decisions\n- null\n- 1\n- true\n- [object Object]\n\n## Open Questions\n- o\n- k\n\n## Action Items\n**Unassigned**\n- [ ] 3\n- [ ] [object Object]\n- [ ] undefined\n- [ ] later,\n**1**\n- [ ] null\n- [ ] same numeric key\n**1**\n- [ ] a different key\n**[object Object]**\n- [ ] first object\n**[object Object]**\n- [ ] second object\n\n## Talk Time\n- null: 1e-7% (1e+21 words)\n- Ola,: 0.000001% (1000000000000000100 words)\n- Lin: 42.5% (0 words)\n- undefined: 1.2345678901234567% (9007199254740992 words)",
+    "threadName": "[object Object] · 2026-06-04",
+    "chunks": [
+      {
+        "limit": 8,
+        "parts": [
+          "# 📝 [ob",
+          "ject Obj",
+          "ect]",
+          "_#genera",
+          "l · 2026",
+          "-06-04T1",
+          "0:00:00.",
+          "000Z_\n",
+          "## TL;DR",
+          "hi,,true",
+          ",,bye,[o",
+          "bject Ob",
+          "ject]\n",
+          "## Topic",
+          "s",
+          "**undefi",
+          "ned**",
+          "**undefi",
+          "ned**",
+          "**null**",
+          "- A\n- 🇯",
+          "- 🇵\n- é",
+          "**undefi",
+          "ned**",
+          "- null",
+          "- 8",
+          "- [objec",
+          "t Object",
+          "]\n",
+          "## Decis",
+          "ions",
+          "- null",
+          "- 1",
+          "- true",
+          "- [objec",
+          "t Object",
+          "]\n",
+          "## Open ",
+          "Question",
+          "s\n- o",
+          "- k\n",
+          "## Actio",
+          "n Items",
+          "**Unassi",
+          "gned**",
+          "- [ ] 3",
+          "- [ ] [o",
+          "bject Ob",
+          "ject]",
+          "- [ ] un",
+          "defined",
+          "- [ ] la",
+          "ter,",
+          "**1**",
+          "- [ ] nu",
+          "ll",
+          "- [ ] sa",
+          "me numer",
+          "ic key",
+          "**1**",
+          "- [ ] a ",
+          "differen",
+          "t key",
+          "**[objec",
+          "t Object",
+          "]**",
+          "- [ ] fi",
+          "rst obje",
+          "ct",
+          "**[objec",
+          "t Object",
+          "]**",
+          "- [ ] se",
+          "cond obj",
+          "ect\n",
+          "## Talk ",
+          "Time",
+          "- null: ",
+          "1e-7% (1",
+          "e+21 wor",
+          "ds)",
+          "- Ola,: ",
+          "0.000001",
+          "% (10000",
+          "00000000",
+          "000100 w",
+          "ords)",
+          "- Lin: 4",
+          "2.5% (0 ",
+          "words)",
+          "- undefi",
+          "ned: 1.2",
+          "34567890",
+          "1234567%",
+          " (900719",
+          "92547409",
+          "92 words",
+          ")"
+        ]
+      },
+      {
+        "limit": 16,
+        "parts": [
+          "# 📝 [object Obj",
+          "ect]",
+          "_#general · 2026",
+          "-06-04T10:00:00.",
+          "000Z_\n\n## TL;DR",
+          "hi,,true,,bye,[o",
+          "bject Object]\n",
+          "## Topics",
+          "**undefined**",
+          "**undefined**",
+          "**null**\n- A",
+          "- 🇯\n- 🇵\n- é",
+          "**undefined**",
+          "- null\n- 8",
+          "- [object Object",
+          "]\n\n## Decisions",
+          "- null\n- 1",
+          "- true",
+          "- [object Object",
+          "]\n",
+          "## Open Question",
+          "s\n- o\n- k\n",
+          "## Action Items",
+          "**Unassigned**",
+          "- [ ] 3",
+          "- [ ] [object Ob",
+          "ject]",
+          "- [ ] undefined",
+          "- [ ] later,",
+          "**1**\n- [ ] null",
+          "- [ ] same numer",
+          "ic key\n**1**",
+          "- [ ] a differen",
+          "t key",
+          "**[object Object",
+          "]**",
+          "- [ ] first obje",
+          "ct",
+          "**[object Object",
+          "]**",
+          "- [ ] second obj",
+          "ect\n",
+          "## Talk Time",
+          "- null: 1e-7% (1",
+          "e+21 words)",
+          "- Ola,: 0.000001",
+          "% (1000000000000",
+          "000100 words)",
+          "- Lin: 42.5% (0 ",
+          "words)",
+          "- undefined: 1.2",
+          "345678901234567%",
+          " (90071992547409",
+          "92 words)"
+        ]
+      },
+      {
+        "limit": 64,
+        "parts": [
+          "# 📝 [object Object]\n_#general · 2026-06-04T10:00:00.000Z_\n",
+          "## TL;DR\nhi,,true,,bye,[object Object]\n\n## Topics\n**undefined**",
+          "**undefined**\n**null**\n- A\n- 🇯\n- 🇵\n- é\n**undefined**\n- null",
+          "- 8\n- [object Object]\n\n## Decisions\n- null\n- 1\n- true",
+          "- [object Object]\n\n## Open Questions\n- o\n- k\n\n## Action Items",
+          "**Unassigned**\n- [ ] 3\n- [ ] [object Object]\n- [ ] undefined",
+          "- [ ] later,\n**1**\n- [ ] null\n- [ ] same numeric key\n**1**",
+          "- [ ] a different key\n**[object Object]**\n- [ ] first object",
+          "**[object Object]**\n- [ ] second object\n\n## Talk Time",
+          "- null: 1e-7% (1e+21 words)",
+          "- Ola,: 0.000001% (1000000000000000100 words)",
+          "- Lin: 42.5% (0 words)",
+          "- undefined: 1.2345678901234567% (9007199254740992 words)"
+        ]
+      },
+      {
+        "limit": 1900,
+        "parts": [
+          "# 📝 [object Object]\n_#general · 2026-06-04T10:00:00.000Z_\n\n## TL;DR\nhi,,true,,bye,[object Object]\n\n## Topics\n**undefined**\n**undefined**\n**null**\n- A\n- 🇯\n- 🇵\n- é\n**undefined**\n- null\n- 8\n- [object Object]\n\n## Decisions\n- null\n- 1\n- true\n- [object Object]\n\n## Open Questions\n- o\n- k\n\n## Action Items\n**Unassigned**\n- [ ] 3\n- [ ] [object Object]\n- [ ] undefined\n- [ ] later,\n**1**\n- [ ] null\n- [ ] same numeric key\n**1**\n- [ ] a different key\n**[object Object]**\n- [ ] first object\n**[object Object]**\n- [ ] second object\n\n## Talk Time\n- null: 1e-7% (1e+21 words)\n- Ola,: 0.000001% (1000000000000000100 words)\n- Lin: 42.5% (0 words)\n- undefined: 1.2345678901234567% (9007199254740992 words)"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "non-ASCII",
+    "notes": {
+      "title": "Réunion 東京",
+      "tldr": "Ça marche! 你好"
+    },
+    "talktime": [],
+    "meta": {
+      "channelName": "general",
+      "date": "2026-06-04T10:00:00.000Z"
+    },
+    "meeting": {
+      "channel_name": "general",
+      "started_at": "2026-06-04T10:00:00.000Z"
+    },
+    "markdown": "# 📝 Réunion 東京\n_#general · 2026-06-04T10:00:00.000Z_\n\n## TL;DR\nÇa marche! 你好\n\n## Action Items\n_None._",
+    "threadName": "Réunion 東京 · 2026-06-04",
+    "chunks": [
+      {
+        "limit": 8,
+        "parts": [
+          "# 📝 Réu",
+          "nion 東京",
+          "_#genera",
+          "l · 2026",
+          "-06-04T1",
+          "0:00:00.",
+          "000Z_\n",
+          "## TL;DR",
+          "Ça march",
+          "e! 你好\n",
+          "## Actio",
+          "n Items",
+          "_None._"
+        ]
+      },
+      {
+        "limit": 16,
+        "parts": [
+          "# 📝 Réunion 東京",
+          "_#general · 2026",
+          "-06-04T10:00:00.",
+          "000Z_\n\n## TL;DR",
+          "Ça marche! 你好\n",
+          "## Action Items",
+          "_None._"
+        ]
+      },
+      {
+        "limit": 64,
+        "parts": [
+          "# 📝 Réunion 東京\n_#general · 2026-06-04T10:00:00.000Z_\n\n## TL;DR",
+          "Ça marche! 你好\n\n## Action Items\n_None._"
+        ]
+      },
+      {
+        "limit": 1900,
+        "parts": [
+          "# 📝 Réunion 東京\n_#general · 2026-06-04T10:00:00.000Z_\n\n## TL;DR\nÇa marche! 你好\n\n## Action Items\n_None._"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "emoji",
+    "notes": {
+      "title": " 😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀",
+      "tldr": "😀😀😀😀😀😀😀😀"
+    },
+    "talktime": [],
+    "meta": {
+      "channelName": "general",
+      "date": "2026-06-04T10:00:00.000Z"
+    },
+    "meeting": {
+      "channel_name": "general",
+      "started_at": "2026-06-04T10:00:00.000Z"
+    },
+    "markdown": "# 📝  😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀\n_#general · 2026-06-04T10:00:00.000Z_\n\n## TL;DR\n😀😀😀😀😀😀😀😀\n\n## Action Items\n_None._",
+    "threadName": " 😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀 ",
+    "chunks": [
+      {
+        "limit": 8,
+        "parts": [
+          "# 📝  😀",
+          "😀😀😀😀",
+          "😀😀😀😀",
+          "😀😀😀😀",
+          "😀😀😀😀",
+          "😀😀😀😀",
+          "😀😀😀😀",
+          "😀😀😀😀",
+          "😀😀😀😀",
+          "😀😀😀😀",
+          "😀😀😀😀",
+          "😀😀😀😀",
+          "😀😀😀😀",
+          "_#genera",
+          "l · 2026",
+          "-06-04T1",
+          "0:00:00.",
+          "000Z_\n",
+          "## TL;DR",
+          "😀😀😀😀",
+          "😀😀😀😀",
+          "## Actio",
+          "n Items",
+          "_None._"
+        ]
+      },
+      {
+        "limit": 16,
+        "parts": [
+          "# 📝  😀😀😀😀😀",
+          "😀😀😀😀😀😀😀😀",
+          "😀😀😀😀😀😀😀😀",
+          "😀😀😀😀😀😀😀😀",
+          "😀😀😀😀😀😀😀😀",
+          "😀😀😀😀😀😀😀😀",
+          "😀😀😀😀",
+          "_#general · 2026",
+          "-06-04T10:00:00.",
+          "000Z_\n\n## TL;DR",
+          "😀😀😀😀😀😀😀😀",
+          "## Action Items",
+          "_None._"
+        ]
+      },
+      {
+        "limit": 64,
+        "parts": [
+          "# 📝  😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀",
+          "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀",
+          "_#general · 2026-06-04T10:00:00.000Z_\n\n## TL;DR\n😀😀😀😀😀😀😀😀",
+          "## Action Items\n_None._"
+        ]
+      },
+      {
+        "limit": 1900,
+        "parts": [
+          "# 📝  😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀\n_#general · 2026-06-04T10:00:00.000Z_\n\n## TL;DR\n😀😀😀😀😀😀😀😀\n\n## Action Items\n_None._"
+        ]
+      }
+    ]
+  }
+]

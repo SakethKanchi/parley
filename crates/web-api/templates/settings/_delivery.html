@@ -1,0 +1,29 @@
+{% import "settings/_controls.html" as controls %}
+<section id="delivery" aria-labelledby="delivery-title">
+  {{ controls::heading("delivery", "Delivery", "Choose where Parley posts completed notes in Discord.") }}
+  {{ controls::feedback(view, "delivery") }}
+  <form {{ controls::form("delivery-settings", "delivery", "delivery") }} class="group">
+    <input type="hidden" name="guild" value="{{ config.guild_id }}">
+    {% call controls::row() %}
+      {% if view.channels.is_empty() %}
+      <div>
+        {{ controls::label("notes-channel", "Post notes to", "") }}
+        <p id="notes-channel-hint" class="text-muted">No text channels are listed. <a class="text-accent underline" href="/settings?section=connection">Open Connection</a> to check the bot.</p>
+      </div>
+      {% else %}
+        {{ controls::label("notes-channel", "Post notes to", "Choose a text channel, or use the meeting’s own channel.") }}
+      {% endif %}
+      <select class="input" id="notes-channel" name="notesChannelId" aria-describedby="notes-channel-hint">
+        <option value="">Meeting’s own channel</option>
+        {% if let Some(current) = config.notes_channel_id.as_deref() %}
+          {% if !view.channel_available(current) %}<option value="{{ current }}" selected>Current channel (not listed)</option>{% endif %}
+        {% endif %}
+        {% for channel in view.channels %}
+        <option value="{{ channel.id }}"{% if config.notes_channel_id.as_deref() == Some(channel.id.as_str()) %} selected{% endif %}>#{{ channel.name }}</option>
+        {% endfor %}
+      </select>
+    {% endcall %}
+    {{ controls::toggle_row("useThread", "Post notes in a thread", "Keep notes for each meeting together in their own thread.", config.use_thread == Some(true)) }}
+    {{ controls::save("Save delivery") }}
+  </form>
+</section>

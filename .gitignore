@@ -8,15 +8,17 @@ pnpm-debug.log*
 
 # Environment & credentials
 .env
-.env.*.local
+docker-compose.override.yml
+.env.*
+!.env.example
 credentials.json
 token.json
 
 # Build artifacts
+target/
 dist/
 build/
 coverage/
-.nyc_output/
 
 # OS/Editor
 .DS_Store
@@ -26,12 +28,10 @@ Thumbs.db
 *.iml
 
 # Audio & generated content
-PCM_Files/
-Summary/
-Transcripts/
-recordings/
 *.wav
+!/crates/stt-client/tests/fixtures/turn.wav
 *.pcm
+!/test/fixtures/capture-spike/*.pcm
 *.mp3
 
 # Python
@@ -43,19 +43,33 @@ __pycache__/
 venv/
 env/
 
-# Vosk models (optional large assets)
-vosk-model*/
-
 # Logs
 logs/
 *.log
 
-# v2
+# Runtime data
 data/
 audio/
 *.db
 *.db-shm
 *.db-wal
-__pycache__/
-.venv/
+# The single-instance lock lives in DATA_DIR, which defaults to the repo root.
+bot.lock
+# Prebuilt installs extract the release binary over the checkout.
+/parley
 
+# Personal files: deploy config, demo data, notes, and meeting data never go
+# into git. Meeting data is covered above (data/, audio/, *.db, *.pcm, *.wav).
+demo/
+scripts/deploy-*.sh
+.tools/
+CHECKPOINT.md
+todo.md
+.superpowers/
+docs/superpowers/
+docs/reddit-posts.md
+docs/audit-*.md
+docs/stt-research-*.md
+
+# Voice e2e run output (reports and recorder logs)
+e2e/voice/reports/

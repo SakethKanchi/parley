@@ -1,0 +1,550 @@
+/* Tailwind input for the dashboard: the "Track Sheet" world, a studio track sheet for meetings.
+   Each speaker is a track; their colour marks only their lane, dot or avatar, never text.
+   Build with scripts/dashboard-assets.sh; the output is crates/web-api/assets/app.css. */
+@import "tailwindcss" source("../templates");
+
+@theme {
+  --font-sans: Barlow, ui-sans-serif, system-ui, sans-serif;
+  /* Scribble-strip labels: section heads, lane names, column heads, tabs. Sentence case only. */
+  --font-label: "Barlow Condensed", Barlow, ui-sans-serif, system-ui, sans-serif;
+
+  /* Type roles beyond Tailwind's scale: meta lines and timecodes, list text, the reading column. */
+  --text-meta: 0.8125rem;
+  --text-meta--line-height: 1.125rem;
+  --text-lead: 0.9375rem;
+  --text-lead--line-height: 1.5rem;
+  --text-reading: 1rem;
+  --text-reading--line-height: 1.625rem;
+
+  /* Only design-system colors exist, so a stray palette class fails to build into CSS. */
+  --color-*: initial;
+  --color-bg: #161412;
+  --color-rail: #110f0e;
+  --color-surface: #1e1b18;
+  --color-hover: #282420;
+  --color-border: #36312b;
+  --color-control: #746b60;
+  --color-text: #efe9df;
+  --color-secondary: #b3aa9c;
+  --color-muted: #958c7f;
+  --color-accent: #f0a640;
+  --color-on-accent: #161412;
+  --color-avatar-text: #161412;
+  --color-live: #e5484d;
+
+  --radius-*: initial;
+  --radius-mark: 3px;
+  --radius-control: 6px;
+  --radius-panel: 8px;
+  --radius-full: 9999px;
+}
+
+@layer base {
+  :root {
+    color-scheme: dark;
+    /* Grease-pencil track colours for people: only on their lane, dot or avatar, never on text. */
+    --color-person-1: #d9776b;
+    --color-person-2: #7fa7a0;
+    --color-person-3: #a58fd0;
+    --color-person-4: #d2b25c;
+    --color-person-5: #8fb46a;
+    --color-person-6: #6f9fd8;
+    /* Overlapping avatars ring themselves in the colour behind them. */
+    --avatar-ring: var(--color-bg);
+  }
+
+  html {
+    background: var(--color-bg);
+    color: var(--color-text);
+    scroll-padding-block-start: 3.5rem;
+    scrollbar-color: var(--color-control) transparent;
+  }
+
+  body {
+    font-family: var(--font-sans);
+    font-variant-numeric: tabular-nums;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    caret-color: var(--color-accent);
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
+  }
+
+  ::selection {
+    background: color-mix(in srgb, var(--color-accent) 32%, transparent);
+  }
+
+  input[type="checkbox"],
+  input[type="radio"] {
+    accent-color: var(--color-accent);
+  }
+}
+
+/* One control vocabulary for every page: use these instead of restyling buttons and fields. */
+@layer components {
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.375rem;
+    block-size: 2rem;
+    padding-inline: 0.875rem;
+    border: 1px solid var(--color-control);
+    border-radius: var(--radius-control);
+    background: var(--color-surface);
+    font-weight: 500;
+    white-space: nowrap;
+    cursor: pointer;
+    @media (prefers-reduced-motion: no-preference) {
+      transition: background-color 150ms, border-color 150ms;
+    }
+  }
+  .btn:hover {
+    border-color: var(--color-secondary);
+    background: var(--color-hover);
+  }
+  .btn:active {
+    background: var(--color-border);
+  }
+  .btn:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+  .btn-primary {
+    border-color: var(--color-accent);
+    background: var(--color-accent);
+    color: var(--color-on-accent);
+    font-weight: 600;
+  }
+  .btn-primary:hover {
+    border-color: color-mix(in srgb, var(--color-accent) 85%, white);
+    background: color-mix(in srgb, var(--color-accent) 85%, white);
+  }
+  .btn-primary:active {
+    background: color-mix(in srgb, var(--color-accent) 85%, black);
+  }
+  .btn-danger {
+    border-color: color-mix(in srgb, var(--color-live) 55%, var(--color-control));
+  }
+  .btn-danger:hover {
+    border-color: var(--color-live);
+    background: color-mix(in srgb, var(--color-live) 14%, var(--color-surface));
+  }
+  /* Secondary actions in headers and rows: no edge until hovered. */
+  .btn-quiet {
+    border-color: transparent;
+    background: transparent;
+    color: var(--color-secondary);
+  }
+  .btn-quiet:hover,
+  .btn-quiet[aria-current] {
+    border-color: transparent;
+    background: var(--color-hover);
+    color: var(--color-text);
+  }
+  .btn-quiet.btn-danger:hover {
+    background: color-mix(in srgb, var(--color-live) 14%, transparent);
+  }
+
+  .input {
+    inline-size: 100%;
+    block-size: 2.25rem;
+    padding-inline: 0.75rem;
+    border: 1px solid var(--color-control);
+    border-radius: var(--radius-control);
+    background: var(--color-rail);
+  }
+  .input::placeholder {
+    color: var(--color-muted);
+  }
+  .input:hover {
+    border-color: var(--color-secondary);
+  }
+  .input:focus {
+    border-color: var(--color-accent);
+  }
+  /* The outline continues the amber border, so focus reads as one ring. */
+  .input:focus-visible {
+    outline-offset: 0;
+  }
+  textarea.input {
+    block-size: auto;
+    padding-block: 0.5rem;
+    line-height: 1.25rem;
+  }
+  .input[aria-invalid="true"] {
+    border-color: var(--color-live);
+  }
+  select.input {
+    appearance: none;
+    padding-inline-end: 2rem;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23b3aa9c' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+    background-position: right 0.625rem center;
+    background-repeat: no-repeat;
+    background-size: 1rem;
+    cursor: pointer;
+  }
+  select.input option {
+    background: var(--color-surface);
+    color: var(--color-text);
+  }
+
+  .field-label {
+    display: block;
+    margin-block-end: 0.375rem;
+    font-weight: 500;
+  }
+
+  .download-progress {
+    appearance: none;
+    display: block;
+    inline-size: 100%;
+    max-inline-size: 12rem;
+    block-size: 0.5rem;
+    border: 0;
+    border-radius: var(--radius-full);
+    background: var(--color-control);
+    overflow: clip;
+    container-type: inline-size;
+  }
+  .download-progress::-webkit-progress-bar {
+    background: transparent;
+  }
+  .download-progress::-webkit-progress-value {
+    background: var(--color-accent);
+    animation: var(--download-animation, none);
+  }
+  .download-progress::-moz-progress-bar {
+    background: var(--color-accent);
+    animation: var(--download-animation, none);
+  }
+  .download-progress:indeterminate {
+    --download-animation: download-indeterminate 1.5s linear infinite;
+    @media (prefers-reduced-motion: reduce) {
+      --download-animation: download-indeterminate 10s linear infinite;
+    }
+  }
+  @keyframes download-indeterminate {
+    from, to {
+      inline-size: 30%;
+      margin-right: auto;
+    }
+    from { translate: -100%; }
+    to { translate: 100cqi; }
+  }
+
+  /* One line that scrolls sideways; an edge fades only while more content hides behind it. */
+  .scroll-x {
+    display: flex;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    @supports (animation-timeline: scroll()) {
+      mask-image: linear-gradient(
+        to right,
+        transparent,
+        black var(--fade-start),
+        black calc(100% - var(--fade-end)),
+        transparent
+      );
+      animation: scroll-x-fade linear both;
+      animation-timeline: scroll(self inline);
+    }
+    & > * {
+      flex-shrink: 0;
+    }
+    & > :focus-visible {
+      outline-offset: -2px;
+    }
+  }
+  @keyframes scroll-x-fade {
+    0% {
+      --fade-start: 0px;
+      --fade-end: 2rem;
+    }
+    15%, 85% {
+      --fade-start: 2rem;
+      --fade-end: 2rem;
+    }
+    100% {
+      --fade-start: 2rem;
+      --fade-end: 0px;
+    }
+  }
+
+  /* The current page's name in the sticky top bar. */
+  .toolbar-title {
+    font-family: var(--font-label);
+    font-size: 1.375rem;
+    line-height: 1.75rem;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+
+  /* Titles are set like tape-box labels: condensed, tight, sentence case. */
+  .page-title {
+    font-family: var(--font-label);
+    font-size: 1.875rem;
+    line-height: 2.25rem;
+    font-weight: 600;
+    letter-spacing: -0.005em;
+    text-wrap: balance;
+  }
+  .section-title {
+    font-family: var(--font-label);
+    font-size: 1.125rem;
+    line-height: 1.5rem;
+    font-weight: 600;
+    letter-spacing: 0.005em;
+  }
+  /* Scribble-strip roles; see DESIGN.md Typography. */
+  .counter {
+    font-family: var(--font-label);
+    font-size: 2.75rem;
+    line-height: 2.75rem;
+    font-weight: 600;
+  }
+  .speaker {
+    font-family: var(--font-label);
+    font-size: 0.9375rem;
+    line-height: 1.25rem;
+    font-weight: 600;
+  }
+  .column-head {
+    font-family: var(--font-label);
+    font-size: 0.8125rem;
+    line-height: 1.125rem;
+    font-weight: 600;
+    color: var(--color-muted);
+  }
+
+  /* Link tabs on a shared rule; the current page carries aria-current. */
+  .tab {
+    margin-block-end: -1px;
+    padding-block-end: 0.625rem;
+    border-block-end: 2px solid transparent;
+    font-family: var(--font-label);
+    font-size: 1.0625rem;
+    line-height: 1.5rem;
+    font-weight: 600;
+    color: var(--color-muted);
+    white-space: nowrap;
+  }
+  .tab:hover {
+    color: var(--color-text);
+  }
+  .tab[aria-current] {
+    border-color: var(--color-accent);
+    color: var(--color-text);
+  }
+
+  /* Settings sections: a side list on wide screens, a scrolling tab row on narrow ones. */
+  .section-nav {
+    @media (width < 64rem) {
+      gap: 1.5rem;
+      border-block-end: 1px solid var(--color-border);
+      & > .column-head {
+        display: none;
+      }
+    }
+    @media (width >= 64rem) {
+      position: sticky;
+      inset-block-start: 4.75rem;
+      display: flex;
+      flex-direction: column;
+      gap: 0.125rem;
+      & > .column-head {
+        padding: 0 0.625rem 0.25rem;
+      }
+      & > a + .column-head {
+        margin-block-start: 1.25rem;
+      }
+      & > .tab {
+        margin: 0;
+        padding: 0.3125rem 0.625rem;
+        border: 1px solid transparent;
+        border-radius: var(--radius-control);
+        font: 500 0.875rem / 1.25rem var(--font-sans);
+        color: var(--color-secondary);
+        &:hover {
+          background: var(--color-hover);
+          color: var(--color-text);
+        }
+        &[aria-current] {
+          border-color: var(--color-border);
+          background: var(--color-surface);
+          color: var(--color-text);
+        }
+      }
+    }
+  }
+
+  /* Errors carry a Record Red edge and mark; the message stays Paper. */
+  .alert {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.5rem;
+    padding: 0.5rem 0.75rem;
+    border: 1px solid color-mix(in srgb, var(--color-live) 55%, transparent);
+    border-radius: var(--radius-control);
+    background: color-mix(in srgb, var(--color-live) 8%, transparent);
+    & > svg {
+      margin-block-start: 0.125rem;
+      color: var(--color-live);
+    }
+  }
+
+  /* A panel is the one raised surface; never put a panel inside a panel. */
+  .panel {
+    --avatar-ring: var(--color-surface);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-panel);
+    background: var(--color-surface);
+  }
+
+  /* Timestamps read like a tape counter and jump to the transcript line. */
+  .timecode {
+    font-variant-numeric: tabular-nums;
+    color: var(--color-muted);
+    text-decoration: underline dotted var(--color-control);
+    text-underline-offset: 3px;
+  }
+  .timecode:hover {
+    color: var(--color-accent);
+    text-decoration-color: var(--color-accent);
+  }
+
+  input[type="checkbox"]:not([role="switch"]) {
+    appearance: none;
+    display: inline-grid;
+    place-content: center;
+    inline-size: 1rem;
+    block-size: 1rem;
+    flex-shrink: 0;
+    border: 1px solid var(--color-control);
+    border-radius: var(--radius-mark);
+    background: var(--color-rail);
+    cursor: pointer;
+  }
+  input[type="checkbox"]:not([role="switch"]):hover {
+    border-color: var(--color-secondary);
+  }
+  input[type="checkbox"]:not([role="switch"]):checked {
+    border-color: var(--color-accent);
+    background: var(--color-accent)
+      url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23161412' stroke-width='3.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E")
+      center / 0.75rem no-repeat;
+  }
+  input[type="checkbox"]:not([role="switch"]):disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+}
+
+/* Registered so `scroll-x-fade` can interpolate them; both stay 0 when nothing scrolls. */
+@property --fade-start {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+@property --fade-end {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+@layer components {
+  .dashboard-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .dashboard-menu[popover] {
+    position: fixed;
+    inset: 3.5rem auto auto 1rem;
+    margin: 0;
+    inline-size: min(17rem, calc(100% - 2rem));
+    max-block-size: calc(100dvh - 4.5rem);
+    overflow: auto;
+    border: 1px solid var(--color-control);
+    border-radius: var(--radius-control);
+  }
+
+  .dashboard-menu:popover-open,
+  .dashboard-menu:not([popover]) {
+    display: flex;
+    flex-direction: column;
+  }
+
+  /* One navigation tree: removing popover on wide screens makes it a sticky sidebar. */
+  .dashboard-layout:has(> .dashboard-menu:not([popover])) {
+    grid-template-columns: 232px minmax(0, 1fr);
+    /* The menu is one viewport tall; this carries its column to the end of a longer page. */
+    background: linear-gradient(90deg, var(--color-rail) 231px, var(--color-border) 231px 232px, transparent 232px);
+
+    .dashboard-menu {
+      grid-area: 1 / 1 / span 2;
+      position: sticky;
+      inset-block-start: 0;
+      block-size: 100dvh;
+      justify-content: space-between;
+      padding-block: 1.25rem;
+      overflow: auto;
+      border-inline-end: 1px solid var(--color-border);
+    }
+
+    #dashboard-menu-button {
+      display: none;
+    }
+  }
+
+  /* Sidebar popovers open under (switcher) or over (user menu) the button that names them. */
+  .popover-menu {
+    margin: 0;
+    inset: auto;
+    inline-size: max-content;
+    min-inline-size: anchor-size(inline);
+    max-inline-size: min(18rem, calc(100dvw - 2rem));
+    max-block-size: calc(100dvh - 2rem);
+    overflow: auto;
+  }
+  .popover-menu.below {
+    position-area: block-end span-inline-end;
+    position-try-fallbacks: flip-block;
+    margin-block-start: 4px;
+  }
+  .popover-menu.above {
+    position-area: block-start span-inline-end;
+    position-try-fallbacks: flip-block;
+    margin-block-end: 4px;
+  }
+
+  /* Browsers without anchors can still use both menus, clear of the narrow top bar. */
+  @supports not (position-area: block-end) {
+    .popover-menu {
+      inset-inline-start: 1.5rem;
+      inline-size: 13rem;
+      margin: 0;
+    }
+    .popover-menu.below {
+      inset-block-start: 8rem;
+    }
+    .popover-menu.above {
+      inset-block-end: 1rem;
+    }
+  }
+
+  @supports not selector(:popover-open) {
+    .dashboard-layout [popovertarget] {
+      display: none;
+    }
+    .dashboard-menu[popover],
+    .popover-menu {
+      position: static;
+      inline-size: auto;
+      max-block-size: none;
+    }
+  }
+}

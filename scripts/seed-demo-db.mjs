@@ -1,28 +1,50 @@
 // Seed a clean, marketing-safe demo database for screenshots / the landing site
-// and brag video. Uses the same store layer the app uses, so the real web UI
-// renders against on-brand fictional data (no real client meetings).
+// and brag video. The dashboard reads it through the Rust store schema.
 //
 //   node scripts/seed-demo-db.mjs [outPath]
 //
 // Default out: ./demo/meetings.db (created fresh each run).
-import { mkdirSync, rmSync, existsSync } from 'node:fs';
+// Users: admin / admin (must change on first sign-in) and member `reader`, whose password is
+// DEMO_MEMBER_PASSWORD or a generated one printed at the end.
+// Live states: one meeting recording and one processing. Serve them with
+// `cargo run -p web-api --example demo -- <dir>`; the real binary marks them failed on boot.
+import { randomBytes, scryptSync } from 'node:crypto';
+import { mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
-import { openDb } from '../src/store/db.js';
+import { DatabaseSync } from 'node:sqlite';
 
 const out = resolve(process.argv[2] || join(process.cwd(), 'demo', 'meetings.db'));
 mkdirSync(dirname(out), { recursive: true });
 for (const suffix of ['', '-wal', '-shm']) {
-  if (existsSync(out + suffix)) rmSync(out + suffix);
+  rmSync(out + suffix, { force: true });
 }
 
-const db = openDb(out);
+const db = new DatabaseSync(out);
+db.exec(readFileSync(new URL('../crates/store/src/schema.sql', import.meta.url), 'utf8'));
+db.exec(readFileSync(new URL('../crates/store/src/users.sql', import.meta.url), 'utf8'));
+db.exec('BEGIN');
+
+// Same format and scrypt parameters as crates/store/src/users.rs `hash_password`.
+function hashPassword(password) {
+  const salt = randomBytes(16);
+  const hash = scryptSync(password, salt, 64, { N: 2 ** 14, r: 8, p: 1 });
+  return `scrypt$${salt.toString('hex')}$${hash.toString('hex')}`;
+}
+const insertUser = db.prepare(`
+  INSERT INTO users (username, password_hash, is_admin, must_change_password, created_at)
+  VALUES (?, ?, ?, ?, ?)
+`);
+insertUser.run('admin', hashPassword('admin'), 1, 1, new Date().toISOString());
+const memberPassword = process.env.DEMO_MEMBER_PASSWORD || randomBytes(9).toString('base64url');
+insertUser.run('reader', hashPassword(memberPassword), 0, 0, new Date().toISOString());
 
 const GUILD = '900000000000000001';
-db.upsertGuild(GUILD, 'Pixelforge');
-db.sql.prepare(
+db.prepare('INSERT INTO guilds (guild_id, name, updated_at) VALUES (?, ?, ?)')
+  .run(GUILD, 'Pixelforge', new Date().toISOString());
+db.prepare(
   `INSERT OR REPLACE INTO guild_config
    (guild_id, summarizer_provider, summarizer_model, whisper_model, use_thread, auto_join, language, summary_language, stt_provider, stt_model)
-   VALUES (?, 'gemini', 'gemini-2.5-flash', 'large-v3-turbo', 1, 1, 'en', 'en', 'local', 'large-v3-turbo')`
+   VALUES (?, 'gemini', 'gemini-2.5-flash', 'large-v3-turbo', 1, 1, 'en', 'en', 'sidecar', 'large-v3-turbo')`
 ).run(GUILD);
 
 // Fictional gaming studio cast — original handles, no trademarks.
@@ -57,6 +79,7 @@ const meetings = [
       ['PixelPaladin', 'Agreed. We ship solo Friday and co-op lands as a week-1 patch.'],
     ],
     notes: {
+      title: 'Launch go/no-go: solo ships Friday',
       tldr: 'Pixelforge ships solo mode this Friday. Co-op is cut from launch and moves to a week-1 patch after a level-3 desync. The trailer goes live Wednesday.',
       topics: [
         { title: 'Launch readiness', points: ['Main build is green with the frame-pacing fix merged.', 'Save-corruption bug is resolved and verified.'] },
@@ -88,6 +111,7 @@ const meetings = [
       ['ByteBard', 'Understood. I will profile the rollback on the Steam Deck build.'],
     ],
     notes: {
+      title: 'Standup: rollback netcode lands',
       tldr: 'Netcode rollback ships today and noticeably cuts latency. Boss arena art is in and needs a lighting pass kept within the frozen scope.',
       topics: [
         { title: 'Netcode', points: ['Rollback networking lands today.', 'Latency is materially improved in testing.'] },
@@ -112,8 +136,10 @@ const meetings = [
       ['RespawnRita', 'QA caught the input lag regression before it shipped, good catch.'],
       ['ByteBard', 'We should keep the nightly perf budget gate, it paid off.'],
       ['PixelPaladin', 'Agreed. Let us make the perf gate a hard CI check.'],
+      ['LootGoblin', 'I can help document the new budget thresholds.'],
     ],
     notes: {
+      title: 'Sprint retro after the demo weekend',
       tldr: 'Sprint retro: the demo weekend set a wishlist record, QA caught an input-lag regression early, and the team will make the nightly perf budget a hard CI gate.',
       topics: [
         { title: 'Wins', points: ['Demo weekend set a wishlist record.', 'QA caught an input-lag regression pre-ship.'] },
@@ -140,6 +166,7 @@ const meetings = [
       ['PixelPaladin', 'Ship it after launch, it is a v1.1 polish item.'],
     ],
     notes: {
+      title: 'HUD redesign review',
       tldr: 'HUD redesign declutters the screen and moves the minimap to the corner. It is approved as a post-launch v1.1 polish item.',
       topics: [{ title: 'HUD', points: ['Minimap moves to the corner.', 'Less clutter for streamer capture.'] }],
       decisions: ['HUD redesign ships in v1.1, not at launch.'],
@@ -162,6 +189,7 @@ const meetings = [
       ['PixelPaladin', 'Great. Lock the RC and start the cert checklist.'],
     ],
     notes: {
+      title: 'Standup: release candidate locked',
       tldr: 'Release candidate crash rate is down to 0.2 percent and the audio mixer leak is patched. The team locks the RC and begins the cert checklist.',
       topics: [{ title: 'Stability', points: ['Crash rate at 0.2% on the RC.', 'Audio mixer memory leak patched.'] }],
       decisions: ['Lock the release candidate.', 'Begin the certification checklist.'],
@@ -185,6 +213,7 @@ const meetings = [
       ['RespawnRita', 'I will smoke-test the day-one patch end to end.'],
     ],
     notes: {
+      title: 'Day-one patch and the press embargo',
       tldr: 'Press embargo lifts on launch morning, so the day-one patch must clear cert by Tuesday. The patch is scoped to the co-op flag plus two crash fixes.',
       topics: [
         { title: 'PR', points: ['Embargo lifts launch morning.'] },
@@ -201,41 +230,111 @@ const meetings = [
     talk: [['NoScopeNova', 410000], ['PixelPaladin', 360000], ['ByteBard', 330000], ['RespawnRita', 300000]],
     doneTodos: 1,
   },
+  {
+    // Transcribed, but the notes provider failed: shows the failed state and Retry.
+    channel: 'qa',
+    daysAgo: 0, startHour: 8, minutes: 6,
+    status: 'summary_failed',
+    attendees: ['RespawnRita', 'LootGoblin'],
+    beats: [
+      ['RespawnRita', 'Three new crash reports overnight, all on the co-op lobby screen.'],
+      ['LootGoblin', 'I can reproduce one of them. It happens when a friend leaves mid-load.'],
+      ['RespawnRita', 'Log it against the week-1 patch, co-op is out of launch anyway.'],
+    ],
+    talk: [['RespawnRita', 140000], ['LootGoblin', 90000]],
+  },
 ];
 
-const pad = (n) => String(n).padStart(2, '0');
+// The store reads zone-less times as UTC, so write UTC ISO to keep the intended local hour.
 function tsFor(daysAgo, hour, min = 0, sec = 0) {
   const d = new Date();
   d.setDate(d.getDate() - daysAgo);
   d.setHours(hour, min, sec, 0);
-  // store as ISO-ish local "YYYY-MM-DD HH:MM:SS" (matches existing rows)
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+  return d.toISOString();
 }
 
-let created = 0;
+const insertMeeting = db.prepare(`
+  INSERT INTO meetings (guild_id, channel_id, channel_name, started_at, ended_at, status)
+  VALUES (?, ?, ?, ?, ?, 'done')
+`);
+const insertAttendee = db.prepare('INSERT INTO attendees (meeting_id, user_id, display_name) VALUES (?, ?, ?)');
+const insertUtterance = db.prepare(`
+  INSERT INTO utterances (meeting_id, user_id, display_name, start_ms, end_ms, text)
+  VALUES (?, ?, ?, ?, ?, ?)
+`);
+const insertSummary = db.prepare(`
+  INSERT INTO summaries (meeting_id, notes_json, talktime_json, model_used, created_at)
+  VALUES (?, ?, ?, 'gemini:gemini-2.5-flash', ?)
+`);
+const insertTodo = db.prepare(`
+  INSERT INTO todos (guild_id, meeting_id, assignee, task, source_task, done, created_at)
+  VALUES (?, ?, ?, ?, ?, ?, ?)
+`);
+const insertAssignee = db.prepare('INSERT INTO todo_assignees (todo_id, user_id, display_name) VALUES (?, ?, ?)');
+
 for (const m of meetings) {
   const startedAt = tsFor(m.daysAgo, m.startHour);
   const endedAt = tsFor(m.daysAgo, m.startHour, m.minutes);
-  const id = db.createMeeting({ guildId: GUILD, channelId: 'c_' + m.channel, channelName: m.channel, startedAt });
-  for (const h of m.attendees) db.addAttendee(id, cast[h].id, cast[h].name);
-  let t = 1500;
-  for (const [h, text] of m.beats) {
-    const dur = 2200 + text.length * 45;
-    db.addUtterance({ meetingId: id, userId: cast[h].id, displayName: cast[h].name, startMs: t, endMs: t + dur, text });
-    t += dur + 700;
+  const { lastInsertRowid: id } = insertMeeting.run(GUILD, 'c_' + m.channel, m.channel, startedAt, endedAt);
+  for (const h of m.attendees) insertAttendee.run(id, cast[h].id, cast[h].name);
+  const tracks = new Map(m.talk.map(([h, ms]) => [h, {
+    ms,
+    beats: m.beats.filter(([speaker]) => speaker === h).length,
+  }]));
+  const span = m.minutes * 60_000;
+  const spoken = m.talk.reduce((sum, [, ms]) => sum + ms, 0);
+  // Distribute time between beats; negative spacing represents overlapping voices.
+  const spacing = (span - spoken) / Math.max(1, m.beats.length - 1);
+  let elapsed = 0;
+  for (const [index, [h, text]] of m.beats.entries()) {
+    const track = tracks.get(h);
+    const duration = Math.round(track.ms / track.beats);
+    const start = elapsed + Math.round(index * spacing);
+    insertUtterance.run(id, cast[h].id, cast[h].name, start, start + duration, text);
+    elapsed += duration;
+    track.ms -= duration;
+    track.beats -= 1;
+  }
+  for (const [speaker, { ms }] of tracks) {
+    if (ms !== 0) throw new Error(`Talk time has no utterance for ${speaker} in ${m.channel}`);
+  }
+  if (m.status) {
+    db.prepare('UPDATE meetings SET status = ? WHERE id = ?').run(m.status, id);
+    continue;
   }
   const tt = talktime(m.talk.map(([h, ms]) => ({ name: cast[h].name, ms })));
-  db.saveSummary(id, m.notes, tt, 'gemini:gemini-2.5-flash', endedAt);
-  db.setMeetingStatus(id, 'done', endedAt);
-  const n = db.seedTodos(id, GUILD, m.notes.actionItems, endedAt);
-  // Mark the first `doneTodos` as completed for a realistic open/closed mix.
-  const todoRows = db.sql.prepare(`SELECT id FROM todos WHERE meeting_id = ? ORDER BY id`).all(id);
-  for (let i = 0; i < Math.min(m.doneTodos || 0, todoRows.length); i++) {
-    db.sql.prepare(`UPDATE todos SET done = 1 WHERE id = ?`).run(todoRows[i].id);
+  insertSummary.run(id, JSON.stringify(m.notes), JSON.stringify(tt), endedAt);
+  for (const [index, { assignee, task }] of m.notes.actionItems.entries()) {
+    const { lastInsertRowid: todo } = insertTodo.run(GUILD, id, assignee, task, task, Number(index < m.doneTodos), endedAt);
+    const user = m.attendees.includes(assignee) ? cast[assignee] : null;
+    insertAssignee.run(todo, user?.id ?? null, assignee);
   }
-  created++;
 }
 
-const stats = db.guildStats(GUILD);
-console.log(`Seeded ${created} meetings into ${out}`);
-console.log(`  people=${stats.people} todos open=${stats.todos.open}/${stats.todos.total} utterances=${stats.totalUtterances}`);
+// Live sessions use UTC ISO times, as the bot writes them, so elapsed counters read true.
+const minutesAgo = (n) => new Date(Date.now() - n * 60_000).toISOString();
+const insertLive = db.prepare(`
+  INSERT INTO meetings (guild_id, channel_id, channel_name, started_at, ended_at, status)
+  VALUES (?, ?, ?, ?, ?, ?)
+`);
+for (const live of [
+  { channel: 'playtest', started: 12, ended: null, status: 'recording',
+    attendees: ['PixelPaladin', 'RespawnRita', 'LootGoblin', 'NoScopeNova', 'ByteBard'] },
+  { channel: 'art-sync', started: 34, ended: 1, status: 'processing',
+    attendees: ['ByteBard', 'NoScopeNova', 'PixelPaladin'] },
+]) {
+  const { lastInsertRowid: id } = insertLive.run(
+    GUILD, 'c_' + live.channel, live.channel, minutesAgo(live.started),
+    live.ended === null ? null : minutesAgo(live.ended), live.status,
+  );
+  for (const h of live.attendees) insertAttendee.run(id, cast[h].id, cast[h].name);
+}
+db.exec('COMMIT');
+
+const { people } = db.prepare('SELECT COUNT(DISTINCT user_id) AS people FROM attendees').get();
+const { open, total } = db.prepare('SELECT COUNT(*) FILTER (WHERE done = 0) AS open, COUNT(*) AS total FROM todos').get();
+const { utterances } = db.prepare('SELECT COUNT(*) AS utterances FROM utterances').get();
+db.close();
+console.log(`Seeded ${meetings.length} meetings into ${out}`);
+console.log(`  people=${people} todos open=${open}/${total} utterances=${utterances}`);
+console.log(`  member sign-in: reader / ${memberPassword}`);

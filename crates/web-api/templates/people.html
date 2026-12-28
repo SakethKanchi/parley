@@ -1,0 +1,27 @@
+{#- People marks. A person's color appears only on their dot or avatar, never on text. -#}
+
+{#- A 24 px circle in the person's color with dark initials and a ring in the page color. -#}
+{%- macro avatar(name, class = "size-6 text-[10px]") -%}
+<span aria-hidden="true" title="{{ name }}" class="{{ class }} relative inline-flex shrink-0 items-center justify-center rounded-full font-semibold text-avatar-text ring-2 ring-(--avatar-ring)" style="background:{{ crate::pages::person_color(name) }}">{{ crate::pages::initials(name) }}</span>
+{%- endmacro -%}
+
+{#- A row of avatars, side by side so every initial stays readable; `names` is any iterator of &str-like values. -#}
+{%- macro avatars(names) -%}
+<span class="flex items-center gap-1">
+  {%- for name in names -%}{{ avatar(name) }}{%- endfor -%}
+</span>
+{%- endmacro -%}
+
+{#- Who spoke how much, as one bar; `share` is a list of (name, percent). The names are printed elsewhere. -#}
+{%- macro talk_share(share) -%}
+<span aria-hidden="true" class="flex h-1.5 w-27 gap-px overflow-hidden rounded-mark bg-rail">
+  {%- for (name, percent) in share.iter() -%}
+  <span title="{{ name }}" style="width:{{ percent }}%;background:{{ crate::pages::person_color(name) }}"></span>
+  {%- endfor -%}
+</span>
+{%- endmacro -%}
+
+{#- A small dot in the person's color, before their name. -#}
+{%- macro dot(name) -%}
+<span aria-hidden="true" class="inline-block size-2 shrink-0 rounded-full" style="background:{{ crate::pages::person_color(name) }}"></span>
+{%- endmacro -%}

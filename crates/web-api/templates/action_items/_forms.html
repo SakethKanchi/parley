@@ -1,0 +1,15 @@
+{%- macro navigate(url) -%}
+href="{{ url }}" {{ get(url) }}
+{%- endmacro -%}
+
+{%- macro get(url) -%}
+hx-get="{{ url }}" hx-vals="{{ panel.guild_values }}" hx-push-url="true" hx-indicator="#action-items-loading" {{ swap() }}
+{%- endmacro -%}
+
+{%- macro post(url, indicator = "#action-items-saving") -%}
+method="post" action="{{ url }}" hx-post="{{ url }}" hx-indicator="{{ indicator }}" {{ swap() }}
+{%- endmacro -%}
+
+{%- macro swap() -%}
+hx-target="#action-items-panel" hx-sync="#action-items:drop" hx-disable="#action-item-controls"
+{%- endmacro -%}

@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% import "icons.html" as icons %}
+{% import "live/_controls.html" as controls %}
+{% import "people.html" as people %}
+{% import "ui.html" as ui %}
+
+{% block title %}Live{% endblock %}
+{% block crumb %}{{ ui::toolbar_title("Live") }}{% endblock %}
+{% block content %}
+{% if shell.guild().is_some() %}
+<div id="live-stop-feedback" class="mb-4 empty:hidden">{%- if let Some(message) = error -%}{{ ui::alert(message) }}{%- endif -%}</div>
+<div id="live-lists">
+  {% let clock = shell.clock %}
+  {% let can_stop = shell.user.is_admin %}
+  {% include "live/_lists.html" %}
+</div>
+{% else %}
+{% include "_no_discord_server.html" %}
+{% endif %}
+{% endblock %}

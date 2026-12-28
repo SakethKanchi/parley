@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% import "ui.html" as ui %}
+{% import "not_found/_content.html" as not_found %}
+{% block title %}{% if status.as_u16() == 404 %}Meeting not found{% else %}Meeting unavailable{% endif %}{% endblock %}
+{% block crumb %}<a href="/" class="text-secondary hover:text-text">Meetings</a>{% endblock %}
+{% block content %}
+<div id="meeting-content">
+  {% if status.as_u16() == 404 %}
+    {{ not_found::content(message, "/", "Back to Meetings") }}
+  {% else %}
+    <h1 class="page-title">Meeting unavailable</h1>
+    <div class="mt-3 max-w-xl">{{ ui::alert(message) }}</div>
+    <a href="/" class="btn btn-primary mt-5">Back to Meetings</a>
+  {% endif %}
+</div>
+{% endblock %}

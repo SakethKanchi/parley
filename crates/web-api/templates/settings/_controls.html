@@ -1,0 +1,92 @@
+{% import "ui.html" as ui %}
+{% macro heading(id, title, description) %}
+<header class="border-b border-border pb-4">
+  <h2 id="{{ id }}-title" class="section-title">{{ title }}</h2>
+  <p class="mt-0.5 text-secondary">{{ description }}</p>
+</header>
+{% endmacro %}
+{% macro warning(message) %}
+<div class="mt-2">{{ ui::alert(message) }}</div>
+{% endmacro %}
+{% macro provider_warning(provider, dynamic = false) %}
+<p class="mt-2 text-secondary"{% if dynamic %} data-provider-warning{% endif %}{% if provider.is_empty() %} hidden{% endif %}>
+  <span data-provider-message>{{ crate::pages::settings::provider_name(provider) }} is not configured.</span> Set it up in <a class="text-accent underline" href="/settings?section=keys">API keys</a>.
+</p>
+{% endmacro %}
+{% macro notice(message, error) %}
+  {% if !message.is_empty() %}
+  <div class="mt-2">
+    {% if error %}{{ ui::alert(message, true) }}
+    {% else %}{{ ui::status(message, true) }}{% endif %}
+  </div>
+  {% endif %}
+{% endmacro %}
+{% macro feedback(view, section) %}
+  {{ notice(view.message(section), view.feedback.error) }}
+{% endmacro %}
+{% macro progress(percent, label) %}
+  <p>Downloading{% if let Some(value) = percent %} · {{ value }}%{% endif %}</p>
+  <progress aria-label="{{ label }}" class="download-progress" max="100"{% if let Some(value) = percent %} value="{{ value }}"{% endif %}></progress>
+{% endmacro %}
+{% macro form(id, route, section) %}
+method="post" action="/settings/{{ route }}" id="{{ id }}"
+hx-post="/settings/{{ route }}" hx-target="#{{ section }}" hx-swap="outerHTML" hx-disable="#{{ id }} button[type=submit]"
+{% endmacro %}
+{% macro row() %}
+<div class="grid gap-x-6 gap-y-2 border-b border-border py-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,15rem)] lg:items-start xl:grid-cols-[minmax(0,1fr)_minmax(0,20rem)]">
+  {{ caller() }}
+</div>
+{% endmacro %}
+{% macro label(id, name, hint) %}
+<div>
+  <label class="field-label mb-0.5" id="{{ id }}-label" for="{{ id }}">{{ name }}</label>
+  {% if !hint.is_empty() %}<p id="{{ id }}-hint" class="text-muted">{{ hint }}</p>{% endif %}
+</div>
+{% endmacro %}
+{% macro toggle_row(name, title, hint, checked) %}
+<label class="flex cursor-pointer items-start justify-between gap-3 border-b border-border py-3">
+  <span><span class="block font-medium">{{ title }}</span><span class="mt-0.5 block text-muted">{{ hint }}</span></span>
+  <input type="checkbox" name="{{ name }}" class="mt-0.5 size-4 shrink-0"{% if checked %} checked{% endif %}>
+</label>
+{% endmacro %}
+{% macro pending(message) %}
+<span role="status" class="hidden text-muted group-[.htmx-request]:inline">{{ message }}</span>
+{% endmacro %}
+{% macro save(label, primary = true) %}
+<div class="flex flex-wrap items-center gap-3 pt-4">
+  <button type="submit" class="btn{% if primary %} btn-primary{% endif %}">{{ label }}</button>
+  {{ pending("Saving…") }}
+</div>
+{% endmacro %}
+{% macro language(id, name, value, first_value, first_label) %}
+<select class="input" id="{{ id }}" name="{{ name }}" aria-describedby="{{ id }}-hint">
+  <option value="{{ first_value }}"{% if value == first_value %} selected{% endif %}>{{ first_label }}</option>
+  {% for language in summarizers::LANGUAGES %}
+  <option value="{{ language.code }}"{% if value == language.code %} selected{% endif %}>{{ language.name }}</option>
+  {% endfor %}
+</select>
+{% endmacro %}
+{% macro secret_toggle(id, label) %}
+<button class="btn" type="button" data-secret-toggle="{{ id }}" aria-controls="{{ id }}" hidden><span data-secret-action>Show</span><span class="sr-only"> {{ label }}</span></button>
+{% endmacro %}
+{% macro key_input(id) %}
+<div class="flex items-center gap-2">
+  <input class="input" type="password" name="key" id="{{ id }}" autocomplete="new-password" spellcheck="false" required>
+  {{ secret_toggle(id, "API key") }}
+</div>
+{% endmacro %}
+{% macro staged_key(config, section, provider, field) %}
+  <form {{ form("staged-key", section, section) }} class="group space-y-2 border-b border-border py-3">
+    <input type="hidden" name="guild" value="{{ config.guild_id }}">
+    <input type="hidden" name="{{ field }}" value="{{ provider }}">
+    <input type="hidden" name="action" value="provider-key">
+    <label for="staged-key-value" class="field-label">Add {{ crate::pages::settings::provider_name(provider) }} API key</label>
+    <p class="text-secondary">Save a key to use this provider. Other edits are not applied.</p>
+    {{ key_input("staged-key-value") }}
+    <div class="flex flex-wrap items-center gap-2">
+      <button class="btn btn-primary" type="submit">Save key and switch provider</button>
+      <a class="btn" href="/settings?section={{ section }}">Cancel</a>
+      {{ pending("Saving…") }}
+    </div>
+  </form>
+{% endmacro %}

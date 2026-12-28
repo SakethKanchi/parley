@@ -1,0 +1,25 @@
+{
+  "models": [
+    { "id": "tiny", "engine": "whisper", "label": "Whisper Tiny", "languages": "multilingual", "sizeMb": 78, "notes": "Fastest Whisper; lowest accuracy.", "source": "Systran/faster-whisper-tiny" },
+    { "id": "base", "engine": "whisper", "label": "Whisper Base", "languages": "multilingual", "sizeMb": 148, "notes": "Fast on any CPU.", "source": "Systran/faster-whisper-base" },
+    { "id": "small", "engine": "whisper", "label": "Whisper Small", "languages": "multilingual", "sizeMb": 486, "notes": "Good balance on a 4-core CPU.", "source": "Systran/faster-whisper-small" },
+    { "id": "medium", "engine": "whisper", "label": "Whisper Medium", "languages": "multilingual", "sizeMb": 1531, "notes": "Better accuracy; wants a GPU.", "source": "Systran/faster-whisper-medium" },
+    { "id": "large-v3", "engine": "whisper", "label": "Whisper Large v3", "languages": "multilingual", "sizeMb": 3091, "notes": "Best Whisper accuracy; GPU recommended.", "source": "Systran/faster-whisper-large-v3" },
+    { "id": "large-v3-turbo", "engine": "whisper", "label": "Whisper Large v3 Turbo", "languages": "multilingual", "sizeMb": 1622, "notes": "Near Large v3 accuracy, much faster.", "source": "mobiuslabsgmbh/faster-whisper-large-v3-turbo" },
+    { "id": "distil-large-v3.5", "engine": "whisper", "label": "Distil-Whisper Large v3.5", "languages": ["en"], "sizeMb": 1516, "notes": "English only; fast with large-model accuracy.", "source": "distil-whisper/distil-large-v3.5-ct2" },
+    { "id": "moonshine-medium-en", "engine": "moonshine", "label": "Moonshine Medium (English)", "languages": ["en"], "sizeMb": 269, "notes": "Most accurate Moonshine; fast on CPU.", "source": "en/medium-streaming" },
+    { "id": "moonshine-small-en", "engine": "moonshine", "label": "Moonshine Small (English)", "languages": ["en"], "sizeMb": 142, "notes": "Small and quick.", "source": "en/small-streaming" },
+    { "id": "moonshine-tiny-en", "engine": "moonshine", "label": "Moonshine Tiny (English)", "languages": ["en"], "sizeMb": 45, "notes": "Smallest; runs on a Raspberry Pi.", "source": "en/tiny-streaming" },
+    { "id": "moonshine-small-de", "engine": "moonshine", "label": "Moonshine Small (German)", "languages": ["de"], "sizeMb": 122, "notes": "German only.", "source": "de/small-streaming" },
+    { "id": "moonshine-tiny-de", "engine": "moonshine", "label": "Moonshine Tiny (German)", "languages": ["de"], "sizeMb": 32, "notes": "German only.", "source": "de/tiny-streaming" },
+    { "id": "moonshine-small-es", "engine": "moonshine", "label": "Moonshine Small (Spanish)", "languages": ["es"], "sizeMb": 122, "notes": "Spanish only.", "source": "es/small-streaming" },
+    { "id": "moonshine-tiny-es", "engine": "moonshine", "label": "Moonshine Tiny (Spanish)", "languages": ["es"], "sizeMb": 32, "notes": "Spanish only.", "source": "es/tiny-streaming" },
+    { "id": "moonshine-small-ja", "engine": "moonshine", "label": "Moonshine Small (Japanese)", "languages": ["ja"], "sizeMb": 122, "notes": "Japanese only.", "source": "ja/small-streaming" },
+    { "id": "moonshine-tiny-ja", "engine": "moonshine", "label": "Moonshine Tiny (Japanese)", "languages": ["ja"], "sizeMb": 32, "notes": "Japanese only.", "source": "ja/tiny-streaming" },
+    { "id": "moonshine-tiny-zh", "engine": "moonshine", "label": "Moonshine Tiny (Mandarin)", "languages": ["zh"], "sizeMb": 32, "notes": "Mandarin only.", "source": "zh/tiny-streaming" },
+    { "id": "moonshine-tiny-ar", "engine": "moonshine", "label": "Moonshine Tiny (Arabic)", "languages": ["ar"], "sizeMb": 32, "notes": "Arabic only.", "source": "ar/tiny-streaming" },
+    { "id": "moonshine-tiny-vi", "engine": "moonshine", "label": "Moonshine Tiny (Vietnamese)", "languages": ["vi"], "sizeMb": 32, "notes": "Vietnamese only.", "source": "vi/tiny-streaming" },
+    { "id": "moonshine-tiny-tl", "engine": "moonshine", "label": "Moonshine Tiny (Tagalog)", "languages": ["tl"], "sizeMb": 32, "notes": "Tagalog only.", "source": "tl/tiny-streaming" },
+    { "id": "parakeet-tdt-0.6b-v3", "engine": "parakeet", "label": "NVIDIA Parakeet TDT 0.6B v3", "languages": ["bg", "cs", "da", "de", "el", "en", "es", "et", "fi", "fr", "hr", "hu", "it", "lt", "lv", "mt", "nl", "pl", "pt", "ro", "ru", "sk", "sl", "sv", "uk"], "sizeMb": 669, "notes": "Very accurate for 25 European languages; fast on CPU.", "source": "nemo-parakeet-tdt-0.6b-v3" }
+  ]
+}

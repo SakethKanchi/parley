@@ -12,19 +12,10 @@ has_node_image() {
   git show "$1:Dockerfile" 2>/dev/null | grep -F 'CMD ["node", ' >/dev/null
 }
 
-node_commit=
-if [[ -n ${NODE_REF:-} ]]; then
-  node_commit=$(git rev-parse --verify --quiet --end-of-options "$NODE_REF^{commit}" ||
-    git rev-parse --verify --end-of-options "refs/remotes/origin/$NODE_REF^{commit}")
-else
-  while IFS= read -r candidate; do
-    if has_node_image "$candidate"; then
-      node_commit=$candidate
-      break
-    fi
-  done < <(git rev-list --first-parent refs/remotes/origin/rust-rewrite)
-fi
-if [[ -z $node_commit ]] || ! has_node_image "$node_commit"; then
+node_ref=${NODE_REF:-v2.1.0}
+node_commit=$(git rev-parse --verify --quiet --end-of-options "$node_ref^{commit}" ||
+  git rev-parse --verify --end-of-options "refs/remotes/origin/$node_ref^{commit}")
+if ! has_node_image "$node_commit"; then
   echo 'No Node Dockerfile found. Set node_ref to the last Node commit or release tag.' >&2
   exit 1
 fi

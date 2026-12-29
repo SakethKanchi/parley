@@ -206,14 +206,29 @@ For a host install, `npm start` no longer exists after `git pull`. Stop the Node
 
 `v2.1.0` is the last Node release. Keep the same `DATA_DIR` or `parley-data` volume for SQLite, settings, and audio. Save any tracked edits before the commands below because `git reset --hard` discards them.
 
-For Docker, Compose stops and replaces the Rust bot in the same service.
+**Back up the audio first.** When `v2.1.0` starts, it deletes the audio of every finished meeting, including meetings that were only partly transcribed and still need a retry. Saving server settings in `v2.1.0` also clears the channels you set auto-join to skip.
+
+For Docker, copy the audio inside the data volume:
+
+```bash
+docker compose stop bot
+docker compose run --rm --no-deps bot sh -c 'test ! -e /data/audio-v3 && cp -a /data/audio /data/audio-v3' && echo "Backup done"
+```
+
+Continue only when you see `Backup done`, or when there is no `audio` folder yet. Compose then stops and replaces the Rust bot in the same service.
 
 ```bash
 git reset --hard v2.1.0
 docker compose up -d --build --remove-orphans
 ```
 
-For a host install, install Node 24 and stop the Rust process before starting Node.
+For a host install, stop the Rust process and install Node 24. Go to the data directory, the one that holds `audio/`: your `DATA_DIR`, or `/data` if that folder exists, or else the repository root.
+
+```bash
+test ! -e audio-v3 && cp -a audio audio-v3 && echo "Backup done"
+```
+
+Continue only when you see `Backup done`, or when there is no `audio` folder yet. Then start Node from the repository root.
 
 ```bash
 git reset --hard v2.1.0
@@ -222,7 +237,19 @@ npm run web:build
 npm start
 ```
 
-`v2.1.0` has no updater. To return to Rust, run `git switch master && git pull`, then follow [Upgrading from 2.x](#upgrading-from-2x-node).
+`v2.1.0` has no updater. To return to Rust, stop the Node bot and run `git switch master && git pull`. Put the saved audio back before you start Rust, which then deletes what it no longer needs.
+
+```bash
+# Docker
+docker compose stop bot
+docker compose build
+docker compose run --rm --no-deps bot sh -c 'mkdir -p /data/audio && cp -a /data/audio-v3/. /data/audio/ && rm -r /data/audio-v3'
+
+# Host, in the data directory
+mkdir -p audio && cp -a audio-v3/. audio/ && rm -r audio-v3
+```
+
+Then follow [Upgrading from 2.x](#upgrading-from-2x-node).
 
 ## Commands
 
@@ -315,7 +342,7 @@ Settings warns when the chosen model does not cover the spoken language. `STT_DE
 - With the local sidecar, audio never leaves your machine. Only transcript text goes to your summarizer, and with Ollama nothing leaves at all. A cloud transcription provider receives the audio.
 - Custom commands send the data they read to your notes provider (AI prompt) or to your webhook URL. Choose what each command reads in Settings → Commands.
 - The dashboard asks GitHub's API for Parley's latest release on the `UPDATE_CHECK` schedule. The request carries nothing about your server; set `UPDATE_CHECK=off` to stop it.
-- The dashboard binds to `127.0.0.1` and requires a login. Admin-only actions cover keys, credentials, and deleting meetings. Keys and the bot token are never sent to the browser. To reach it remotely, use an SSH tunnel or a reverse proxy with TLS; never expose port 3000 directly.
+- The dashboard binds to `127.0.0.1` and requires a login. Admin-only actions cover keys, credentials, stopping recordings, and retrying, merging, or deleting meetings. Keys and the bot token are never sent to the browser. To reach it remotely, use an SSH tunnel or a reverse proxy with TLS; never expose port 3000 directly.
 
 ## Development
 

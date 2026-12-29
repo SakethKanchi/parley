@@ -539,6 +539,97 @@ async fn merge_refuses_a_target_that_can_replace_its_transcript_on_retry() {
 }
 
 #[tokio::test]
+async fn merge_refuses_a_source_with_audio_that_still_needs_transcription() {
+    let state = dashboard().await;
+    provider(&state, "g1", "fake");
+    let target = note(&state, "g1");
+    let complete = note(&state, "g1");
+    let source = note(&state, "g1");
+    state
+        .store
+        .set_transcription_complete(source, Some(false))
+        .unwrap();
+    let audio = crate::audio_dir(&state.data_dir, source);
+    fs::create_dir_all(&audio).unwrap();
+    fs::write(audio.join("1_0.pcm"), [0; 32]).unwrap();
+
+    let client = Client::changed_admin(&state);
+    let response = client
+        .form(
+            &format!("/meetings/{target}/merge"),
+            &format!("source={complete}&source={source}"),
+        )
+        .await;
+    assert_eq!(response.status, 409);
+    assert!(response.text.contains(&format!(
+        "Retry transcription of meeting {source} (#war-room, 2026-01-02) before merging"
+    )));
+    assert!(audio.join("1_0.pcm").is_file());
+    for id in [target, complete, source] {
+        assert_eq!(state.store.list_utterances(id).unwrap().len(), 2);
+        assert_eq!(state.store.get_meeting(id).unwrap().unwrap().status, "done");
+    }
+}
+
+#[tokio::test]
+async fn retry_without_speech_keeps_the_meeting_and_says_so() {
+    let state = dashboard().await;
+    let socket = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+        .await
+        .unwrap();
+    {
+        let mut env = state.env.write().unwrap();
+        env.summarizers.openai.base_url = format!("http://{}/v1", socket.local_addr().unwrap());
+        env.summarizers.openai.api_key = Some(test_secret());
+    }
+    let stt = tokio::spawn(async move {
+        let app = Router::new().route(
+            "/v1/audio/transcriptions",
+            axum::routing::post(|_: axum::body::Bytes| async { axum::Json(json!({"text":" "})) }),
+        );
+        axum::serve(socket, app).await.unwrap();
+    });
+    set_guild_config(
+        &state.store,
+        "g1",
+        json!({"summarizerProvider":"fake","sttProvider":"openai"})
+            .as_object()
+            .unwrap(),
+    )
+    .unwrap();
+    let id = note(&state, "g1");
+    state
+        .store
+        .set_transcription_complete(id, Some(false))
+        .unwrap();
+    let audio = crate::audio_dir(&state.data_dir, id);
+    fs::create_dir_all(&audio).unwrap();
+    fs::write(audio.join("1_0.pcm"), [0; 32]).unwrap();
+
+    let client = Client::changed_admin(&state);
+    let path = format!("/meetings/{id}");
+    let api = client.post(&format!("/api{path}/retry"), json!({})).await;
+    assert_eq!(api.status, 502);
+    assert!(
+        api.json()["error"]
+            .as_str()
+            .unwrap()
+            .contains("found no speech")
+    );
+    assert_eq!(client.form(&format!("{path}/retry"), "").await.status, 303);
+    wait_for_reprocessing(&state, id).await;
+    let page = client.get(&path).await.text;
+    assert!(page.contains("The retry found no speech in the saved audio."));
+    assert!(!page.contains("Could not retry transcription"));
+    assert!(page.contains("Retry transcription"));
+    assert!(page.contains("We agreed to investigate the signal."));
+    let transcript = client.get(&format!("{path}/transcript")).await.text;
+    assert!(transcript.contains("We located the encrypted beacon."));
+    assert!(audio.join("1_0.pcm").is_file());
+    stt.abort();
+}
+
+#[tokio::test]
 async fn successful_page_merge_completes_empty_and_failed_targets() {
     let state = dashboard().await;
     provider(&state, "g1", "fake");
@@ -1066,6 +1157,7 @@ async fn retry_and_merge_redirect_while_provider_is_still_working() {
             state.store.get_meeting(target).unwrap().unwrap().status,
             "processing"
         );
+        assert!(state.has_unfinished_meetings());
         assert_eq!(client.send("DELETE", &api, None).await.status, 409);
         assert_eq!(
             client
@@ -1086,6 +1178,7 @@ async fn retry_and_merge_redirect_while_provider_is_still_working() {
         let ready = client.get(next).await;
         assert!(ready.text.contains("Regenerated from the transcript."));
         assert!(!ready.text.contains("every 5s"));
+        assert!(!state.has_unfinished_meetings());
     }
     let api_merge = format!("/api/meetings/{target}/merge");
     let page_delete = format!("{path}/delete");
@@ -1104,11 +1197,25 @@ async fn retry_and_merge_redirect_while_provider_is_still_working() {
                 state.store.get_meeting(target).unwrap().unwrap().status,
                 "done"
             );
+            assert!(state.has_unfinished_meetings());
             assert_eq!(client.form(&page_delete, "confirm=yes").await.status, 409);
+            let api = format!("/api/meetings/{target}");
+            assert_eq!(client.send("DELETE", &api, None).await.status, 409);
+            let other = note(&state, "g1");
+            let steal = client
+                .send(
+                    "POST",
+                    &format!("/api/meetings/{other}/merge"),
+                    Some(json!({"sourceIds": [target]})),
+                )
+                .await;
+            assert_eq!(steal.status, 409);
+            assert!(state.store.get_meeting(target).unwrap().is_some());
             provider_gate.add_permits(1);
         },
     );
     assert_eq!(merged.status, 200);
+    assert!(!state.has_unfinished_meetings());
     provider_task.abort();
 }
 

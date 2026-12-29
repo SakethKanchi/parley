@@ -33,16 +33,16 @@ pub(crate) fn routes() -> Router<AppState> {
     Router::new()
         .route("/meetings/{id}", axum::routing::delete(delete_meeting))
         .route("/meetings/{id}/merge", post(merge))
+        .route("/meetings/{id}/retry", post(retry))
+        .route("/guilds/{guild}/live/{channel}/stop", post(stop))
         .route_layer(middleware::from_fn(require_admin))
         .route("/guilds", get(guilds))
         .route("/guilds/{guild}/meetings", get(recent))
         .route("/guilds/{guild}/live", get(live))
-        .route("/guilds/{guild}/live/{channel}/stop", post(stop))
         .route("/guilds/{guild}/stats", get(stats))
         .route("/guilds/{guild}/search", get(search))
         .route("/meetings/{id}", get(detail))
         .route("/meetings/{id}/export", get(export))
-        .route("/meetings/{id}/retry", post(retry))
         .route("/guilds/{guild}/meetings/{id}/ask", post(ask))
 }
 
@@ -464,19 +464,11 @@ async fn delete_meeting(State(state): State<AppState>, Path(id): Path<String>) -
     Ok(Json(json!({"ok":true})))
 }
 
-pub async fn remove_meeting(state: &AppState, id: i64) -> Result<()> {
-    state
-        .db(move |db| {
-            get_meeting(db, id)?;
-            db.delete_meeting(id)?;
-            Ok(())
-        })
-        .await?;
-    let _ = tokio::fs::remove_dir_all(audio_dir(&state.data_dir, id)).await;
-    Ok(())
+pub async fn remove_dashboard_meeting(state: &AppState, id: i64) -> Result<()> {
+    remove_meeting(state, id).await
 }
 
-pub async fn remove_dashboard_meeting(state: &AppState, id: i64) -> Result<()> {
+pub async fn remove_meeting(state: &AppState, id: i64) -> Result<()> {
     let shared = state.clone();
     state
         .db(move |db| {
@@ -625,6 +617,10 @@ async fn finish_dashboard_retry(
     .await;
     match result {
         Ok(result) if result.ok => return,
+        Ok(result) if result.reason.as_deref() == Some(pipeline::RETRY_FOUND_NO_SPEECH) => {
+            retry_failures(&state).insert(id, pipeline::RETRY_FOUND_NO_SPEECH);
+            return;
+        }
         Ok(result) => {
             // Provider error bodies may contain credentials. Log the failed stage, not the body.
             eprintln!(
@@ -755,8 +751,8 @@ fn check_api_merge(active: &HashMap<i64, usize>, id: i64) -> Result<()> {
     Ok(())
 }
 
-// Legacy API merges leave the status alone during regeneration. Dashboard writes still
-// need to know a regeneration is active, without changing the legacy API's own behavior.
+// Legacy API merges leave the status alone during regeneration. Deletes and dashboard writes
+// still need to know a regeneration is active.
 struct ApiMerge<'a>(&'a AppState, i64);
 
 impl ApiMerge<'_> {
@@ -820,6 +816,15 @@ pub async fn start_merge(state: AppState, id: i64, sources: Vec<Result<i64>>) ->
         .await
 }
 
+/// Whether a retry could still transcribe the meeting's saved audio.
+fn has_untranscribed_audio(state: &AppState, meeting: &Meeting) -> Result<bool> {
+    if meeting.is_active() {
+        return Err(store::Error::MeetingBusy.into());
+    }
+    Ok(meeting.transcription_complete != Some(1)
+        && pipeline::has_saved_audio(&state.data_dir, meeting.id).map_err(|_| Error::internal())?)
+}
+
 struct MergedTranscripts {
     sources: Vec<i64>,
     cfg: GuildConfig,
@@ -840,6 +845,7 @@ fn merge_transcripts(
         return Err(Error::bad("sourceIds required"));
     }
     let mut ids = Vec::with_capacity(sources.len());
+    let mut meetings = Vec::with_capacity(sources.len());
     for source in sources {
         let source = source?;
         let missing = || Error::missing(format!("meeting {} not found", source as f64));
@@ -848,6 +854,31 @@ fn merge_transcripts(
             return Err(Error::bad("meetings belong to different guilds"));
         }
         ids.push(source);
+        meetings.push(meeting);
+    }
+    if has_untranscribed_audio(state, &target)? {
+        return Err(Error::new(
+            StatusCode::CONFLICT,
+            "Retry transcription before merging into this meeting. Retrying afterward could erase the merged transcript.",
+        ));
+    }
+    for source in &meetings {
+        if has_untranscribed_audio(state, source)? {
+            let channel = source.channel_name.as_deref().unwrap_or("unknown channel");
+            let date: String = source
+                .started_at
+                .iter()
+                .flat_map(|at| at.chars())
+                .take(10)
+                .collect();
+            return Err(Error::new(
+                StatusCode::CONFLICT,
+                format!(
+                    "Retry transcription of meeting {} (#{channel}, {date}) before merging it. Merging now would delete saved audio that is not transcribed yet.",
+                    source.id
+                ),
+            ));
+        }
     }
     let cfg = config(db, &target)?;
     let env = state
@@ -856,24 +887,22 @@ fn merge_transcripts(
         .map_err(|_| Error::internal())?
         .summarizers
         .clone();
+    // Held until the transcripts have moved, so no merge can take a meeting that another one
+    // is still writing notes for.
+    let merging = active_api_merges(state);
+    for &source in &ids {
+        check_api_merge(&merging, source)?;
+    }
     let sources = if dashboard {
-        let merging = active_api_merges(state);
         check_api_merge(&merging, id)?;
-        for &source in &ids {
-            check_api_merge(&merging, source)?;
-        }
-        if target.transcription_complete != Some(1)
-            && pipeline::has_saved_audio(&state.data_dir, id).map_err(|_| Error::internal())?
-        {
-            return Err(Error::new(
-                StatusCode::CONFLICT,
-                "Retry transcription before merging into this meeting. Retrying afterward could erase the merged transcript.",
-            ));
-        }
-        db.merge_meetings_and_claim(&target, &ids)?
+        db.merge_meetings_and_claim(&target, &ids)
     } else {
-        db.merge_meetings(id, &ids)?
-    };
+        db.merge_meetings(id, &ids)
+    }
+    .map_err(|error| match error {
+        store::Error::NotFound(_) => missing(),
+        error => error.into(),
+    })?;
     Ok(MergedTranscripts {
         sources,
         cfg,

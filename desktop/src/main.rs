@@ -308,11 +308,15 @@ mod mac {
 }
 
 async fn is_busy(data: &AppData, cx: &AsyncApp) -> bool {
-    let Some(bot) = data.state.bot.clone() else {
-        return false;
-    };
+    let state = data.state.clone();
     cx.background_executor()
-        .spawn(async move { !bot.live_meetings().is_empty() })
+        .spawn(async move {
+            state.has_unfinished_meetings()
+                || state
+                    .bot
+                    .as_ref()
+                    .is_some_and(|bot| !bot.live_meetings().is_empty())
+        })
         .await
 }
 

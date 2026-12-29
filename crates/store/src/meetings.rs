@@ -235,8 +235,10 @@ impl Store {
         }
         let slots = placeholders(sources.len());
         self.with_connection(|db| transaction(db, |db| {
-            require_inactive_meeting(db, target_id)?;
-            for &id in &sources {
+            for &id in std::iter::once(&target_id).chain(&sources) {
+                if get_meeting(db, id)?.is_none() {
+                    return Err(Error::NotFound("meeting not found"));
+                }
                 require_inactive_meeting(db, id)?;
             }
             if let Some(target) = claim

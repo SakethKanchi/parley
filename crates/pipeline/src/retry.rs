@@ -21,6 +21,10 @@ use crate::{
 
 pub const RETRYABLE_STATUSES: &[&str] = &["transcription_failed", "summary_failed"];
 
+/// The reason for a retry that would have replaced a saved transcript with nothing.
+pub const RETRY_FOUND_NO_SPEECH: &str =
+    "The retry found no speech in the saved audio. Parley kept the existing transcript and audio.";
+
 const MISSING_MEETING: &str = "Meeting not found.";
 const MEETING_BUSY: &str = "This meeting is still being recorded or processed.";
 const NOT_RETRYABLE: &str = "This meeting cannot be retried in its current state.";

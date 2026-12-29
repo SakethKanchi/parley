@@ -647,3 +647,70 @@ async fn partial_retry_keeps_pcm_until_a_complete_retry() {
     assert!(!audio.exists());
     assert!(!retry_plan(&store, id, dir.path()).unwrap().ok);
 }
+
+#[tokio::test]
+async fn retry_without_speech_keeps_the_transcript_notes_audio_and_retry() {
+    let server = TestServer::transcriptions(json!({"text": " "})).await;
+    let env = Env::default();
+    let stt_env = SttEnv {
+        openai_base_url: Some(&server.base_url),
+        openai_api_key: Some(super::SYNTHETIC_AUTH),
+        ..SttEnv::default()
+    };
+    for (status, complete, preclaimed) in [
+        ("done", Some(false), false),
+        ("done", Some(false), true),
+        ("transcription_failed", Some(false), false),
+        ("summary_failed", None, true),
+    ] {
+        let dir = TestDir::new();
+        let (store, id) = seed();
+        save_transcript(&store, id, complete, "keep this speech");
+        store.set_meeting_status(id, status, None).unwrap();
+        store
+            .save_summary(id, &json!({"tldr":"old"}), &json!([]), None, None, None)
+            .unwrap();
+        set_guild_config(
+            &store,
+            "g",
+            json!({"summarizerProvider": "fake", "sttProvider": "openai"})
+                .as_object()
+                .unwrap(),
+        )
+        .unwrap();
+        let audio = save_pcm(&dir, id);
+        let opts = RetryOptions {
+            data_dir: dir.path(),
+            env: &env,
+            stt_env: &stt_env,
+            deliver: None,
+        };
+        let result = if preclaimed {
+            let plan = retry_plan(&store, id, dir.path()).unwrap();
+            assert!(
+                store
+                    .claim_meeting_retry(plan.meeting.as_ref().unwrap())
+                    .unwrap()
+            );
+            crate::retry_claimed_meeting(&store, plan, opts).await
+        } else {
+            retry_meeting(&store, id, opts).await
+        }
+        .unwrap();
+        assert_eq!(
+            json!(result),
+            json!({
+                "ok": false, "action": "retranscribe", "status": status,
+                "reason": "The retry found no speech in the saved audio. Parley kept the existing transcript and audio.",
+            })
+        );
+        let lines = store.list_utterances(id).unwrap();
+        assert_eq!(lines.len(), 1);
+        assert_eq!(lines[0].content.text.as_deref(), Some("keep this speech"));
+        assert_eq!(store.get_summary(id).unwrap().unwrap().notes["tldr"], "old");
+        assert!(audio.join("1_0.pcm").is_file());
+        let plan = retry_plan(&store, id, dir.path()).unwrap();
+        assert!(plan.ok);
+        assert_eq!(plan.action, RetryAction::Retranscribe);
+    }
+}

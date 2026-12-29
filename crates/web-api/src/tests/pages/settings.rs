@@ -1226,7 +1226,7 @@ impl BotControl for FailingBot {
         Vec::new()
     }
 
-    async fn stop_meeting(&self, _: &str, _: &str) -> Result<Value, String> {
+    async fn stop_meeting(&self, _: &str, _: &str, _: Option<i64>) -> Result<Value, String> {
         unreachable!()
     }
 

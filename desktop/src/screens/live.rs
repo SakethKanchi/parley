@@ -181,9 +181,9 @@ impl Live {
         };
         let channel = session.channel_id.clone();
         let state = self.data.state.clone();
-        let task = self
-            .data
-            .spawn(async move { web_api::ops::stop_recording(&state, &guild, &channel).await });
+        let task = self.data.spawn(async move {
+            web_api::ops::stop_recording(&state, &guild, &channel, Some(id)).await
+        });
         self.stop_error = None;
         self.stopping = Some(id);
         let window = window.window_handle();

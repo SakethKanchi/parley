@@ -21,14 +21,14 @@ use store::{
     config::{GuildConfig, get_guild_config},
 };
 use stt_client::{SttConfig, get_stt};
-use tokio::sync::{Mutex as AsyncMutex, RwLock};
+use tokio::sync::{Mutex as AsyncMutex, Notify, RwLock};
 use voice_capture::{CaptureEvent, JoinError, Recorder, Session, Track};
 
 use crate::{
     commands::{self, replies},
     controller::{BotConfig, Lifecycle, ReadConfig},
     decisions::{auto_join_allowed, counts_as_person, should_auto_join, should_auto_leave},
-    meetings::{Attendees, MeetingManager, MeetingSession, Room, Stopped},
+    meetings::{Attendees, Flush, MeetingManager, MeetingSession, Room, Stopped},
 };
 
 pub(crate) struct GatewayConfig {
@@ -48,6 +48,7 @@ pub(crate) struct Bot {
     gateway: GatewayConfig,
     myself: Weak<Self>,
     joining: Mutex<HashMap<GuildId, ChannelId>>,
+    join_finished: Notify,
     accepting_joins: RwLock<bool>,
     deployed: AsyncMutex<bool>,
 }
@@ -56,16 +57,25 @@ pub(crate) struct Bot {
 pub(crate) enum JoinOutcome {
     StartedOrDuplicate,
     OtherChannel,
+    /// Auto-join's conditions stopped holding while it connected.
+    NoLongerWanted,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum By {
+    Person,
+    Automatic,
 }
 
 struct Joining<'a> {
-    map: &'a Mutex<HashMap<GuildId, ChannelId>>,
+    bot: &'a Bot,
     guild: GuildId,
 }
 
 impl Drop for Joining<'_> {
     fn drop(&mut self) {
-        self.map.lock().unwrap().remove(&self.guild);
+        self.bot.joining.lock().unwrap().remove(&self.guild);
+        self.bot.join_finished.notify_waiters();
     }
 }
 
@@ -133,6 +143,7 @@ impl Bot {
             recorder: Recorder::new(voice, audio_root, people),
             myself: myself.clone(),
             joining: Mutex::default(),
+            join_finished: Notify::new(),
             accepting_joins: RwLock::new(true),
             deployed: AsyncMutex::new(false),
         })
@@ -218,21 +229,55 @@ impl Bot {
             });
         }
         joining.insert(guild, channel);
-        Ok(Joining {
-            map: &self.joining,
-            guild,
-        })
+        Ok(Joining { bot: self, guild })
+    }
+
+    fn people(&self, (guild, channel): Room) -> Option<usize> {
+        let guild = self.cache().guild(guild)?;
+        Some(
+            guild
+                .voice_states
+                .keys()
+                .filter(|&&user| {
+                    person(&guild, channel, user, &self.gateway.speaker_bots).is_some()
+                })
+                .count(),
+        )
+    }
+
+    fn wants_auto_join(&self, room: Room) -> Result<bool> {
+        let cfg = get_guild_config(&self.store, &room.0.to_string())?;
+        let auto_join = auto_join_allowed(&cfg, &room.1.to_string());
+        Ok(self
+            .people(room)
+            .is_some_and(|count| should_auto_join(count, auto_join, false)))
     }
 
     pub(crate) async fn join(&self, room: Room) -> Result<JoinOutcome> {
-        let accepting = self.accepting_joins.read().await;
-        if !*accepting {
-            return Ok(JoinOutcome::StartedOrDuplicate);
-        }
+        self.join_by(room, By::Person).await
+    }
+
+    async fn join_by(&self, room: Room, by: By) -> Result<JoinOutcome> {
         let (guild, channel) = room;
-        let _joining = match self.reserve_join(room) {
-            Ok(joining) => joining,
-            Err(outcome) => return Ok(outcome),
+        let (_accepting, _joining) = loop {
+            let finished = self.join_finished.notified();
+            let accepting = self.accepting_joins.read().await;
+            if !*accepting {
+                return Ok(JoinOutcome::StartedOrDuplicate);
+            }
+            match self.reserve_join(room) {
+                Ok(joining) => break (accepting, joining),
+                // The pending join may be an auto-join that gives up, so a person waits for it.
+                Err(JoinOutcome::StartedOrDuplicate)
+                    if by == By::Person && !self.manager.is_active(room) =>
+                {
+                    drop(accepting);
+                    if self.joining.lock().unwrap().contains_key(&guild) {
+                        finished.await;
+                    }
+                }
+                Err(outcome) => return Ok(outcome),
+            }
         };
         let permissions = {
             let bot = self.cache().current_user().id;
@@ -266,33 +311,60 @@ impl Bot {
             Err(JoinError::AlreadyConnected) => return Ok(JoinOutcome::OtherChannel),
             Err(error) => return Err(anyhow!(replies::voice_connection_error(&error))),
         };
-        let snapshot = self.cache().guild(guild).and_then(|guild| {
-            let name = guild.channels.get(&channel)?.name.clone();
-            Some((name, self.attendees(&guild, channel)))
+        let result = self.begin(room, by, |id| {
+            let connected = session.as_mut().expect("connected session");
+            connected.start(id)?;
+            let capture = session.take().expect("connected session");
+            Ok(self.capture(room, id, capture))
         });
-        let result =
-            snapshot
-                .context("Voice channel is unavailable.")
-                .and_then(|(name, attendees)| {
-                    let count = attendees.len();
-                    let id = self.manager.start(room, name.clone(), attendees, |id| {
-                        let connected = session.as_mut().expect("connected session");
-                        connected.start(id)?;
-                        let capture = session.take().expect("connected session");
-                        Ok(self.capture(room, id, capture))
-                    })?;
-                    tracing::info!("[meeting] Started #{id} in {name} with {count} attendee(s)");
-                    Ok(id)
-                });
         if let Some(unused) = session {
             unused.finalize().await;
         }
-        result?;
+        if result?.is_none() {
+            tracing::info!(%guild, %channel, "[join] auto-join no longer wanted");
+            return Ok(JoinOutcome::NoLongerWanted);
+        }
         self.update_nickname(guild);
         Ok(JoinOutcome::StartedOrDuplicate)
     }
 
-    fn capture(&self, room: Room, id: i64, mut capture: Session) -> crate::meetings::Flush {
+    /// Create the meeting for a connected recorder, or `None` if auto-join no longer applies.
+    fn begin(
+        &self,
+        room: Room,
+        by: By,
+        start_capture: impl FnOnce(i64) -> Result<Flush>,
+    ) -> Result<Option<i64>> {
+        let (guild, channel) = room;
+        let (name, attendees) = self
+            .cache()
+            .guild(guild)
+            .and_then(|guild| {
+                let name = guild.channels.get(&channel)?.name.clone();
+                Some((name, self.attendees(&guild, channel)))
+            })
+            .context("Voice channel is unavailable.")?;
+        let count = attendees.len();
+        let id = match by {
+            By::Person => Some(
+                self.manager
+                    .start(room, name.clone(), attendees, start_capture)?,
+            ),
+            By::Automatic => self.manager.auto_start(
+                room,
+                name.clone(),
+                attendees,
+                || self.wants_auto_join(room),
+                start_capture,
+            )?,
+        };
+        if let Some(id) = id {
+            tracing::info!("[meeting] Started #{id} in {name} with {count} attendee(s)");
+        }
+        Ok(id)
+    }
+
+    fn capture(&self, room: Room, id: i64, mut capture: Session) -> Flush {
         let mut events = capture.events();
         let bot = self.myself.clone();
         let store = Arc::clone(&self.store);
@@ -320,7 +392,7 @@ impl Bot {
                         tracing::warn!(meeting_id = id, %reason, "voice lost, finalizing meeting");
                         if let Some(bot) = bot.upgrade() {
                             tokio::spawn(async move {
-                                if let Err(error) = bot.stop(room, Some(id)).await {
+                                if let Err(error) = bot.auto_stop(room, id).await {
                                     tracing::error!(meeting_id = id, %error, "failed to finalize lost connection");
                                 }
                             });
@@ -360,21 +432,36 @@ impl Bot {
         }
     }
 
+    /// Stop for a person: auto-join stays off in the room until the meeting is over.
     pub(crate) async fn stop(
         &self,
         room: Room,
         only_meeting: Option<i64>,
     ) -> Result<Option<Stopped>> {
         let _accepting = self.accepting_joins.read().await;
-        self.stop_recording(room, only_meeting).await
+        self.stop_recording(room, only_meeting, By::Person).await
+    }
+
+    async fn auto_stop(&self, room: Room, meeting_id: i64) -> Result<Option<Stopped>> {
+        let _accepting = self.accepting_joins.read().await;
+        self.stop_recording(room, Some(meeting_id), By::Automatic)
+            .await
     }
 
     async fn stop_recording(
         &self,
         room: Room,
         only_meeting: Option<i64>,
+        by: By,
     ) -> Result<Option<Stopped>> {
-        let stopped = self.manager.stop(room, only_meeting).await?;
+        let stopped = match by {
+            By::Person => {
+                self.manager
+                    .stop_and_hold(room, only_meeting, || self.people(room))
+                    .await?
+            }
+            By::Automatic => self.manager.stop(room, only_meeting).await?,
+        };
         if stopped.is_some() {
             tracing::info!(
                 "[meeting] Stopping meeting in guild:{} channel:{}",
@@ -393,7 +480,7 @@ impl Bot {
         join_all(active.into_iter().map(|meeting| async move {
             let room = (meeting.guild_id, meeting.channel_id);
             if finalize {
-                if let Err(error) = self.stop_recording(room, Some(meeting.meeting_id)).await {
+                if let Err(error) = self.stop_recording(room, Some(meeting.meeting_id), By::Automatic).await {
                     tracing::error!(meeting_id = meeting.meeting_id, %error, "failed to stop recording");
                 }
             } else {
@@ -454,7 +541,7 @@ impl Bot {
         let old_channel = old.and_then(|state| state.channel_id);
         for channel in voice_channels_to_check(old_channel, new.channel_id) {
             let room = (guild, channel);
-            let count = {
+            {
                 let Some(guild) = self.cache().guild(guild) else {
                     return Ok(());
                 };
@@ -465,24 +552,22 @@ impl Bot {
                 {
                     continue;
                 }
-                guild
-                    .voice_states
-                    .keys()
-                    .filter(|&&user| {
-                        person(&guild, channel, user, &self.gateway.speaker_bots).is_some()
-                    })
-                    .count()
+            }
+            let Some(state) = self.manager.observe(room, || self.people(room)) else {
+                return Ok(());
             };
+            let (count, connected, held) = (state.people, state.meeting_id.is_some(), state.held);
             let cfg = get_guild_config(&self.store, &guild.to_string())?;
-            let connected = self.manager.is_active(room);
             let auto_join = auto_join_allowed(&cfg, &channel.to_string());
             if self.gateway.debug_voice {
-                tracing::info!(%guild, %channel, user = %new.user_id, ?old_channel, new_channel = ?new.channel_id, count, connected, auto_join, "[vSU]");
+                tracing::info!(%guild, %channel, user = %new.user_id, ?old_channel, new_channel = ?new.channel_id, count, connected, held, auto_join, "[vSU]");
             }
-            if should_auto_join(count, auto_join, connected) {
-                self.join(room).await?;
-            } else if should_auto_leave(count, connected) {
-                self.stop(room, None).await?;
+            if !held && should_auto_join(count, auto_join, connected) {
+                self.join_by(room, By::Automatic).await?;
+            } else if let Some(id) = state.meeting_id
+                && should_auto_leave(count, connected)
+            {
+                self.auto_stop(room, id).await?;
             }
         }
         Ok(())

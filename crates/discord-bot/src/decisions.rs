@@ -16,7 +16,11 @@ pub(crate) fn should_auto_join(human_count: usize, auto_join: bool, connected: b
 }
 
 pub(crate) fn should_auto_leave(human_count: usize, connected: bool) -> bool {
-    connected && human_count <= 1
+    connected && meeting_over(human_count)
+}
+
+pub(crate) fn meeting_over(human_count: usize) -> bool {
+    human_count <= 1
 }
 
 pub(crate) fn parse_speaker_bot_ids(value: Option<&str>) -> HashSet<String> {

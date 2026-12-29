@@ -238,6 +238,45 @@ async fn stop_errors_are_inline_with_and_without_htmx() {
     );
 }
 
+#[tokio::test]
+async fn a_stale_stop_confirmation_leaves_the_next_recording_running() {
+    let mut state = dashboard().await;
+    let bot = Arc::new(FakeBot {
+        sessions: Mutex::new(vec![live_session(1, "g1", "c1", "standup", "recording")]),
+        ..Default::default()
+    });
+    state.bot = Some(bot.clone());
+    let client = Client::changed_admin(&state);
+    for path in ["/live", "/"] {
+        let page = client.get(path).await.text;
+        assert!(page.contains(r#"<input type="hidden" name="meeting" value="1">"#));
+    }
+    bot.sessions.lock().unwrap()[0].meeting_id = 2;
+
+    let message = "That recording has already ended. Nothing was stopped.";
+    let form = "guild=g1&channel=c1&meeting=1&next=/live";
+    let inline = client
+        .raw(
+            "POST",
+            "/live/stop",
+            Some(form),
+            &[FORM, ("hx-request", "true")],
+        )
+        .await;
+    assert!(inline.text.contains(r#"role="alert""#) && inline.text.contains(message));
+    assert_eq!(inline.headers["hx-retarget"], "#live-stop-feedback");
+    let page = client.form("/live/stop", form).await;
+    assert_eq!(page.status, 404);
+    assert!(page.text.contains(message));
+    assert_eq!(bot.live_meetings()[0].meeting_id, 2);
+
+    let current = client
+        .form("/live/stop", "guild=g1&channel=c1&meeting=2&next=/live")
+        .await;
+    assert_eq!(current.status, 303);
+    assert!(bot.live_meetings().is_empty());
+}
+
 async fn subscribe(client: &Client, from: &str) -> Body {
     subscribe_to(client, from, "/live/stream").await
 }

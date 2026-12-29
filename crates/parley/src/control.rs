@@ -110,9 +110,14 @@ impl BotControl for Bot {
         self.controller.deploy_commands(guild_id).await
     }
 
-    async fn stop_meeting(&self, guild_id: &str, channel_id: &str) -> Result<Value, String> {
+    async fn stop_meeting(
+        &self,
+        guild_id: &str,
+        channel_id: &str,
+        meeting_id: Option<i64>,
+    ) -> Result<Value, String> {
         self.controller
-            .stop_meeting(guild_id, channel_id)
+            .stop_meeting(guild_id, channel_id, meeting_id)
             .await
             .map_err(|error| error.to_string())
     }

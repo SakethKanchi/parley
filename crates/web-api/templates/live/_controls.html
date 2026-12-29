@@ -12,6 +12,7 @@
       hx-confirm="Stop this recording? Parley will leave the channel and post the notes.">
   <input type="hidden" name="guild" value="{{ meeting.guild_id }}">
   <input type="hidden" name="channel" value="{{ meeting.channel_id }}">
+  <input type="hidden" name="meeting" value="{{ meeting.meeting_id }}">
   <input type="hidden" name="next" value="{{ next }}">
   <button class="btn btn-danger" type="submit" aria-label="Stop recording in #{{ meeting.channel_name }}">
     <span class="group-[.htmx-request]:hidden">Stop recording</span>

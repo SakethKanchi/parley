@@ -1,5 +1,5 @@
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     sync::{Arc, Mutex},
 };
 
@@ -11,6 +11,8 @@ use serenity::all::{ChannelId, GuildId, UserId};
 use store::Store;
 use tokio::task::JoinHandle;
 use voice_capture::Track;
+
+use crate::decisions::meeting_over;
 
 pub(crate) type Room = (GuildId, ChannelId);
 pub(crate) type Attendees = Vec<(UserId, String)>;
@@ -65,6 +67,28 @@ struct Recording {
 struct Sessions {
     active: BTreeMap<Room, Recording>,
     processing: BTreeMap<i64, MeetingSession>,
+    /// Rooms where a person stopped the recording and the meeting has not emptied since.
+    held: BTreeSet<Room>,
+}
+
+impl Sessions {
+    fn take(&mut self, room: Room, only_meeting: Option<i64>) -> Option<Recording> {
+        if let Some(id) = only_meeting
+            && self
+                .active
+                .get(&room)
+                .is_none_or(|rec| rec.session.meeting_id != id)
+        {
+            return None;
+        }
+        self.active.remove(&room)
+    }
+}
+
+pub(crate) struct RoomState {
+    pub(crate) people: usize,
+    pub(crate) meeting_id: Option<i64>,
+    pub(crate) held: bool,
 }
 
 pub(crate) struct MeetingManager {
@@ -95,6 +119,7 @@ impl MeetingManager {
         }
     }
 
+    /// Start for a person, which ends any hold on the room.
     pub(crate) fn start(
         &self,
         room: Room,
@@ -103,6 +128,37 @@ impl MeetingManager {
         start_capture: impl FnOnce(i64) -> Result<Flush>,
     ) -> Result<i64> {
         let mut sessions = self.sessions.lock().unwrap();
+        let id = self.record(&mut sessions, room, name, attendees, start_capture)?;
+        sessions.held.remove(&room);
+        Ok(id)
+    }
+
+    /// Start only if the room is not held and `wanted` still agrees. Both are checked under
+    /// the lock that makes the room active, so a later departure always finds it active.
+    pub(crate) fn auto_start(
+        &self,
+        room: Room,
+        name: String,
+        attendees: Attendees,
+        wanted: impl FnOnce() -> Result<bool>,
+        start_capture: impl FnOnce(i64) -> Result<Flush>,
+    ) -> Result<Option<i64>> {
+        let mut sessions = self.sessions.lock().unwrap();
+        if sessions.held.contains(&room) || !wanted()? {
+            return Ok(None);
+        }
+        self.record(&mut sessions, room, name, attendees, start_capture)
+            .map(Some)
+    }
+
+    fn record(
+        &self,
+        sessions: &mut Sessions,
+        room: Room,
+        name: String,
+        attendees: Attendees,
+        start_capture: impl FnOnce(i64) -> Result<Flush>,
+    ) -> Result<i64> {
         if let Some(recording) = sessions.active.get(&room) {
             return Ok(recording.session.meeting_id);
         }
@@ -163,6 +219,25 @@ impl MeetingManager {
         self.sessions.lock().unwrap().active.contains_key(&room)
     }
 
+    /// Read a room, ending its hold once the meeting is over. `people` runs under the lock so
+    /// a stale count cannot end a newer hold.
+    pub(crate) fn observe(
+        &self,
+        room: Room,
+        people: impl FnOnce() -> Option<usize>,
+    ) -> Option<RoomState> {
+        let mut sessions = self.sessions.lock().unwrap();
+        let people = people()?;
+        if meeting_over(people) {
+            sessions.held.remove(&room);
+        }
+        Some(RoomState {
+            people,
+            meeting_id: sessions.active.get(&room).map(|rec| rec.session.meeting_id),
+            held: sessions.held.contains(&room),
+        })
+    }
+
     pub(crate) fn list_active(&self) -> Vec<MeetingSession> {
         let mut active: Vec<_> = self
             .sessions
@@ -197,21 +272,9 @@ impl MeetingManager {
             .collect()
     }
 
-    fn take_recording(&self, room: Room, only_meeting: Option<i64>) -> Option<Recording> {
-        let mut sessions = self.sessions.lock().unwrap();
-        if let Some(id) = only_meeting
-            && sessions
-                .active
-                .get(&room)
-                .is_none_or(|rec| rec.session.meeting_id != id)
-        {
-            return None;
-        }
-        sessions.active.remove(&room)
-    }
-
     pub(crate) async fn flush_for_shutdown(&self, room: Room) {
-        if let Some(recording) = self.take_recording(room, None) {
+        let recording = self.sessions.lock().unwrap().take(room, None);
+        if let Some(recording) = recording {
             // Boot reconciliation makes the recording retryable and keeps its audio.
             (recording.flush)().await;
         }
@@ -222,7 +285,35 @@ impl MeetingManager {
         room: Room,
         only_meeting: Option<i64>,
     ) -> Result<Option<Stopped>> {
-        let Some(Recording { mut session, flush }) = self.take_recording(room, only_meeting) else {
+        let recording = self.sessions.lock().unwrap().take(room, only_meeting);
+        self.finish(recording).await
+    }
+
+    /// Stop for a person and hold off auto-join until the meeting is over. The hold starts under
+    /// the lock that makes the room inactive, before the disconnect emits any voice event.
+    pub(crate) async fn stop_and_hold(
+        &self,
+        room: Room,
+        only_meeting: Option<i64>,
+        people: impl FnOnce() -> Option<usize>,
+    ) -> Result<Option<Stopped>> {
+        let recording = {
+            let mut sessions = self.sessions.lock().unwrap();
+            let recording = sessions.take(room, only_meeting);
+            // Without an id the person means the room, even if a lost connection just ended the
+            // recording and auto-join is reconnecting.
+            if (recording.is_some() || only_meeting.is_none())
+                && !people().is_some_and(meeting_over)
+            {
+                sessions.held.insert(room);
+            }
+            recording
+        };
+        self.finish(recording).await
+    }
+
+    async fn finish(&self, recording: Option<Recording>) -> Result<Option<Stopped>> {
+        let Some(Recording { mut session, flush }) = recording else {
             return Ok(None);
         };
         let meeting_id = session.meeting_id;

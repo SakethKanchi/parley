@@ -310,11 +310,10 @@ async fn execute(bot: &Bot, interaction: &CommandInteraction, reply: &mut Reply<
         }
         "setup" => {
             let mut input = setup_input(interaction);
-            if input.get("currentSttProvider").is_none()
-                && input.get("sttModel").is_some()
-                && let Some(provider) = get_guild_config(store, &guild_id)?.stt_provider
-            {
-                input["currentSttProvider"] = provider.into();
+            if input.get("sttProvider").is_some() || input.get("sttModel").is_some() {
+                let saved = get_guild_config(store, &guild_id)?;
+                input["currentSttProvider"] = saved.stt_provider.into();
+                input["currentSttModel"] = saved.stt_model.into();
             }
             let text = match bot.validate_setup(&input) {
                 Ok(patch) => replies::setup_updated(&set_guild_config(store, &guild_id, &patch)?)?,

@@ -85,10 +85,7 @@ fn check_provider(value: &Value, env: &Env, fallback: bool) -> Result<&'static s
 }
 
 fn check_stt_model(model: &Value, provider: &str) -> Result<(), String> {
-    let models = STT_PROVIDERS
-        .iter()
-        .find(|p| p.provider == provider)
-        .map_or(&[][..], |p| p.models);
+    let models = stt_models(provider);
     if provider != "sidecar" && !model.as_str().is_some_and(|m| models.contains(&m)) {
         return Err(format!(
             "Invalid {provider} model. Use one of: {}.",
@@ -98,6 +95,28 @@ fn check_stt_model(model: &Value, provider: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// The model transcription would use, or an error if that Whisper model is not on disk.
+fn installed_whisper_model<'a>(
+    configured: Option<&'a str>,
+    stt_env: &SttEnv<'_>,
+) -> Result<Option<&'a str>, String> {
+    match whisper_model_status(configured, stt_env.whisper_models_dir) {
+        Some((model, false)) => Err(format!(
+            "Cannot use whisper STT: download the Whisper model \"{model}\" first."
+        )),
+        status => Ok(status.map(|(model, _)| model)),
+    }
+}
+
+fn stt_models(provider: &str) -> &'static [&'static str] {
+    STT_PROVIDERS
+        .iter()
+        .find(|p| p.provider == provider)
+        .map_or(&[], |p| p.models)
+}
+
+/// `currentSttProvider` and `currentSttModel` in `input` are the saved values, which the caller
+/// adds so that the resulting provider and model can be checked together.
 pub fn validate_setup(
     input: &Value,
     env: &Env,
@@ -173,27 +192,37 @@ pub fn validate_setup(
             });
         }
         patch.insert("sttProvider".into(), provider.clone());
-        if let Some(model) = stt_model.filter(|_| provider_name != "sidecar") {
-            check_stt_model(model, provider_name)?;
-            patch.insert("sttModel".into(), model.clone());
-        }
-        if provider_name == "whisper"
-            && let Some((model, installed)) = whisper_model_status(
-                stt_model.and_then(Value::as_str),
-                stt_env.whisper_models_dir,
-            )
-        {
-            // A model left over from another provider must not stay selected.
-            if !installed {
-                return Err(format!(
-                    "Cannot use whisper STT: download the Whisper model \"{model}\" first."
-                ));
+        let mut chosen = None;
+        // The sidecar takes its model from `whisperModel`, so its `sttModel` stays as saved.
+        if provider_name != "sidecar" {
+            if let Some(model) = stt_model {
+                check_stt_model(model, provider_name)?;
+                patch.insert("sttModel".into(), model.clone());
+                chosen = model.as_str();
+            } else if let Some(saved) = input["currentSttModel"].as_str() {
+                // An unchanged provider keeps custom ids of OpenAI-compatible endpoints.
+                if input["currentSttProvider"] == provider_name
+                    || stt_models(provider_name).contains(&saved)
+                {
+                    chosen = Some(saved);
+                } else if let Some(default) = stt_models(provider_name).first() {
+                    patch.insert("sttModel".into(), (*default).into());
+                }
             }
-            patch.insert("sttModel".into(), model.into());
+        }
+        if provider_name == "whisper" {
+            // A model left over from another provider was dropped above.
+            let chosen = chosen.filter(|model| stt_models(provider_name).contains(model));
+            if let Some(model) = installed_whisper_model(chosen, stt_env)? {
+                patch.insert("sttModel".into(), model.into());
+            }
         }
     } else if let Some(model) = stt_model {
         let provider = input["currentSttProvider"].as_str().unwrap_or("sidecar");
         check_stt_model(model, provider)?;
+        if provider == "whisper" {
+            installed_whisper_model(model.as_str(), stt_env)?;
+        }
         patch.insert("sttModel".into(), model.clone());
     }
 

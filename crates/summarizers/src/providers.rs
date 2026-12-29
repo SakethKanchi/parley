@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 use crate::{
     Env, Error, Meta, Notes, Result, Summarizer,
     errors::{http_message, with_retry},
-    notes::{build_summary_prompt, parse_gemini_notes},
+    notes::{build_summary_prompt, parse_gemini_notes, trim_js},
 };
 
 static CLIENT: LazyLock<Result<Client>> = LazyLock::new(|| {
@@ -94,6 +94,46 @@ pub(crate) async fn request_json(
     response.json().await.map_err(safe_error)
 }
 
+// An error lets the fallback run and leaves the meeting retryable instead of saving blank notes.
+fn empty_reply(provider: &str) -> Error {
+    Error::new(format!("{provider} returned an empty reply."))
+}
+
+fn non_blank(provider: &str, reply: String) -> Result<String> {
+    if trim_js(&reply).is_empty() {
+        return Err(empty_reply(provider));
+    }
+    Ok(reply)
+}
+
+fn has_text(value: &Value) -> bool {
+    match value {
+        Value::String(text) => !trim_js(text).is_empty(),
+        Value::Array(items) => items.iter().any(has_text),
+        Value::Object(fields) => fields.values().any(has_text),
+        _ => false,
+    }
+}
+
+fn reply_notes(provider: &str, reply: &str) -> Result<Notes> {
+    let notes = parse_gemini_notes(reply);
+    if trim_js(&notes.tldr).is_empty()
+        && notes.title.is_empty()
+        && ![
+            &notes.topics,
+            &notes.decisions,
+            &notes.open_questions,
+            &notes.action_items,
+        ]
+        .into_iter()
+        .flatten()
+        .any(has_text)
+    {
+        return Err(empty_reply(provider));
+    }
+    Ok(notes)
+}
+
 #[derive(Clone, Copy, Debug)]
 enum ChatProvider {
     Ollama,
@@ -173,12 +213,15 @@ impl Chat {
         } else {
             &response["choices"][0]["message"]["content"]
         };
-        Ok(self.env.redact(content.as_str().unwrap_or_default()))
+        non_blank(
+            provider,
+            self.env.redact(content.as_str().unwrap_or_default()),
+        )
     }
 }
 
 macro_rules! chat_adapter {
-    ($name:ident) => {
+    ($name:ident, $label:literal) => {
         #[derive(Debug)]
         pub struct $name(Chat);
 
@@ -189,7 +232,7 @@ macro_rules! chat_adapter {
                     .0
                     .send(&build_summary_prompt(transcript, meta, false))
                     .await?;
-                Ok(parse_gemini_notes(&response))
+                reply_notes($label, &response)
             }
 
             async fn ask(&self, prompt: &str) -> Result<String> {
@@ -199,10 +242,10 @@ macro_rules! chat_adapter {
     };
 }
 
-chat_adapter!(Ollama);
-chat_adapter!(OpenAi);
-chat_adapter!(OpenCode);
-chat_adapter!(OpenRouter);
+chat_adapter!(Ollama, "Ollama");
+chat_adapter!(OpenAi, "OpenAI");
+chat_adapter!(OpenCode, "OpenCode");
+chat_adapter!(OpenRouter, "OpenRouter");
 
 impl Ollama {
     pub fn new(model: Option<&str>, env: &Env) -> Self {
@@ -284,7 +327,7 @@ impl Gemini {
             request_json(request, &self.env, Some("Gemini"), None).await
         })
         .await?;
-        gemini_text(&response, &self.env)
+        non_blank("Gemini", gemini_text(&response, &self.env)?)
     }
 }
 
@@ -294,7 +337,7 @@ impl Summarizer for Gemini {
         let text = self
             .send(&build_summary_prompt(transcript, meta, true), true)
             .await?;
-        Ok(parse_gemini_notes(&text))
+        reply_notes("Gemini", &text)
     }
 
     async fn ask(&self, prompt: &str) -> Result<String> {

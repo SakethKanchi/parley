@@ -1,4 +1,7 @@
-use store::secrets::{Settings, set_connection, set_provider_key};
+use store::secrets::{
+    COMMAND_WEBHOOK_SECRET, Settings, set_command_webhook_secret, set_connection, set_ollama_url,
+    set_provider_key,
+};
 
 use super::*;
 
@@ -151,7 +154,7 @@ fn dotenv_matches_node_for_dashboard_writes_and_handwritten_files() {
         serde_json::from_value(fixture["expected"].take()).unwrap();
     for (key, marker, value) in [
         ("OPENAI_API_KEY", "<openai>", &openai),
-        ("OPENCODE_API_KEY", "<opencode>", &opencode),
+        ("OPENCODE_API_KEY", "<opencode>", &opencode_key),
         ("DISCORD_TOKEN", "<discord>", &discord),
     ] {
         let saved = expected.get_mut("saved.env").unwrap().get_mut(key).unwrap();
@@ -165,5 +168,77 @@ fn dotenv_matches_node_for_dashboard_writes_and_handwritten_files() {
     for file in ["saved.env", "handwritten.env"] {
         let actual = parse(&fs::read(dir.join(file)).unwrap());
         assert!(actual == expected[file], "{file} differs from npm dotenv");
+    }
+}
+
+#[test]
+fn saved_secrets_read_back_unchanged_after_a_restart() {
+    let path = crate::tests::fixture_dir("round-trip").join(".env");
+    fs::write(&path, "WEB_UI=1\n").unwrap();
+    let mut settings = Settings::default();
+    for value in [
+        "abcdefgh#ijklmnop",
+        "abcdefgh # ijklmnop",
+        "\"abcdefgh-ijklmnop\"",
+        "'abcdefgh-ijklmnop'",
+        "`abcdefgh-ijklmnop`",
+        "\"abcdefgh-ijklmnop",
+        "abcd'efgh\"ijkl`mnop",
+        "abcdefgh'#ijklmnop",
+        r"abcdefgh\ijkl\\mnop\",
+        r"abcdefgh\nijkl\rmnop",
+        r"abcdefgh#\nijklmnop",
+        "abcdefgh$HOME${X}$$ijkl",
+        "abcdefgh$'ijklmnop",
+    ] {
+        set_command_webhook_secret(&mut settings, &path, value).unwrap();
+        let vars = read(&path);
+        assert_eq!(vars[COMMAND_WEBHOOK_SECRET], value);
+        assert_eq!(vars["WEB_UI"], "1", "{value}");
+    }
+    // `set_ollama_url` is the one writer that does not trim its value.
+    let url = " http://127.0.0.1:11434/a b ";
+    set_ollama_url(&path, url).unwrap();
+    assert_eq!(read(&path)["OLLAMA_URL"], url);
+}
+
+#[test]
+fn saved_values_stay_bare_unless_a_reader_needs_quotes() {
+    let path = crate::tests::fixture_dir("quoting").join(".env");
+    let mut settings = Settings::default();
+    for (value, written) in [
+        ("abcdefgh-ijklmnop", "abcdefgh-ijklmnop"),
+        ("abcdefgh ij'kl\"mn", "abcdefgh ij'kl\"mn"),
+        ("abcdefgh#ijklmnop", "'abcdefgh#ijklmnop'"),
+        ("abcdefgh$ijklmnop", "'abcdefgh$ijklmnop'"),
+        ("abcdefgh'#ijklmnop", "\"abcdefgh'#ijklmnop\""),
+    ] {
+        set_command_webhook_secret(&mut settings, &path, value).unwrap();
+        assert_eq!(
+            fs::read_to_string(&path).unwrap(),
+            format!("{COMMAND_WEBHOOK_SECRET}={written}\n")
+        );
+    }
+}
+
+#[test]
+fn a_secret_that_env_cannot_hold_is_rejected_and_the_old_one_kept() {
+    let path = crate::tests::fixture_dir("unrepresentable").join(".env");
+    let mut settings = Settings::default();
+    let old = "abcdefgh-ijklmnop";
+    set_command_webhook_secret(&mut settings, &path, old).unwrap();
+    for value in [
+        "abcdefgh#'\"`ijklmnop",
+        "abcdefgh#'$ijklmnop",
+        r"abcdefgh#'\ijklmnop",
+        r"abcdefgh#$ijklmnop\",
+    ] {
+        let error = set_command_webhook_secret(&mut settings, &path, value).unwrap_err();
+        assert!(
+            error.to_string().starts_with("This value cannot be saved"),
+            "{value}"
+        );
+        assert_eq!(read(&path)[COMMAND_WEBHOOK_SECRET], old);
+        assert_eq!(settings.command_webhook_secret(), old);
     }
 }

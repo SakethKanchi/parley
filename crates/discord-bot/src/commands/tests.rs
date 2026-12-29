@@ -261,3 +261,107 @@ async fn setup_saves_config_and_sends_no_fallback_if_its_reply_fails() {
     );
     assert!(requests.try_recv().is_err());
 }
+
+/// Runs `/setup` with string options in guild 10 and returns the reply the admin sees.
+async fn run_setup(
+    store: &Arc<Store>,
+    models_dir: std::path::PathBuf,
+    options: &[(&str, &str)],
+) -> String {
+    use axum::{Json, http::StatusCode, routing::post};
+    use songbird::Songbird;
+
+    let (sent, mut requests) = tokio::sync::mpsc::unbounded_channel();
+    let router = Router::new().route(
+        &format!("/api/v10/interactions/1/{}/callback", test_secret()),
+        post(move |Json(body): Json<Value>| {
+            let sent = sent.clone();
+            async move {
+                sent.send(body).unwrap();
+                StatusCode::NO_CONTENT
+            }
+        }),
+    );
+    let server = LocalServer::new(router).await;
+    let bot = Bot::new(
+        Arc::clone(store),
+        std::path::PathBuf::new(),
+        Arc::new(|| {
+            let mut config = crate::BotConfig::default();
+            config.summarizers.openai.api_key = Some(test_secret().into());
+            config
+        }),
+        Songbird::serenity_from_config(voice_capture::songbird_config()),
+        crate::gateway::GatewayConfig {
+            speaker_bots: Arc::default(),
+            debug_voice: false,
+            lifecycle: Arc::new(std::sync::Mutex::new(crate::controller::Lifecycle {
+                state: "stopped",
+                error: None,
+                user: None,
+                has_creds: false,
+            })),
+            http: Arc::new(server.discord_http()),
+            whisper_models_dir: models_dir,
+        },
+    );
+    let options: Vec<_> = options
+        .iter()
+        .map(|(name, value)| json!({"name": name, "type": 3, "value": value}))
+        .collect();
+    handle(
+        &bot,
+        &server.discord_http(),
+        interaction(2, "setup", Some("10"), options.into()),
+    )
+    .await;
+    let reply = requests.try_recv().unwrap();
+    reply["data"]["content"].as_str().unwrap().to_owned()
+}
+
+fn save_stt(store: &Store, provider: &str, model: &str) {
+    let patch = json!({"sttProvider": provider, "sttModel": model});
+    set_guild_config(store, "10", patch.as_object().unwrap()).unwrap();
+}
+
+#[tokio::test]
+async fn setup_switching_stt_provider_drops_only_a_model_the_new_one_does_not_know() {
+    let store = Arc::new(Store::open(":memory:").unwrap());
+    for (provider, saved, expected) in [
+        ("sidecar", "tiny", "whisper-1"),
+        ("sidecar", "gpt-transcribe", "gpt-transcribe"),
+        ("openai", "my-endpoint-model", "my-endpoint-model"),
+    ] {
+        save_stt(&store, provider, saved);
+        let reply = run_setup(&store, Default::default(), &[("stt_provider", "openai")]).await;
+        assert!(reply.starts_with("✅ Config updated:"), "{reply}");
+        let config = get_guild_config(&store, "10").unwrap();
+        assert_eq!(config.stt_model.as_deref(), Some(expected), "{provider}");
+    }
+}
+
+#[cfg(feature = "whisper")]
+#[tokio::test]
+async fn setup_keeps_builtin_whisper_on_an_installed_model() {
+    let dir = std::env::temp_dir().join(format!("parley-command-whisper-{}", test_secret()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let tiny = stt_client::whisper::whisper_model("tiny").unwrap();
+    std::fs::File::create(dir.join(tiny.file_name))
+        .unwrap()
+        .set_len(tiny.size_bytes)
+        .unwrap();
+    let store = Arc::new(Store::open(":memory:").unwrap());
+    save_stt(&store, "whisper", "tiny");
+
+    let reply = run_setup(&store, dir.clone(), &[("stt_model", "base")]).await;
+    assert!(
+        reply.contains("download the Whisper model \"base\" first"),
+        "{reply}"
+    );
+    // Choosing the same provider again must not demand the default model.
+    let reply = run_setup(&store, dir.clone(), &[("stt_provider", "whisper")]).await;
+    assert!(reply.starts_with("✅ Config updated:"), "{reply}");
+    let config = get_guild_config(&store, "10").unwrap();
+    assert_eq!(config.stt_model.as_deref(), Some("tiny"));
+    std::fs::remove_dir_all(dir).unwrap();
+}

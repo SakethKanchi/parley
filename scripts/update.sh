@@ -51,7 +51,7 @@ rebuild() {
   if [ -n "$prev" ]; then
     echo "update: previous checkout was $prev."
   fi
-  echo "update: to roll back to Node v2.1.0, see Rollback in README.md."
+  echo "update: to roll back to Node v2.1.0, first back up the audio as described under Rollback in README.md."
   echo "        Docker: git reset --hard v2.1.0, then docker compose up -d --build --remove-orphans"
   echo "        Host: stop Parley, then git reset --hard v2.1.0 and run npm ci && npm run web:build"
 

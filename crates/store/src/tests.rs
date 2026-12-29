@@ -222,6 +222,33 @@ fn claimed_merge_moves_transcript_only_if_every_meeting_is_inactive() {
 }
 
 #[test]
+fn merge_refuses_a_missing_meeting_and_keeps_every_transcript() {
+    let store = Store::open(":memory:").unwrap();
+    let target = meeting(&store, "g");
+    let source = meeting(&store, "g");
+    let deleted = meeting(&store, "g");
+    for id in [target, source, deleted] {
+        store.set_meeting_status(id, "done", None).unwrap();
+    }
+    store
+        .replace_utterances(source, &[say("keep this speech", 0)], true)
+        .unwrap();
+    let snapshot = store.get_meeting(deleted).unwrap().unwrap();
+    store.delete_meeting(deleted).unwrap();
+    for result in [
+        store.merge_meetings(deleted, &[source]),
+        store.merge_meetings_and_claim(&snapshot, &[source]),
+        store.merge_meetings(target, &[source, deleted]),
+    ] {
+        assert!(matches!(result, Err(Error::NotFound(_))), "{result:?}");
+        assert!(store.get_meeting(source).unwrap().is_some());
+        let hits = store.search_utterances("g", "keep this speech").unwrap();
+        assert_eq!(hits[0].utterance.meeting_id, Some(source));
+    }
+    store.delete_meeting(deleted).unwrap();
+}
+
+#[test]
 fn merge_moves_only_touched_todos_and_delete_cleans_fts() {
     let store = Store::open(":memory:").unwrap();
     let target = meeting(&store, "g");

@@ -11,7 +11,8 @@ use summarizers::{
 };
 
 use crate::{
-    Error, Result, TalkTime, Track, build_transcript, compute_talk_time, transcribe_tracks,
+    Error, RETRY_FOUND_NO_SPEECH, Result, TalkTime, Track, build_transcript, compute_talk_time,
+    transcribe_tracks,
 };
 
 pub type Delivery<'a> = dyn for<'call> Fn(&'call Notes, &'call [TalkTime], &'call Meta) -> BoxFuture<'call, Result<()>>
@@ -92,6 +93,22 @@ pub(super) async fn process_claimed_meeting(
             result.failures.len()
         );
         return Err(fail_transcription(store, id, message).map_err(restore)?);
+    }
+    if result.utterances.is_empty()
+        && !store
+            .list_utterances(id)
+            .map_err(|error| restore(error.into()))?
+            .is_empty()
+    {
+        set_status(if meeting.is_active() {
+            "transcription_failed"
+        } else {
+            &meeting.status
+        })?;
+        return Err(Error {
+            message: RETRY_FOUND_NO_SPEECH.into(),
+            user_message: Some(RETRY_FOUND_NO_SPEECH.into()),
+        });
     }
     let complete = result.failures.is_empty();
     if let Err(error) = store.replace_utterances(id, &result.utterances, complete) {

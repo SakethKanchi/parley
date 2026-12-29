@@ -227,6 +227,26 @@ async fn process_meeting_replaces_an_existing_partial_transcript_instead_of_appe
     assert_eq!(run.meeting().transcription_complete, Some(1));
 }
 
+#[tokio::test]
+async fn process_meeting_without_speech_is_empty_first_and_keeps_an_existing_transcript_later() {
+    let mut run = Run::new(&["Alice"]);
+    run.stt = TestStt::replies([("Alice", Ok((" ", &[][..])))]);
+    let result = run.process(Some(&Fake::default()), None).await.unwrap();
+    assert!(result.empty);
+    assert_eq!(run.meeting().status, "empty");
+
+    run.store
+        .replace_utterances(run.id, &[utterance("Alice", 0, 1, "keep me")], false)
+        .unwrap();
+    run.store
+        .set_meeting_status(run.id, "recording", None)
+        .unwrap();
+    let error = run.process(Some(&Fake::default()), None).await.unwrap_err();
+    assert!(error.user_message.unwrap().contains("found no speech"));
+    assert_eq!(run.utterance_texts(), ["keep me"]);
+    assert_eq!(run.meeting().status, "transcription_failed");
+}
+
 async fn reject_summarizer() -> TestServer {
     let (_, uploads) = mpsc::unbounded_channel();
     let app = Router::new().route(

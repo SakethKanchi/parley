@@ -172,6 +172,23 @@ impl AppState {
         self
     }
 
+    /// Whether a recording, retry or merge is unfinished. This blocks on the database.
+    /// The bot reports only its own meetings, API merges leave the status alone, and a retry
+    /// is already `done` while its notes are being delivered.
+    pub fn has_unfinished_meetings(&self) -> bool {
+        if !meetings::retrying(self).is_empty() {
+            return true;
+        }
+        let merges = self.api_merges.lock().unwrap_or_else(|e| e.into_inner());
+        if !merges.is_empty() {
+            return true;
+        }
+        drop(merges);
+        self.store
+            .find_orphaned_meetings()
+            .map_or(true, |meetings| !meetings.is_empty())
+    }
+
     async fn db<T, F>(&self, f: F) -> Result<T>
     where
         T: Send + 'static,

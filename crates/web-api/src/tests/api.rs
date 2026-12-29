@@ -451,6 +451,110 @@ async fn merge_cleans_source_audio_and_leaves_the_target_retryable_on_summary_fa
 }
 
 #[tokio::test]
+async fn merge_refuses_saved_audio_that_was_not_fully_transcribed() {
+    let state = state().await;
+    provider(&state, "g1", "fake");
+    let client = Client::changed_admin(&state);
+    for (complete, incomplete_target) in [
+        (Some(false), false),
+        (None, false),
+        (Some(false), true),
+        (None, true),
+    ] {
+        let incomplete = meeting(&state, "g1", "c", "standup");
+        let other = meeting(&state, "g1", "c", "other");
+        for id in [incomplete, other] {
+            state
+                .store
+                .replace_utterances(id, &[utterance("speech", 0)], true)
+                .unwrap();
+            state.store.set_meeting_status(id, "done", None).unwrap();
+        }
+        state
+            .store
+            .set_transcription_complete(incomplete, complete)
+            .unwrap();
+        let audio = crate::audio_dir(&state.data_dir, incomplete);
+        fs::create_dir_all(&audio).unwrap();
+        fs::write(audio.join("1_0.pcm"), [0; 32]).unwrap();
+        let (target, source) = if incomplete_target {
+            (incomplete, other)
+        } else {
+            (other, incomplete)
+        };
+        let path = format!("/api/meetings/{target}/merge");
+        let body = json!({"sourceIds":[source]});
+        let refused = client.post(&path, body.clone()).await;
+        assert_eq!(refused.status, 409);
+        let expected = if incomplete_target {
+            "Retry transcription before merging into this meeting.".into()
+        } else {
+            format!("Retry transcription of meeting {source} (#standup, 2026-01-02) before merging")
+        };
+        assert!(refused.text.contains(&expected), "{}", refused.text);
+        for id in [incomplete, other] {
+            assert_eq!(state.store.list_utterances(id).unwrap().len(), 1);
+            assert_eq!(state.store.get_meeting(id).unwrap().unwrap().status, "done");
+        }
+        assert!(audio.join("1_0.pcm").is_file());
+
+        // Without saved audio nothing can be lost, whatever the completion flag says.
+        fs::remove_dir_all(&audio).unwrap();
+        assert_eq!(client.post(&path, body).await.status, 200);
+        assert_eq!(state.store.list_utterances(target).unwrap().len(), 2);
+    }
+}
+
+#[tokio::test]
+async fn merge_keeps_the_source_when_the_target_is_deleted_during_the_request() {
+    let state = state().await;
+    provider(&state, "g1", "fake");
+    let target = meeting(&state, "g1", "c", "target");
+    let source = meeting(&state, "g1", "c", "source");
+    for id in [target, source] {
+        state
+            .store
+            .replace_utterances(id, &[utterance("speech", 0)], true)
+            .unwrap();
+        state.store.set_meeting_status(id, "done", None).unwrap();
+    }
+    let client = Client::changed_admin(&state);
+    // The merge reads the provider settings after it looks up the meetings, so holding them
+    // lets the delete land between that lookup and the merge transaction.
+    let (locked, wait) = std::sync::mpsc::channel();
+    let deleting = std::thread::spawn({
+        let state = state.clone();
+        move || {
+            let _env = state.env.write().unwrap();
+            locked.send(()).unwrap();
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+            while !state.api_merges.lock().unwrap().contains_key(&target) {
+                assert!(
+                    std::time::Instant::now() < deadline,
+                    "the merge never started"
+                );
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            }
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            state.store.delete_meeting(target).unwrap();
+        }
+    });
+    wait.recv().unwrap();
+    let response = client
+        .post(
+            &format!("/api/meetings/{target}/merge"),
+            json!({"sourceIds":[source]}),
+        )
+        .await;
+    deleting.join().unwrap();
+    assert_eq!(response.status, 404);
+    assert_eq!(response.json(), json!({"error":"meeting not found"}));
+    assert_eq!(state.store.list_utterances(source).unwrap().len(), 1);
+    let kept = client.get(&format!("/api/meetings/{source}")).await;
+    assert_eq!(kept.status, 200);
+}
+
+#[tokio::test]
 async fn delete_and_merge_refuse_active_meetings() {
     let state = state().await;
     let active = meeting(&state, "g1", "c", "live");
@@ -599,8 +703,12 @@ async fn post_api_system_bot_action_is_rejected_when_unmanaged() {
 
 #[tokio::test]
 async fn d3_non_admin_user_gets_403_on_admin_gated_routes() {
-    let state = state().await;
+    let mut state = state().await;
     let id = meeting(&state, "g1", "c", "gen");
+    state.bot = Some(Arc::new(FakeBot {
+        sessions: Mutex::new(vec![session(id, "g1", "c", "recording")]),
+        ..Default::default()
+    }));
     let client =
         Client::new(&state).member(&state, member(&state, "bob", PASSWORD.as_str(), false));
     for (method, path, body) in [
@@ -622,9 +730,16 @@ async fn d3_non_admin_user_gets_403_on_admin_gated_routes() {
             format!("/api/meetings/{id}/merge"),
             Some(json!({"sourceIds":[999]})),
         ),
+        ("POST", format!("/api/meetings/{id}/retry"), None),
+        ("POST", "/api/guilds/g1/live/c/stop".into(), None),
     ] {
-        assert_eq!(client.send(method, &path, body).await.status, 403);
+        let response = client.send(method, &path, body).await;
+        assert_eq!(response.status, 403, "{method} {path}");
     }
+    assert_eq!(
+        client.get("/api/guilds/g1/live").await.json()["live"][0]["meetingId"],
+        id
+    );
     let path = "/api/guilds/g1/config";
     let before = client.get(path).await;
     assert_eq!(before.status, 200);

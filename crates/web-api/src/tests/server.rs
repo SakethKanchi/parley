@@ -274,3 +274,16 @@ async fn update_frequency_builder_selects_the_schedule_in_settings() {
     assert_eq!(weekly.status, 200);
     assert!(weekly.text.contains("value=\"weekly\" selected"));
 }
+
+#[tokio::test]
+async fn a_retry_that_is_still_delivering_notes_counts_as_unfinished() {
+    let state = state().await;
+    let id = state
+        .store
+        .create_meeting(Some("g1"), Some("c"), Some("standup"), Some(DATE))
+        .unwrap();
+    state.store.set_meeting_status(id, "done", None).unwrap();
+    assert!(!state.has_unfinished_meetings());
+    state.retrying.lock().unwrap().insert(id);
+    assert!(state.has_unfinished_meetings());
+}

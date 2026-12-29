@@ -223,7 +223,7 @@ impl BotControl for DemoBot {
             })
             .collect()
     }
-    async fn stop_meeting(&self, _: &str, _: &str) -> Result<Value, String> {
+    async fn stop_meeting(&self, _: &str, _: &str, _: Option<i64>) -> Result<Value, String> {
         Ok(json!({"ok":false,"error":"The demo bot cannot stop recordings."}))
     }
     fn guilds(&self) -> Vec<Channel> {

@@ -35,6 +35,15 @@ fn test_bot(config: ReadConfig) -> Arc<Bot> {
 }
 
 fn test_bot_with_models(config: ReadConfig, whisper_models_dir: PathBuf) -> Arc<Bot> {
+    let http = discord_http(test_secret(), ApplicationId::new(2));
+    test_bot_with_http(config, whisper_models_dir, http)
+}
+
+fn test_bot_with_http(
+    config: ReadConfig,
+    whisper_models_dir: PathBuf,
+    http: Arc<Http>,
+) -> Arc<Bot> {
     Bot::new(
         Arc::new(Store::open(":memory:").unwrap()),
         PathBuf::new(),
@@ -49,7 +58,7 @@ fn test_bot_with_models(config: ReadConfig, whisper_models_dir: PathBuf) -> Arc<
                 user: None,
                 has_creds: false,
             })),
-            http: discord_http(test_secret(), ApplicationId::new(2)),
+            http,
             whisper_models_dir,
         },
     )
@@ -147,6 +156,284 @@ fn one_recording_per_guild_preserves_same_channel_duplicates() {
         bot.reserve_join(other_channel).err(),
         Some(JoinOutcome::OtherChannel)
     );
+}
+
+fn voice_state(user: u64, channel: Option<ChannelId>, muted: bool) -> VoiceState {
+    serde_json::from_value(json!({
+        "guild_id": ROOM.0, "channel_id": channel, "user_id": user.to_string(),
+        "session_id": "s", "deaf": false, "mute": false, "self_deaf": false,
+        "self_mute": muted, "self_video": false, "suppress": false,
+        "member": {
+            "user": {"id": user.to_string(), "username": format!("user{user}"), "discriminator": "0"},
+            "roles": [], "deaf": false, "mute": false, "flags": 0,
+        },
+    }))
+    .unwrap()
+}
+
+/// A bot in a server with auto-join on. It has no voice permissions, so an attempt to record
+/// fails with the missing-permission reply before it reaches the network.
+struct VoiceRoom {
+    bot: Arc<Bot>,
+    _server: LocalServer,
+}
+
+impl VoiceRoom {
+    async fn new(people: &[u64]) -> Self {
+        let server = LocalServer::new(Router::new()).await;
+        let bot = test_bot_with_http(
+            Arc::new(BotConfig::default),
+            PathBuf::new(),
+            Arc::new(server.discord_http()),
+        );
+        let cache = Arc::new(Cache::new());
+        let channel = |id: ChannelId| json!({"id": id, "type": 2, "guild_id": ROOM.0, "name": "Ops", "position": 0});
+        let mut created: serenity::all::GuildCreateEvent = serde_json::from_value(json!({
+            "id": ROOM.0, "name": "Team", "owner_id": "1", "afk_timeout": 300,
+            "verification_level": 0, "default_message_notifications": 0,
+            "explicit_content_filter": 0, "roles": [], "emojis": [], "features": [],
+            "mfa_level": 0, "system_channel_flags": 0, "premium_tier": 0,
+            "preferred_locale": "en-US", "nsfw_level": 0, "stickers": [],
+            "premium_progress_bar_enabled": false, "joined_at": "2026-06-04T10:00:00Z",
+            "large": false, "member_count": 1, "voice_states": [], "members": [],
+            "channels": [channel(ROOM.1), channel(ChannelId::new(21))], "threads": [],
+            "presences": [], "stage_instances": [], "guild_scheduled_events": [],
+        }))
+        .unwrap();
+        cache.update(&mut created);
+        bot.set_cache(cache);
+        set_guild_config(
+            &bot.store,
+            "10",
+            json!({"autoJoin": true}).as_object().unwrap(),
+        )
+        .unwrap();
+        let room = Self {
+            bot,
+            _server: server,
+        };
+        for &user in people {
+            room.update_cache(user, Some(ROOM.1), false);
+        }
+        room
+    }
+
+    /// Serenity updates the cache before it spawns the event handler.
+    fn update_cache(
+        &self,
+        user: u64,
+        channel: Option<ChannelId>,
+        muted: bool,
+    ) -> (Option<VoiceState>, VoiceState) {
+        let new = voice_state(user, channel, muted);
+        let mut event: serenity::all::VoiceStateUpdateEvent =
+            serde_json::from_value(serde_json::to_value(&new).unwrap()).unwrap();
+        (self.bot.cache().update(&mut event), new)
+    }
+
+    /// Whether the event made the bot try to record.
+    async fn event(&self, user: u64, channel: Option<ChannelId>, muted: bool) -> bool {
+        let (old, new) = self.update_cache(user, channel, muted);
+        tried_to_record(self.bot.voice_changed(old, new).await)
+    }
+
+    fn record(&self, by: By) -> i64 {
+        self.bot
+            .begin(ROOM, by, |_| Ok(Box::new(|| async { Vec::new() }.boxed())))
+            .unwrap()
+            .expect("recording started")
+    }
+
+    fn meetings(&self) -> usize {
+        self.bot.store.list_recent("10", None).unwrap().len()
+    }
+}
+
+fn tried_to_record<T>(result: Result<T>) -> bool {
+    match result {
+        Ok(_) => false,
+        Err(error) => {
+            assert_eq!(error.to_string(), replies::voice_permission("Connect"));
+            true
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_deliberate_stop_holds_until_at_most_one_person_remains() {
+    let room = VoiceRoom::new(&[30, 31, 32]).await;
+    assert!(room.event(30, Some(ROOM.1), true).await);
+    let id = room.record(By::Automatic);
+    assert!(room.bot.stop(ROOM, Some(id)).await.unwrap().is_some());
+
+    assert!(!room.event(30, Some(ROOM.1), false).await, "unmute");
+    assert!(!room.event(33, Some(ROOM.1), false).await, "arrival");
+    assert!(!room.event(33, None, false).await, "departure");
+    let elsewhere = Some(ChannelId::new(21));
+    assert!(!room.event(32, elsewhere, false).await, "move away");
+    assert!(room.event(33, elsewhere, false).await, "other room");
+    assert!(!room.event(30, Some(ROOM.1), true).await, "two remain");
+
+    assert!(!room.event(31, None, false).await, "one remains");
+    assert!(room.event(31, Some(ROOM.1), false).await, "next meeting");
+}
+
+#[tokio::test]
+async fn events_from_the_disconnect_cannot_restart_a_stopped_recording() {
+    let room = VoiceRoom::new(&[30, 31]).await;
+    let (disconnecting, reached) = tokio::sync::oneshot::channel();
+    let (release, disconnected) = tokio::sync::oneshot::channel::<()>();
+    room.bot
+        .begin(ROOM, By::Automatic, |_| {
+            Ok(Box::new(|| {
+                async move {
+                    disconnecting.send(()).unwrap();
+                    disconnected.await.unwrap();
+                    Vec::new()
+                }
+                .boxed()
+            }))
+        })
+        .unwrap()
+        .unwrap();
+    let bot = Arc::clone(&room.bot);
+    let stop = tokio::spawn(async move { bot.stop(ROOM, None).await.unwrap().is_some() });
+    reached.await.unwrap();
+    assert!(!room.event(30, Some(ROOM.1), true).await);
+    // An auto-join that connected before the stop must not start either.
+    let late = room
+        .bot
+        .begin(ROOM, By::Automatic, |_| panic!("restarted"))
+        .unwrap();
+    assert_eq!(late, None);
+    release.send(()).unwrap();
+    assert!(stop.await.unwrap());
+    assert!(!room.event(30, Some(ROOM.1), false).await);
+    assert_eq!(room.meetings(), 1);
+}
+
+#[tokio::test]
+async fn a_leave_that_races_a_lost_connection_still_holds() {
+    let room = VoiceRoom::new(&[30, 31]).await;
+    let id = room.record(By::Automatic);
+    assert!(room.bot.auto_stop(ROOM, id).await.unwrap().is_some());
+    assert!(room.bot.stop(ROOM, None).await.unwrap().is_none());
+    assert!(!room.event(30, Some(ROOM.1), true).await);
+}
+
+#[tokio::test]
+async fn explicit_join_works_during_a_hold_and_clears_it() {
+    let room = VoiceRoom::new(&[30, 31]).await;
+    room.record(By::Person);
+    room.bot.stop(ROOM, None).await.unwrap().unwrap();
+    assert!(!room.event(30, Some(ROOM.1), true).await);
+
+    assert!(tried_to_record(room.bot.join(ROOM).await));
+    let id = room.record(By::Person);
+    room.bot.auto_stop(ROOM, id).await.unwrap().unwrap();
+    assert!(room.event(30, Some(ROOM.1), false).await);
+}
+
+#[tokio::test]
+async fn automatic_stops_do_not_hold_auto_join() {
+    let room = VoiceRoom::new(&[30, 31]).await;
+    let id = room.record(By::Automatic);
+    room.bot.auto_stop(ROOM, id).await.unwrap().unwrap();
+    assert!(room.event(30, Some(ROOM.1), true).await, "lost connection");
+
+    room.record(By::Automatic);
+    assert!(!room.event(31, None, false).await);
+    assert!(!room.bot.manager.is_active(ROOM), "auto-leave");
+    assert!(room.event(31, Some(ROOM.1), false).await);
+}
+
+#[tokio::test]
+async fn a_stop_with_one_person_left_does_not_hold_the_next_meeting() {
+    let room = VoiceRoom::new(&[30]).await;
+    room.record(By::Person);
+    room.bot.stop(ROOM, None).await.unwrap().unwrap();
+    assert!(room.event(31, Some(ROOM.1), false).await);
+}
+
+#[tokio::test]
+async fn a_stale_stop_neither_stops_nor_holds_the_current_recording() {
+    let room = VoiceRoom::new(&[30, 31]).await;
+    let old = room.record(By::Automatic);
+    room.bot.auto_stop(ROOM, old).await.unwrap().unwrap();
+    let current = room.record(By::Automatic);
+    assert!(room.bot.stop(ROOM, Some(old)).await.unwrap().is_none());
+    assert_eq!(room.bot.manager.list_active()[0].meeting_id, current);
+    room.bot.auto_stop(ROOM, current).await.unwrap().unwrap();
+    assert!(room.event(30, Some(ROOM.1), true).await);
+}
+
+#[tokio::test]
+async fn auto_join_creates_no_meeting_when_its_conditions_end_while_connecting() {
+    let room = VoiceRoom::new(&[30, 31]).await;
+    let connected = || {
+        room.bot
+            .begin(ROOM, By::Automatic, |_| panic!("recorded a meeting"))
+            .unwrap()
+    };
+    assert!(!room.event(31, None, false).await);
+    assert_eq!(connected(), None);
+
+    room.update_cache(31, Some(ROOM.1), false);
+    let auto_join = |on: bool| {
+        set_guild_config(
+            &room.bot.store,
+            "10",
+            json!({"autoJoin": on}).as_object().unwrap(),
+        )
+        .unwrap();
+    };
+    auto_join(false);
+    assert_eq!(connected(), None);
+    assert_eq!(room.meetings(), 0);
+
+    auto_join(true);
+    room.update_cache(31, None, false);
+    room.record(By::Person);
+    assert_eq!(room.meetings(), 1);
+}
+
+#[tokio::test]
+async fn a_departure_while_the_recording_starts_still_ends_it() {
+    let room = VoiceRoom::new(&[30, 31]).await;
+    let mut departure = None;
+    room.bot
+        .begin(ROOM, By::Automatic, |_| {
+            // The count was already checked, and the room is not active yet.
+            let (old, new) = room.update_cache(31, None, false);
+            let bot = Arc::clone(&room.bot);
+            let (done, handled) = std::sync::mpsc::channel();
+            departure = Some(tokio::task::spawn_blocking(move || {
+                let result =
+                    tokio::runtime::Handle::current().block_on(bot.voice_changed(old, new));
+                let _ = done.send(());
+                result
+            }));
+            // The handler must wait for the room to become active, not finish while it is not.
+            let _ = handled.recv_timeout(std::time::Duration::from_millis(200));
+            Ok(Box::new(|| async { Vec::new() }.boxed()))
+        })
+        .unwrap()
+        .unwrap();
+    departure.unwrap().await.unwrap().unwrap();
+    assert!(!room.bot.manager.is_active(ROOM));
+}
+
+#[tokio::test]
+async fn explicit_join_waits_for_a_pending_auto_join_instead_of_trusting_it() {
+    let room = VoiceRoom::new(&[30]).await;
+    let pending = room.bot.reserve_join(ROOM).ok().unwrap();
+    let mut join = std::pin::pin!(room.bot.join(ROOM));
+    assert!(join.as_mut().now_or_never().is_none());
+    drop(pending);
+    let joined = tokio::time::timeout(std::time::Duration::from_secs(5), join)
+        .await
+        .unwrap();
+    assert!(tried_to_record(joined));
 }
 
 struct Finalized {

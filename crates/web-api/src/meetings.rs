@@ -203,17 +203,22 @@ async fn stop(
     State(state): State<AppState>,
     Path((guild, channel)): Path<(String, String)>,
 ) -> Reply {
-    stop_recording(&state, &guild, &channel).await?;
+    stop_recording(&state, &guild, &channel, None).await?;
     Ok(Json(json!({"ok":true})))
 }
 
-pub async fn stop_recording(state: &AppState, guild: &str, channel: &str) -> Result<()> {
+pub async fn stop_recording(
+    state: &AppState,
+    guild: &str,
+    channel: &str,
+    meeting: Option<i64>,
+) -> Result<()> {
     let bot = state
         .bot
         .as_ref()
         .ok_or_else(|| Error::bad("Live recording is not managed by this server."))?;
     let result = bot
-        .stop_meeting(guild, channel)
+        .stop_meeting(guild, channel, meeting)
         .await
         .map_err(Error::failed)?;
     if !js_truthy(&result["ok"]) {

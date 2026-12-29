@@ -272,7 +272,13 @@ impl BotController {
         self.bot().map_or_else(Vec::new, |bot| bot.manager.live())
     }
 
-    pub async fn stop_meeting(&self, guild_id: &str, channel_id: &str) -> Result<Value> {
+    /// With a meeting ID, stops only that meeting and leaves a newer one in the channel running.
+    pub async fn stop_meeting(
+        &self,
+        guild_id: &str,
+        channel_id: &str,
+        meeting_id: Option<i64>,
+    ) -> Result<Value> {
         let _transition = self.transition.lock().await;
         let bot = self.bot().ok_or_else(|| anyhow!("Bot is not running."))?;
         let room = guild_id
@@ -280,7 +286,7 @@ impl BotController {
             .ok()
             .zip(channel_id.parse::<ChannelId>().ok());
         if let Some(room) = room
-            && let Some(stopped) = bot.stop(room, None).await?
+            && let Some(stopped) = bot.stop(room, meeting_id).await?
         {
             tracing::debug!(
                 meeting_id = stopped.meeting_id,
@@ -289,7 +295,12 @@ impl BotController {
             drop(stopped.done);
             return Ok(json!({"ok": true}));
         }
-        Ok(json!({"ok": false, "error": "No active recording in that channel."}))
+        let error = if meeting_id.is_some() {
+            "That recording has already ended. Nothing was stopped."
+        } else {
+            "No active recording in that channel."
+        };
+        Ok(json!({"ok": false, "error": error}))
     }
 
     /// Redeploy the guild's commands. If the bot is stopped, it will deploy them on startup.
@@ -384,7 +395,10 @@ mod tests {
         );
         assert!(bot.live_meetings().is_empty());
         assert_eq!(
-            bot.stop_meeting("1", "2").await.unwrap_err().to_string(),
+            bot.stop_meeting("1", "2", None)
+                .await
+                .unwrap_err()
+                .to_string(),
             "Bot is not running."
         );
     }

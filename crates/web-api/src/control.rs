@@ -39,7 +39,13 @@ pub trait BotControl: Send + Sync {
     async fn restart(&self) -> ControlResult;
     async fn stop(&self) -> ControlResult;
     fn live_meetings(&self) -> Vec<LiveMeeting>;
-    async fn stop_meeting(&self, guild_id: &str, channel_id: &str) -> ControlResult;
+    /// With a meeting ID, stops nothing unless that meeting is the channel's active recording.
+    async fn stop_meeting(
+        &self,
+        guild_id: &str,
+        channel_id: &str,
+        meeting_id: Option<i64>,
+    ) -> ControlResult;
     fn guilds(&self) -> Vec<Channel>;
     fn text_channels(&self, guild_id: &str) -> Vec<Channel>;
     fn voice_channels(&self, guild_id: &str) -> Vec<Channel>;

@@ -290,11 +290,22 @@ impl BotControl for FakeBot {
     fn live_meetings(&self) -> Vec<LiveMeeting> {
         self.sessions.lock().unwrap().clone()
     }
-    async fn stop_meeting(&self, guild: &str, channel: &str) -> Result<Value, String> {
+    async fn stop_meeting(
+        &self,
+        guild: &str,
+        channel: &str,
+        meeting: Option<i64>,
+    ) -> Result<Value, String> {
         let mut sessions = self.sessions.lock().unwrap();
         let before = sessions.len();
-        sessions.retain(|s| s.guild_id != guild || s.channel_id != channel);
-        if sessions.len() == before {
+        sessions.retain(|s| {
+            s.guild_id != guild
+                || s.channel_id != channel
+                || meeting.is_some_and(|id| s.meeting_id != id)
+        });
+        if sessions.len() == before && meeting.is_some() {
+            Ok(json!({"ok":false,"error":"That recording has already ended. Nothing was stopped."}))
+        } else if sessions.len() == before {
             Ok(json!({"ok":false,"error":"No active recording in that channel."}))
         } else {
             Ok(json!({"ok":true}))

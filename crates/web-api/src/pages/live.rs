@@ -199,6 +199,7 @@ async fn page(State(state): State<AppState>, shell: Shell) -> Result<Response> {
 struct Stop {
     guild: String,
     channel: String,
+    meeting: Option<i64>,
     #[serde(default = "live_path")]
     next: String,
 }
@@ -265,7 +266,7 @@ async fn stop(
             "This page is for another server. Reload to continue.",
         ))
     } else {
-        stop_recording(&state, &form.guild, &form.channel).await
+        stop_recording(&state, &form.guild, &form.channel, form.meeting).await
     };
     if !is_htmx(&headers) {
         return match halted {
@@ -300,7 +301,11 @@ async fn stop(
     if stale {
         *response.status_mut() = StatusCode::FORBIDDEN;
     }
-    if halted.is_ok() {
+    // The live update removes an ended recording's form, so its message goes to the page.
+    if halted
+        .as_ref()
+        .map_or_else(|error| error.status == StatusCode::NOT_FOUND, |()| true)
+    {
         response.headers_mut().insert(
             "hx-retarget",
             header::HeaderValue::from_static("#live-stop-feedback"),

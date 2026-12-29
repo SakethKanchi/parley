@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" role="img" aria-label="Parley">
+  <rect width="256" height="256" rx="56" fill="#161412"/>
+  <path fill="#f0a640" d="M61 65H180C199 65 210 78 210 97C210 111 207 121 201 129C201 114 193 105 178 105H61A14 14 0 0 1 47 91V79A14 14 0 0 1 61 65Z"/>
+  <path fill="#7fa7a0" d="M61 113H176A19 19 0 0 1 176 151H61A14 14 0 0 1 47 137V127A14 14 0 0 1 61 113Z"/>
+  <path fill="#d9776b" d="M61 159H110A18 18 0 0 1 110 195H61A14 14 0 0 1 47 181V173A14 14 0 0 1 61 159Z"/>
+</svg>

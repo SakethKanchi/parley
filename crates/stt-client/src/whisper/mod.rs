@@ -112,8 +112,8 @@ impl Transcriber for WhisperTranscriber {
             }
             if loaded.as_ref().is_none_or(|entry| entry.path != path) {
                 *loaded = None;
-                let mut params = WhisperContextParameters::default();
-                params.use_gpu(false);
+                // The default uses the GPU only when a GPU backend is compiled in (Metal on macOS).
+                let params = WhisperContextParameters::default();
                 let context = WhisperContext::new_with_params(&path, params).map_err(|error| {
                     SttError::new(format!(
                         "Could not load Whisper model '{}': {error}",

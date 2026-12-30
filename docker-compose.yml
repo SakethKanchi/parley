@@ -19,6 +19,12 @@ services:
       # Pin the whisper size here; the bot also passes a per-guild model.
       STT_HOST: 0.0.0.0
       STT_PORT: "8000"
+      # Tuning from .env. Name each one: the rest of that file holds secrets.
+      # server.py takes an empty device or compute literally, so unset means auto.
+      STT_DEVICE: ${STT_DEVICE:-auto}
+      STT_COMPUTE: ${STT_COMPUTE:-auto}
+      STT_BATCH_SIZE: ${STT_BATCH_SIZE:-}
+      STT_IDLE_UNLOAD_SECONDS: ${STT_IDLE_UNLOAD_SECONDS:-}
     volumes:
       # Whisper model weights persist here (first transcription downloads them).
       - whisper-models:/models

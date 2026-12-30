@@ -3,6 +3,7 @@ use serde::Serialize;
 #[cfg(unix)]
 use std::os::unix::fs::OpenOptionsExt;
 use std::{
+    borrow::Cow,
     fs,
     io::{ErrorKind, Write},
     net::{Ipv4Addr, Ipv6Addr},
@@ -237,6 +238,31 @@ fn assert_env_safe(value: &str) -> Result<()> {
     Ok(())
 }
 
+// The app, the Node release (dotenv) and `docker compose` env_file must all read the same value.
+fn env_value(value: &str) -> Result<Cow<'_, str>> {
+    // dotenv cuts unquoted values at `#`, trims them and reads a leading quote as quoting.
+    let dotenv_reads_bare =
+        !value.contains('#') && !value.starts_with(['\'', '"', '`']) && js_trim(value) == value;
+    // Compose also expands `$` outside single quotes.
+    if dotenv_reads_bare && !value.contains('$') {
+        return Ok(value.into());
+    }
+    // A backslash before the closing quote would escape it.
+    if !value.contains('\'') && !value.ends_with('\\') {
+        return Ok(format!("'{value}'").into());
+    }
+    // shortcut: Compose expands this `$`, and no quoting suits every reader; escape it if Compose users report it.
+    if dotenv_reads_bare {
+        return Ok(value.into());
+    }
+    if !value.contains(['"', '$', '\\']) {
+        return Ok(format!("\"{value}\"").into());
+    }
+    Err(Error::Invalid(
+        "This value cannot be saved to .env. Avoid combining quotes, #, $, backslashes and outer spaces.",
+    ))
+}
+
 fn env_line_len(text: &str) -> usize {
     text.find(['\n', '\r', '\u{2028}', '\u{2029}'])
         .map_or(text.len(), |end| {
@@ -337,7 +363,7 @@ fn persist_env<'a>(
         }
     }
     for (key, value) in values {
-        text = upsert_env_line(&text, key, value);
+        text = upsert_env_line(&text, key, &env_value(value)?);
     }
     let temp = path.with_file_name(format!(".env-{:032x}.tmp", rand::random::<u128>()));
     let mut options = fs::OpenOptions::new();

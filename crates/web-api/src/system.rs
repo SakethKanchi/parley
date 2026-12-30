@@ -127,11 +127,11 @@ pub async fn save_guild_config(
     let (cfg, new_provider) = state
         .db(move |db| {
             if let Some(input) = body.as_object_mut()
-                && !input.contains_key("currentSttProvider")
-                && input.contains_key("sttModel")
-                && let Some(provider) = get_guild_config(db, &guild)?.stt_provider
+                && (input.contains_key("sttProvider") || input.contains_key("sttModel"))
             {
-                input.insert("currentSttProvider".into(), provider.into());
+                let saved = get_guild_config(db, &guild)?;
+                input.insert("currentSttProvider".into(), saved.stt_provider.into());
+                input.insert("currentSttModel".into(), saved.stt_model.into());
             }
             let patch = {
                 let env = env.read().map_err(|_| Error::internal())?;

@@ -29,6 +29,27 @@ async fn a_model_only_patch_validates_against_the_stored_stt_provider() {
 }
 
 #[tokio::test]
+async fn switching_to_openai_replaces_a_saved_local_model() {
+    let state = state().await;
+    state.env.write().unwrap().summarizers.openai.api_key = Some(test_secret());
+    store::config::set_guild_config(
+        &state.store,
+        "g1",
+        json!({"sttModel":"tiny"}).as_object().unwrap(),
+    )
+    .unwrap();
+    let saved = Client::changed_admin(&state)
+        .send(
+            "PATCH",
+            "/api/guilds/g1/config",
+            Some(json!({"sttProvider":"openai"})),
+        )
+        .await;
+    assert_eq!(saved.status, 200);
+    assert_eq!(saved.json()["config"]["sttModel"], "whisper-1");
+}
+
+#[tokio::test]
 async fn get_api_guilds_and_meetings_and_todos() {
     let state = state().await;
     let id = meeting(&state, "g1", "c", "gen");

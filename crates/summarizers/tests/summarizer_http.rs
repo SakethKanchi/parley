@@ -134,7 +134,11 @@ async fn factory_dispatches_ollama_and_openai_compatible_providers() {
 
 #[tokio::test]
 async fn factory_defaults_only_gateway_models() {
-    let server = Server::start(|_, _| chat("answer")).await;
+    let server = Server::start(|_, call| match call.uri.path() {
+        "/api/chat" => Reply::json(json!({"message":{"content":"answer"}})),
+        _ => chat("answer"),
+    })
+    .await;
     for provider in ["opencode", "openrouter", "openai", "ollama"] {
         let adapter = get_summarizer(
             &summarizers::Config {
